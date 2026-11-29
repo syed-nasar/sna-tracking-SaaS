@@ -6,12 +6,27 @@ const express = require("express");
 
 test("Step 42 customer login, suspension and domain isolation over HTTP", {
   skip: process.env.STEP42_INTEGRATION !== "1" && "Requires an explicitly enabled disposable database",
-}, async () => {
+}, async (t) => {
   assert.match(process.env.DB_NAME || "", /^step42_auth_test[A-Za-z0-9_]*$/);
   assert.equal(process.env.DB_HOST, "127.0.0.1");
   assert.notEqual(process.env.DB_PORT, "5432");
   process.env.JWT_SECRET = "disposable-step42-auth-test-fixture-only";
+  process.env.ALERT_SMTP_HOST = "";
+  process.env.ALLOW_MANUAL_INVITATION_TOKEN = "true";
   const pool = require("../src/config/db");
+  const imageService = require("../src/services/vehicle-image.service");
+  const images = new Map();
+  const provider = require("../src/services/traccar.service");
+  t.mock.method(provider, "getDevices", async () => []);
+  let reportFixture = async () => [];
+  t.mock.method(provider, "getReport", (...args) => reportFixture(...args));
+  t.mock.method(imageService, "saveImage", async buffer => {
+    const imageUrl = `/vehicle-images/${randomUUID()}.png`;
+    images.set(imageUrl,buffer);
+    return {imageUrl,mimeType:"image/png"};
+  });
+  t.mock.method(imageService, "readImage", async url => images.get(url));
+  t.mock.method(imageService, "deleteImage", async url => images.delete(url));
   const db = async (sql, values) => (await pool.query(sql,values)).rows[0];
   const servers = [];
   const nonce = randomUUID().slice(0,8);
@@ -41,16 +56,23 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/platform/auth",require("../src/routes/platform-auth.routes"));
     app.use("/api/brands",routes.publicApi);
     app.use("/api/users",require("../src/routes/user.routes"));
+    app.use("/api/vehicles",require("../src/routes/vehicle-image.routes"));
+    app.use("/api/vehicles",require("../src/routes/vehicle.routes"));
+    app.use("/api/fleet",require("../src/routes/fleet.routes"));
+    app.use("/api/alerts",require("../src/routes/alerts.routes").tenant);
+    app.use("/api/billing",require("../src/routes/billing.routes").tenant);
     app.use("/api/reports",require("../src/routes/vehicle-reports.routes"));
     const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
     servers.push(server);
     return async (path,{body,token,expected=200,method=body?"POST":"GET"}={})=>{
+      const multipart=body instanceof FormData;
       const res=await fetch(`http://127.0.0.1:${server.address().port}/api${path}`,{
-        method,headers:{...(body?{"Content-Type":"application/json"}:{}),
-          ...(token?{Authorization:`Bearer ${token}`}:{})},body:body?JSON.stringify(body):undefined,
+        method,headers:{...(body&&!multipart?{"Content-Type":"application/json"}:{}),
+          ...(token?{Authorization:`Bearer ${token}`}:{})},body:multipart?body:body?JSON.stringify(body):undefined,
       });
       assert.equal(res.status,expected,path);
-      return res.status===204?null:res.json();
+      return res.status===204?null:res.headers.get("content-type")?.includes("application/json")
+        ? res.json():Buffer.from(await res.arrayBuffer());
     };
   };
   try {
@@ -93,7 +115,219 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     const adminLogin=(expected=200)=>request("/reseller/auth/login",{body:{slug:a.slug,email:admin,password},expected});
     const {accessToken}=await adminLogin();
     await request("/reseller/auth/me",{token:accessToken});
+    const {PNG}=require("pngjs");
+    for(const kind of ["logo","dark-logo","favicon"]){
+      const asset="/reseller/branding/assets/"+kind;
+      const invalid=new FormData();
+      invalid.set("asset",new Blob(["not a PNG"],{type:"image/png"}),"invalid.png");
+      await request(asset,{token:accessToken,method:"PUT",body:invalid,expected:400});
+      const valid=new FormData();
+      valid.set("asset",new Blob([PNG.sync.write(new PNG({width:2,height:2}))],{type:"image/png"}),"valid.png");
+      await request(asset,{token:accessToken,method:"PUT",body:valid,expected:204});
+      assert.ok((await request("/brands/"+a.slug)).brand.assets.includes(kind));
+      assert.ok(!(await request("/brands/"+b.slug)).brand.assets.includes(kind));
+      await request(asset,{token:accessToken,method:"DELETE",expected:204});
+      assert.ok(!(await request("/brands/"+a.slug)).brand.assets.includes(kind));
+    }
+    await pool.query(`INSERT INTO reseller_audit(reseller_id,reseller_admin_id,action,created_at)
+      SELECT $1,ra.id,'branding.edited','2025-01-01T00:00:00Z'::timestamptz
+      FROM reseller_admins ra CROSS JOIN generate_series(1,26) WHERE ra.reseller_id=$1`,[a.id]);
+    const firstActivity=await request("/reseller/dashboard",{token:accessToken});
+    const nextActivity=await request("/reseller/dashboard?auditOffset=25",{token:accessToken});
+    assert.equal(firstActivity.auditPagination.hasMore,true);
+    const activity=[...firstActivity.audit,...nextActivity.audit];
+    assert.equal(new Set(activity.map(row=>row.id)).size,activity.length);
+    assert.deepEqual(activity,activity.toSorted((left,right)=>
+      Date.parse(right.created_at)-Date.parse(left.created_at)||Number(BigInt(right.id)-BigInt(left.id))));
     await request("/reports/vehicles",{token:accessToken,expected:401});
+    const auth={token:accessToken};
+    const filtered=await request("/reseller/customers?type=business&status=active&limit=1",auth);
+    assert.deepEqual(filtered.items.map(row=>row.id),[business.id]);
+    assert.equal(filtered.pagination.hasMore,false);
+    const first=await request("/reseller/customers?type=personal&limit=1",auth);
+    const second=await request("/reseller/customers?type=personal&limit=1&offset=1",auth);
+    assert.equal(first.pagination.hasMore,true);
+    assert.notEqual(first.items[0].id,second.items[0].id);
+    assert.deepEqual((await request("/reseller/customers?q="+otherBusiness.slug,auth)).items,[]);
+    await request("/reseller/customers/"+otherBusiness.id,{...auth,expected:404});
+    const personalLogin=await login({email:unique,resellerSlug:a.slug});
+    const tenantAuth={token:businessLogin.accessToken};
+    const personalAuth={token:personalLogin.accessToken};
+    const customerVehicle=await request("/vehicles",{...tenantAuth,body:{name:"Customer fixture vehicle"},expected:201});
+    const vehiclePath="/vehicles/"+customerVehicle.id;
+    const viewerEmail=`viewer-${nonce}@example.test`;
+    const managerEmail=`manager-${nonce}@example.test`;
+    await t.test("customer user and account mutations retain role and reseller scope",async()=>{
+      for(const [email,role] of [[viewerEmail,"viewer"],[managerEmail,"manager"]]){
+        const user=await request("/users",{...tenantAuth,body:{fullName:"Disposable user",email,password,role},expected:201});
+        assert.equal(user.role,role);
+      }
+      await request("/users",{...tenantAuth,body:{fullName:"Invalid user",email:"invalid",password,role:"viewer"},expected:400});
+      const viewer=(await request("/users",tenantAuth)).find(user=>user.email===viewerEmail);
+      const updated=await request("/users/"+viewer.id,{...tenantAuth,method:"PATCH",body:{isActive:true}});
+      assert.equal(updated.role,"viewer");
+      for(const context of [tenantAuth,personalAuth]){
+        await request("/users/me",{...context,method:"PATCH",body:{fullName:""},expected:400});
+        await request("/users/me",{...context,method:"PATCH",body:{fullName:"Updated Fixture Customer"}});
+        const profile=await request("/users/me",context);
+        assert.equal(profile.fullName,"Updated Fixture Customer");
+        assert.equal(profile.resellerSlug,a.slug);
+      }
+      await request("/users", {...personalAuth,expected:403});
+    });
+    const viewerAuth={token:(await login({email:viewerEmail,tenantSlug:business.slug})).accessToken};
+    const managerAuth={token:(await login({email:managerEmail,tenantSlug:business.slug})).accessToken};
+    const deviceId=String(655421+Number(customerVehicle.id));
+    await t.test("customer vehicle images validate, persist across edits, replace and remove",async()=>{
+      const form=(buffer)=>{
+        const payload=new FormData();
+        payload.set("image",new Blob([buffer],{type:"image/png"}),"sample.png");
+        payload.set("imageType","photo");
+        return payload;
+      };
+      const first=PNG.sync.write(new PNG({width:2,height:2}));
+      const second=PNG.sync.write(new PNG({width:3,height:2}));
+      const imagePath=vehiclePath+"/image";
+      await request(imagePath,{...tenantAuth,body:form(Buffer.from("invalid")),expected:400});
+      await request(imagePath,{...viewerAuth,body:form(first),expected:403});
+      const uploaded=await request(imagePath,{...tenantAuth,body:form(first)});
+      assert.deepEqual(await request(imagePath,viewerAuth),first);
+      await request(imagePath,{...personalAuth,expected:404});
+      const edited=await request(vehiclePath,{...managerAuth,method:"PATCH",body:{name:"Updated vehicle name"}});
+      assert.equal(edited.imageUrl,uploaded.imageUrl);
+      assert.deepEqual(await request(imagePath,tenantAuth),first);
+      await request(imagePath,{...tenantAuth,body:form(second)});
+      assert.deepEqual(await request(imagePath,tenantAuth),second);
+      assert.equal(images.has(uploaded.imageUrl),false);
+      await request(imagePath,{...tenantAuth,method:"DELETE"});
+      await request(imagePath,{...tenantAuth,expected:404});
+      assert.equal((await request("/vehicles",tenantAuth)).find(vehicle=>vehicle.id===customerVehicle.id).imageUrl,null);
+      await request("/vehicles",{...viewerAuth,body:{name:"Forbidden"},expected:403});
+      await db(`INSERT INTO gps_devices(tenant_id,reseller_id,unique_identifier,traccar_device_id,status,lifecycle_status,provisioning_status,provider_verified_at)
+        VALUES ($1,$2,$3,$4,'assigned','reserved','provisioned',now()) RETURNING id`,[business.id,a.id,"closure-"+nonce,deviceId]);
+      const install={method:"PUT",body:{traccarDeviceId:deviceId,expectedDeviceId:null}};
+      await request(vehiclePath+"/gps-device",{...viewerAuth,...install,expected:403});
+      await request(vehiclePath+"/gps-device",{...tenantAuth,...install,expected:204});
+      assert.ok((await db("SELECT gps_installed_at FROM vehicles WHERE id=$1",[customerVehicle.id])).gps_installed_at);
+      await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
+      assert.equal((await db("SELECT gps_installed_at FROM vehicles WHERE id=$1",[customerVehicle.id])).gps_installed_at,null);
+    });
+    await t.test("fleet manager assignments persist and remain inaccessible to viewers and Personal accounts",async()=>{
+      const group=await request("/fleet/groups",{...tenantAuth,body:{name:"Fixture group"},expected:201});
+      const driver=await request("/fleet/drivers",{...managerAuth,body:{fullName:"Fixture driver"},expected:201});
+      await request("/fleet/groups/"+group.id,{...managerAuth,method:"PATCH",body:{name:"Updated group"}});
+      await request("/fleet/drivers/"+driver.id,{...managerAuth,method:"PATCH",body:{fullName:"Updated driver"}});
+      await request("/fleet/groups",{...viewerAuth,body:{name:"Forbidden"},expected:403});
+      await request("/fleet/groups",{...managerAuth,body:{name:""},expected:400});
+      await request("/fleet/groups",{...personalAuth,expected:403});
+      const fleetVehicle="/fleet/vehicles/"+customerVehicle.id;
+      await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:group.id},expected:204});
+      await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
+      const current=(await request("/vehicles",viewerAuth)).find(vehicle=>vehicle.id===customerVehicle.id);
+      assert.equal(current.groupName,"Updated group");
+      assert.equal(current.driverName,"Updated driver");
+      await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:null},expected:204});
+      await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:null},expected:204});
+    });
+    await t.test("customer alert writes, report eligibility and billing permission boundaries",async()=>{
+      const payload={name:"Fixture alert",type:"overspeed",severity:"warning",enabled:true,inApp:true,email:false,cooldown:10,threshold:50,vehicleId:customerVehicle.id};
+      const rule=await request("/alerts/rules",{...managerAuth,body:payload,expected:201});
+      await request("/alerts/rules/"+rule.id,{...managerAuth,method:"PUT",body:{...payload,enabled:false}});
+      await request("/alerts/rules",{...viewerAuth,body:payload,expected:403});
+      await request("/alerts/rules",{...personalAuth,body:payload,expected:400});
+      assert.equal((await request("/alerts/settings",tenantAuth)).rules.find(row=>row.id===rule.id).enabled,false);
+      await request("/alerts/rules/"+rule.id,{...tenantAuth,method:"DELETE",expected:204});
+      const fence={name:"Fixture geofence",description:"",enabled:true,vehicles:[customerVehicle.id],
+        geometry:{type:"circle",center:[24.9,67.1],radius:200}};
+      const created=await request("/alerts/geofences",{...tenantAuth,body:fence,expected:201});
+      const fencePath="/alerts/geofences/"+created.id;
+      await request(fencePath,{...tenantAuth,method:"PUT",body:{...fence,geometry:{type:"polygon",vertices:[[24.9,67.1],[24.91,67.1],[24.91,67.11]]}}});
+      await request(fencePath,{...tenantAuth,method:"PUT",body:{...fence,geometry:{...fence.geometry,radius:1}},expected:400});
+      const savedFence=(await request("/alerts/settings",tenantAuth)).fences.find(row=>row.id===created.id);
+      assert.equal(savedFence.geometry.type,"polygon");
+      assert.deepEqual(savedFence.vehicles,[customerVehicle.id]);
+      await request(fencePath,{...tenantAuth,method:"DELETE",expected:204});
+      const event=await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
+        VALUES ($1,$2,$3,'Fixture vehicle','overspeed','warning','Fixture event',now()) RETURNING id`,[business.id,rule.id,customerVehicle.id]);
+      const notification=await db(`INSERT INTO alert_notifications(tenant_id,user_id,event_id)
+        VALUES ($1,(SELECT id FROM users WHERE tenant_id=$1 AND email=$2),$3) RETURNING id`,[business.id,viewerEmail,event.id]);
+      assert.equal((await request("/alerts/history",viewerAuth)).items[0].id,event.id);
+      assert.equal((await request("/alerts/history/"+event.id,viewerAuth)).message,"Fixture event");
+      await request("/alerts/history/"+event.id,{...personalAuth,expected:404});
+      assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,1);
+      await request("/alerts/notifications/"+notification.id,{...viewerAuth,method:"PATCH",body:{read:true},expected:204});
+      assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,0);
+      const candidates=await request("/reports/vehicles",viewerAuth);
+      assert.equal(candidates.vehicles.find(vehicle=>vehicle.id===customerVehicle.id).historyAvailable,false);
+      assert.equal((await request("/reports/vehicles",personalAuth)).vehicles.some(vehicle=>vehicle.id===customerVehicle.id),false);
+      const range="from=2025-01-01T00:00:00Z&to=2025-01-02T00:00:00Z&timezone=UTC&vehicleId="+customerVehicle.id;
+      for(const kind of ["trips","stops","mileage","activity"]){
+        const report=await request("/reports/"+kind+"?"+range,viewerAuth);
+        assert.ok(Array.isArray(report.rows));
+        await request("/reports/"+kind+"?"+range,{...personalAuth,expected:404});
+      }
+      for(const [format,signature] of [["pdf","%PDF"],["xlsx","PK"]]){
+        const file=await request("/reports/exports/trips/"+format+"?"+range,viewerAuth);
+        assert.equal(file.subarray(0,signature.length).toString(),signature);
+      }
+      assert.deepEqual((await request("/billing/subscriptions",tenantAuth)).data,[]);
+      assert.deepEqual((await request("/billing/invoices",personalAuth)).data,[]);
+      await request("/billing/invoices",{...viewerAuth,expected:403});
+      await request("/billing/subscriptions",{...managerAuth,expected:403});
+    });
+    await t.test("customer report routes return populated trusted history from a controlled provider",async()=>{
+      await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:deviceId,expectedDeviceId:null},expected:204});
+      await db("UPDATE vehicles SET gps_installed_at='2025-01-01T00:00:00Z' WHERE id=$1 RETURNING id",[customerVehicle.id]);
+      const point=(id,minute,speed)=>({id,deviceId:Number(deviceId),valid:true,
+        fixTime:`2025-01-01T01:${minute}:00Z`,serverTime:`2025-01-01T01:${minute}:00Z`,
+        latitude:24.9+id/1000,longitude:67.1,speed});
+      const points=[point(1,"00",4),point(2,"01",4),point(3,"02",0),point(4,"03",0)];
+      const intervals={
+        route:points,
+        trips:[{deviceId:Number(deviceId),startPositionId:1,endPositionId:2,startTime:points[0].fixTime,endTime:points[1].fixTime}],
+        stops:[{deviceId:Number(deviceId),positionId:3,startTime:points[2].fixTime,endTime:points[3].fixTime}],
+      };
+      reportFixture=async(kind,query)=>{
+        assert.equal(query.deviceId,deviceId);
+        assert.ok(Date.parse(query.from)>Date.parse("2025-01-01T00:00:00Z"));
+        return intervals[kind];
+      };
+      const range="from=2025-01-01T00:00:00Z&to=2025-01-02T00:00:00Z&timezone=Asia%2FKarachi&vehicleId="+customerVehicle.id;
+      for(const [kind,context] of [["trips",viewerAuth],["stops",managerAuth],["mileage",tenantAuth],["activity",viewerAuth]]){
+        const report=await request("/reports/"+kind+"?"+range,context);
+        assert.ok(report.rows.length>0,kind);
+      }
+      const csv=await request("/reports/exports/trips/csv?"+range,viewerAuth);
+      assert.match(csv.toString(),/Updated vehicle name/);
+      reportFixture=async()=>{throw Error("Disposable provider outage");};
+      await request("/reports/trips?"+range,{...viewerAuth,expected:502});
+      reportFixture=async()=>[];
+      assert.deepEqual((await request("/reports/trips?"+range,viewerAuth)).rows,[]);
+    });
+    for(const token of [businessLogin.accessToken,personalLogin.accessToken])
+      await request("/reseller/inventory",{token,expected:401});
+    await request("/platform/resellers/"+a.id,{...auth,expected:401});
+    const ownDevice=await db(`INSERT INTO gps_devices(reseller_id,device_name,unique_identifier)
+      VALUES($1,'Reseller locator',$2) RETURNING id`,[a.id,"own-"+nonce]);
+    const otherDevice=await db(`INSERT INTO gps_devices(reseller_id,device_name,unique_identifier)
+      VALUES($1,'Reseller locator',$2) RETURNING id`,[b.id,"other-"+nonce]);
+    const stock=await request("/reseller/inventory?q=locator&lifecycle=available&readiness=unverified",auth);
+    assert.deepEqual(stock.items.map(row=>row.id),[ownDevice.id]);
+    assert.equal(stock.items[0].provisioning_status,"legacy");
+    assert.deepEqual((await request("/reseller/inventory/"+otherDevice.id+"/history",auth)).items,[]);
+    await request("/reseller/inventory?readiness=invalid",{...auth,expected:400});
+    await request("/reseller/branding",{...auth,method:"PUT",body:{display_name:"Updated Fixture Brand",primary_color:"#3175b2"},expected:204});
+    assert.equal((await request("/brands/"+a.slug)).brand.display_name,"Updated Fixture Brand");
+    assert.equal((await request("/brands/"+b.slug)).brand.display_name,b.slug);
+    for(const customer_type of ["business","personal"]){
+      const payload={customer_type,name:"Reseller onboarding fixture",slug:`resell-${customer_type}-${nonce}`,
+        adminFullName:"Fixture Administrator",adminEmail:`resell-${customer_type}-${nonce}@example.test`};
+      await request("/reseller/customers",{...auth,body:{...payload,adminEmail:"invalid"},expected:400});
+      const created=await request("/reseller/customers",{...auth,body:payload,expected:201});
+      assert.equal(created.tenant.customer_type,customer_type);
+      assert.ok(created.invitation.manualToken||created.invitation.developmentToken);
+      assert.equal((await request("/reseller/customers/"+created.tenant.id,auth)).id,created.tenant.id);
+    }
     await db("INSERT INTO reseller_domains(hostname,reseller_id,challenge) VALUES($1,$2,repeat('a',64))",[host,a.id]);
     const getHost=()=>request("/brands/host/"+host);
     assert.equal((await getHost()).brand,null);

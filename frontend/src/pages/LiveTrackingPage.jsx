@@ -1,1070 +1,479 @@
-
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-
-import {
-  CircleAlert,
-  Clock3,
-  Crosshair,
-  Layers,
-  MapPin,
-  PanelRightClose,
-  PanelRightOpen,
-  RefreshCw,
-  Truck,
-  Users,
-} from "lucide-react";
-
-import {
-  CircleMarker,
-  MapContainer,
-  Popup,
-  TileLayer,
-  Tooltip,
-  useMap,
-} from "react-leaflet";
-
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, RefreshCw, Users, Wifi, WifiOff } from "lucide-react";
+import { divIcon } from "leaflet";
+import { Circle, MapContainer, Marker, Polygon, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import "./live-tracking.css";
 
 import { useAuth } from "../context/AuthContext";
 import { useBrand } from "../context/brand";
 import TenantLayout from "../components/TenantLayout";
 import FleetGroupFilter from "../components/FleetGroupFilter";
-import { PageHeader, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import VehicleImage from "../components/VehicleImage";
+import CustomerPageHeader from "../components/CustomerPageHeader";
+import { Button, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { formatCount, formatTimestamp } from "../components/design-system-format";
+import { Pagination } from "../components/EnterpriseUi";
+import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
+import useViewportScrollLock from "../components/use-viewport-scroll-lock";
 import { tenantApi } from "../services/api";
+import { connectivity, direction, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
+import useLiveTracking from "./use-live-tracking";
 
-const DEFAULT_CENTER = [24.8607, 67.0011];
-const REFRESH_INTERVAL = 15000;
+const DEFAULT_CENTER = [24.8607,67.0011];
+const PAGE_SIZE = 25;
+const number = new Intl.NumberFormat();
+const coords = position => [position.latitude,position.longitude];
+const nameOf = vehicle => vehicle.name || `Vehicle ${vehicle.id}`;
+const modelOf = vehicle => [vehicle.make,vehicle.model].filter(Boolean).join(" ") || "Model not specified";
+const speedOf = position => Number.isFinite(position?.speed) ? `${(position.speed*1.852).toFixed(1)} km/h` : "Unavailable";
+const positionMessage = vehicle => !installed(vehicle) ? "GPS is not installed on this vehicle."
+  : vehicle.positionDegraded ? "GPS positions are temporarily unavailable."
+  : vehicle.positionRejected ? "The reported GPS fix was invalid."
+  : "This vehicle has no reported GPS coordinates yet.";
+const animates = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const STREET_TILES =
-  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-
-const SATELLITE_TILES =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
-
-function validCoordinates(position) {
-  return (
-    position &&
-    typeof position.latitude === "number" &&
-    typeof position.longitude === "number" &&
-    Number.isFinite(position.latitude) &&
-    Number.isFinite(position.longitude) &&
-    Math.abs(position.latitude) <= 90 &&
-    Math.abs(position.longitude) <= 180
-  );
+function statusOf(vehicle) {
+  const status = connectivity(vehicle);
+  return status === "uninstalled" ? "GPS Not Installed" : {online:"Online",offline:"Offline",unknown:"Unknown Connectivity"}[status];
 }
 
-function formatTime(value) {
-  if (!value) return "Not available";
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime())
-    ? "Not available"
-    : date.toLocaleString();
+function VehicleStatuses({ vehicle, installation = false, inline = false }) {
+  const [motion,tone] = motionStatus(vehicle);
+  const Container = inline?"span":"div";
+  return <Container className="tracking-statuses">
+    {installation && installed(vehicle) && <StatusBadge tone="neutral">GPS Installed</StatusBadge>}
+    <StatusBadge tone={({online:"positive",offline:"negative"})[connectivity(vehicle)] ?? "neutral"}>{statusOf(vehicle)}</StatusBadge>
+    {connectivity(vehicle)==="online" && <StatusBadge tone={tone}>{motion==="Unknown"?"Motion Unknown":motion}</StatusBadge>}
+    {vehicle.position && (vehicle.positionDegraded || !freshPosition(vehicle.position)) && <StatusBadge tone="caution">Last Known</StatusBadge>}
+  </Container>;
 }
 
-function formatSpeed(position) {
-  if (typeof position?.speed !== "number") {
-    return "—";
-  }
-
-  // Traccar reports speed in knots.
-  return `${(position.speed * 1.852).toFixed(1)} km/h`;
-}
-
-function getVehicleName(vehicle) {
-  return vehicle.name || `Vehicle ${vehicle.id}`;
-}
-
-function getVehicleModel(vehicle) {
-  return (
-    [vehicle.make, vehicle.model]
-      .filter(Boolean)
-      .join(" ") || "Model not specified"
-  );
-}
-
-/*
- * Shared authenticated image component.
- *
- * Vehicle images require an Authorization Bearer token.
- * Images are downloaded through tenantApi and converted
- * to temporary browser object URLs.
- *
- * Image loading depends on the image URL, not GPS data,
- * so position refreshes do not repeatedly download
- * unchanged vehicle images.
- */
-function VehicleImage({
-  vehicleId,
-  imageUrl,
-  className = "",
-  iconSize = 22,
-  alt = "Vehicle image",
-}) {
-  const [imageState, setImageState] = useState({
-    key: null,
-    source: null,
-  });
-
-  const imageKey = imageUrl
-    ? `${vehicleId}:${imageUrl}`
-    : null;
-
-  useEffect(() => {
-    if (!imageKey) {
-      return undefined;
-    }
-
-    let cancelled = false;
-    let objectUrl = null;
-
-    async function loadImage() {
-      try {
-        const response = await tenantApi.get(
-          `/vehicles/${vehicleId}/image`,
-          {
-            responseType: "blob",
-          }
-        );
-
-        if (cancelled) return;
-
-        objectUrl = URL.createObjectURL(response.data);
-
-        setImageState({
-          key: imageKey,
-          source: objectUrl,
-        });
-      } catch (error) {
-        if (!cancelled) {
-          console.error(
-            `Unable to load image for vehicle ${vehicleId}:`,
-            error.message
-          );
-
-          setImageState({
-            key: imageKey,
-            source: null,
-          });
-        }
-      }
-    }
-
-    loadImage();
-
-    return () => {
-      cancelled = true;
-
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [vehicleId, imageUrl, imageKey]);
-
-  const source =
-    imageState.key === imageKey
-      ? imageState.source
-      : null;
-
-  if (!source) {
-    return (
-      <div
-        className={`flex items-center justify-center bg-accent-soft text-accent ${className}`}
-      >
-        <Truck size={iconSize} />
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={source}
-      alt={alt}
-      className={`object-cover ${className}`}
-    />
-  );
-}
-
-function GpsStatusBadge({ status }) {
-  const normalized = String(
-    status || "unknown"
-  ).toLowerCase();
-
-  return <StatusBadge tone={normalized === "online" ? "positive" : normalized === "offline" ? "caution" : "neutral"}>{normalized}</StatusBadge>;
-}
-
-function motionStatus(vehicle) {
-  if (vehicle.gpsStatus === "offline") return ["Offline", "caution"];
-  const position = vehicle.position;
-  const fix = Date.parse(position?.fixTime ?? position?.deviceTime);
-  const elapsed = Date.now() - fix;
-  if (vehicle.gpsStatus !== "online" || !validCoordinates(position) || position.valid === false ||
-      !Number.isFinite(fix) || elapsed < 0 || elapsed > 120_000) return ["Unknown", "neutral"];
-
-  const { motion, ignition } = position.attributes ?? {};
-  const { speed } = position;
-  if (motion === true || (Number.isFinite(speed) && speed > 0)) return ["Moving", "positive"];
-  if (motion === false || speed === 0) return ignition === true ? ["Idle", "caution"] : ["Stopped", "accent"];
-  return ["Unknown", "neutral"];
-}
-
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function fitVehicleBounds(map, locatedVehicles) {
-  if (locatedVehicles.length === 0) {
-    return;
-  }
-
-  if (locatedVehicles.length === 1) {
-    const position = locatedVehicles[0].position;
-
-    const point = [position.latitude, position.longitude];
-    if (prefersReducedMotion()) map.setView(point, 15, { animate: false });
-    else map.flyTo(point, 15, { duration: 0.8 });
-
-    return;
-  }
-
-  const bounds = locatedVehicles.map(
-    (vehicle) => [
-      vehicle.position.latitude,
-      vehicle.position.longitude,
-    ]
-  );
-
-  const options = {
-    padding: [60, 60],
-    maxZoom: 15,
-    duration: 0.8,
-  };
-  if (prefersReducedMotion()) map.fitBounds(bounds, { ...options, animate: false });
-  else map.flyToBounds(bounds, options);
-}
-
-function MapController({
-  locatedVehicles,
-  selectedVehicle,
-  focusRequest,
-  showAllRequest,
-}) {
+function MapCamera({ located, command, following, onStop }) {
   const map = useMap();
-
   const initialized = useRef(false);
-  const lastFocusRequest = useRef(0);
-  const lastShowAllRequest = useRef(0);
+  useEffect(() => {
+    const el = map.getContainer();
+    const resize = new ResizeObserver(() => map.invalidateSize({pan:false}));
+    resize.observe(el);
+    map.on("dragstart boxzoomstart dblclick",onStop);
+    el.addEventListener("wheel",onStop,{passive:true});
+    const stopOnPinch = event => { if (event.touches.length > 1) onStop(); };
+    el.addEventListener("touchstart",stopOnPinch,{passive:true});
+    const onKeyboardMap = event => {
+      if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","-","="].includes(event.key) && !(event.target instanceof HTMLInputElement)) onStop();
+    };
+    el.addEventListener("keydown",onKeyboardMap);
+    return () => {
+      resize.disconnect();
+      map.off("dragstart boxzoomstart dblclick",onStop);
+      el.removeEventListener("wheel",onStop);
+      el.removeEventListener("keydown",onKeyboardMap);
+      el.removeEventListener("touchstart",stopOnPinch);
+    };
+  },[map,onStop]);
 
   useEffect(() => {
-    const resize = new ResizeObserver(() => map.invalidateSize({ pan: false }));
-    resize.observe(map.getContainer());
-    return () => resize.disconnect();
-  }, [map]);
-
-  useEffect(() => {
-    if (
-      initialized.current ||
-      locatedVehicles.length === 0
-    ) {
-      return;
-    }
-
+    if (initialized.current || !located.length) return;
     initialized.current = true;
-
-    if (locatedVehicles.length === 1) {
-      const position = locatedVehicles[0].position;
-
-      map.setView(
-        [position.latitude, position.longitude],
-        14
-      );
-
-      return;
-    }
-
-    const bounds = locatedVehicles.map(
-      (vehicle) => [
-        vehicle.position.latitude,
-        vehicle.position.longitude,
-      ]
-    );
-
-    map.fitBounds(bounds, {
-      padding: [60, 60],
-      maxZoom: 15,
-    });
-  }, [map, locatedVehicles]);
+    if (located.length===1) map.setView(coords(located[0].position),14,{animate:false});
+    else map.fitBounds(located.map(vehicle=>coords(vehicle.position)),{padding:[45,45],maxZoom:15,animate:false});
+  },[located,map]);
 
   useEffect(() => {
-    if (
-      focusRequest === 0 ||
-      focusRequest === lastFocusRequest.current
-    ) {
-      return;
-    }
-
-    lastFocusRequest.current = focusRequest;
-
-    if (!validCoordinates(selectedVehicle?.position)) {
-      return;
-    }
-
-    const point = [selectedVehicle.position.latitude, selectedVehicle.position.longitude];
-    if (prefersReducedMotion()) map.setView(point, 16, { animate: false });
-    else map.flyTo(point, 16, { duration: 0.8 });
-  }, [map, selectedVehicle, focusRequest]);
+    if (!command) return;
+    const {points,zoom} = command;
+    if (points.length===1) map.setView(points[0],zoom,{animate:animates()});
+    else if (points.length) map.fitBounds(points,{padding:[45,45],maxZoom:15,animate:animates()});
+  },[command,map]);
 
   useEffect(() => {
-    if (
-      showAllRequest === 0 ||
-      showAllRequest === lastShowAllRequest.current
-    ) {
-      return;
-    }
-
-    lastShowAllRequest.current = showAllRequest;
-
-    fitVehicleBounds(map, locatedVehicles);
-  }, [map, locatedVehicles, showAllRequest]);
-
+    if (following) map.panTo(coords(following),{animate:false});
+  },[following,map]);
   return null;
 }
 
-function VehicleListItem({
-  vehicle,
-  selected,
-  onSelect,
-}) {
-  const [motion, tone] = motionStatus(vehicle);
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={`mb-2 w-full rounded-xl border p-3 text-left transition ${
-        selected
-          ? "border-accent-line bg-accent-soft"
-          : "border-line bg-hover hover:bg-hover"
-      }`}
-    >
-      <div className="flex items-start gap-3">
-        <VehicleImage
-          vehicleId={vehicle.id}
-          imageUrl={vehicle.imageUrl}
-          className="h-12 w-14 shrink-0 rounded-lg"
-          alt={getVehicleName(vehicle)}
-        />
+const markerSymbols = {Moving:"&#8226;",Idle:"&#10073;&#10073;",Stopped:"&#9632;",Offline:"&#8722;",Unknown:"?"};
+const carSymbol = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 2-5h10l2 5M3 11l2-1h14l2 1v6H3zm2 6v2m14-2v2M6 14h2m8 0h2"/></svg>';
 
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink">
-            {getVehicleName(vehicle)}
-          </p>
 
-          <p className="mt-1 truncate text-xs text-muted">
-            {vehicle.registrationNumber ||
-              "No registration"}
-          </p>
-
-          <p className="mt-1 truncate text-[11px] text-subtle">
-            {getVehicleModel(vehicle)}
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          <GpsStatusBadge status={vehicle.gpsStatus} />
-          {vehicle.gpsStatus === "online" && <StatusBadge tone={tone}>{motion === "Unknown" ? "Motion unknown" : motion}</StatusBadge>}
-        </div>
-
-        <span className="text-[11px] text-muted">
-          {validCoordinates(vehicle.position)
-            ? formatSpeed(vehicle.position)
-            : "No GPS position"}
-        </span>
-      </div>
-      {vehicle.position && <p className="mt-1 text-xs text-muted">
-        Last fix {formatTime(vehicle.position.fixTime ?? vehicle.position.deviceTime)}
-      </p>}
-    </button>
-  );
-}
-
-function DetailRow({ label, value }) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-line pb-3 text-sm">
-      <span className="text-subtle">
-        {label}
-      </span>
-
-      <span className="text-right font-medium text-ink">
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function SelectedVehicleDetails({ vehicle, showOperations, positionError }) {
-  if (!vehicle) {
-    return null;
-  }
-
-  const hasPosition = validCoordinates(vehicle.position);
-  const [motion, tone] = motionStatus(vehicle);
-
-  return (
-    <section className="mt-5 overflow-hidden rounded-panel border border-line bg-panel">
-      <div className="border-b border-line px-5 py-4">
-        <h3 className="font-bold">
-          Selected Vehicle
-        </h3>
-      </div>
-
-      <div className="p-5">
-        <VehicleImage
-          vehicleId={vehicle.id}
-          imageUrl={vehicle.imageUrl}
-          className="h-44 w-full rounded-xl"
-          iconSize={45}
-          alt={getVehicleName(vehicle)}
-        />
-
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h4 className="text-lg font-semibold">
-              {getVehicleName(vehicle)}
-            </h4>
-
-            <p className="mt-1 text-sm text-muted">
-              {getVehicleModel(vehicle)}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5"><GpsStatusBadge status={vehicle.gpsStatus} />
-            {vehicle.gpsStatus === "online" && <StatusBadge tone={tone}>{motion === "Unknown" ? "Motion unknown" : motion}</StatusBadge>}
-          </div>
-        </div>
-
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-          <DetailRow
-            label="Registration"
-            value={
-              vehicle.registrationNumber ||
-              "Not specified"
-            }
-          />
-
-          <DetailRow
-            label="GPS Device"
-            value={vehicle.traccarDeviceId ? `#${vehicle.traccarDeviceId}` : "Not installed"}
-          />
-
-          <DetailRow
-            label="Vehicle Status"
-            value={vehicle.status || "unknown"}
-          />
-
-          {showOperations && (
-            <>
-              <DetailRow label="Group" value={vehicle.groupName || "Ungrouped"} />
-              <DetailRow label="Driver" value={vehicle.driverName || "Unassigned"} />
-              <DetailRow label="Fleet number" value={vehicle.fleetNumber || "Unspecified"} />
-            </>
-          )}
-
-          <DetailRow
-            label="Last Reported Speed"
-            value={
-              hasPosition
-                ? formatSpeed(vehicle.position)
-                : "Not available"
-            }
-          />
-
-          <DetailRow
-            label="Last Reported"
-            value={
-              hasPosition
-                ? formatTime(
-                    vehicle.position.deviceTime ||
-                      vehicle.position.fixTime
-                  )
-                : "Not available"
-            }
-          />
-        </div>
-
-        {!hasPosition && (
-          <p className="mt-4 rounded-xl border border-caution-line bg-caution-soft p-3 text-xs text-caution">
-            {positionError || "This vehicle has no reported GPS coordinates yet."}
-          </p>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function VehicleMapPopup({ vehicle }) {
-  return (
-    <div className="w-[220px]">
-      <VehicleImage
-        vehicleId={vehicle.id}
-        imageUrl={vehicle.imageUrl}
-        className="mb-3 h-28 w-full rounded-lg"
-        iconSize={34}
-        alt={getVehicleName(vehicle)}
-      />
-
-      <h4 className="text-sm font-bold text-subtle">
-        {getVehicleName(vehicle)}
-      </h4>
-
-      <p className="mt-1 text-xs text-subtle">
-        {getVehicleModel(vehicle)}
-      </p>
-
-      <div className="mt-3 space-y-1.5 text-xs text-subtle">
-        <p>
-          <strong>Registration:</strong>{" "}
-          {vehicle.registrationNumber ||
-            "Not specified"}
-        </p>
-
-        <p>
-          <strong>GPS Status:</strong>{" "}
-          {vehicle.gpsStatus || "unknown"}
-        </p>
-
-        <p>
-          <strong>Speed:</strong>{" "}
-          {formatSpeed(vehicle.position)}
-        </p>
-
-        <p>
-          <strong>Last Reported:</strong>{" "}
-          {formatTime(
-            vehicle.position.deviceTime ||
-              vehicle.position.fixTime
-          )}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function VehicleMarker({ vehicle, selected, onSelect }) {
+function VehicleMarker({vehicle,selected,onSelect}) {
   const marker = useRef(null);
-  const [, tone] = motionStatus(vehicle);
-  const name = getVehicleName(vehicle);
+  const [state,tone] = motionStatus(vehicle);
+  const course = direction(vehicle);
+  const name = nameOf(vehicle);
+  const icon = useMemo(() => divIcon({className:"tracking-leaflet-marker",iconSize:[36,38],iconAnchor:[18,35],popupAnchor:[0,-32],
+    html:`<span class="tracking-marker ${selected?"is-selected":""}" data-tone="${tone}">${carSymbol}<i>${markerSymbols[state]}</i>${course===null?"":`<b style="transform:rotate(${course}deg)"></b>`}</span>`}),[selected,tone,course,state]);
+
   useEffect(() => {
     const element = marker.current?.getElement();
     if (!element) return;
-    element.setAttribute("tabindex", "0");
-    element.setAttribute("role", "button");
-    element.setAttribute("aria-label", `Select ${name} on map`);
-    element.setAttribute("aria-pressed", String(selected));
-    const activate = (event) => {
-      if (event.key === "Enter" || event.key === " ") {
+    element.setAttribute("role","button");
+    element.setAttribute("tabindex","0");
+    element.setAttribute("aria-label",`Select ${name} on map. ${statusOf(vehicle)}. ${state}. ${vehicle.positionDegraded || !freshPosition(vehicle.position) ? "Last known position." : "Fresh position."}`);
+    element.setAttribute("aria-pressed",String(selected));
+    const key = event => {
+      if (event.key===" " || event.key==="Enter") {
         event.preventDefault();
         event.stopPropagation();
+        marker.current?.openPopup();
         onSelect(vehicle);
       }
     };
-    element.addEventListener("keydown", activate);
-    return () => element.removeEventListener("keydown", activate);
-  }, [name, onSelect, selected, vehicle]);
+    element.addEventListener("keydown",key);
+    return () => element.removeEventListener("keydown",key);
+  },[icon,name,onSelect,selected,state,vehicle]);
 
-  return <CircleMarker ref={marker} center={[vehicle.position.latitude, vehicle.position.longitude]}
-    radius={selected ? 11 : 8} pathOptions={{
-      color: "var(--ui-panel)", fillColor: `var(--ui-${tone === "neutral" ? "muted" : tone})`,
-      weight: selected ? 4 : 2, fillOpacity: 0.95,
-    }} eventHandlers={{ click: () => onSelect(vehicle) }}>
+  return <Marker ref={marker} position={coords(vehicle.position)} icon={icon} eventHandlers={{click:()=>onSelect(vehicle)}}>
     <Tooltip direction="top">{name}</Tooltip>
-    <Popup><VehicleMapPopup vehicle={vehicle} /></Popup>
-  </CircleMarker>;
+    <Popup className="tracking-vehicle-popup" minWidth={174} maxWidth={295}>
+      <div className="tracking-popup">
+        <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="tracking-popup-image"/>
+        <div><strong>{name}</strong><div>{vehicle.registrationNumber || "Registration unavailable"}</div><div>{modelOf(vehicle)}</div></div>
+      </div>
+      <VehicleStatuses vehicle={vehicle}/>
+      <dl className="tracking-popup-facts"><div><dt>Reported Speed</dt><dd>{speedOf(vehicle.position)}</dd></div><div><dt>Last Fix</dt><dd>{formatTimestamp(fixTime(vehicle.position))}</dd></div></dl>
+    </Popup>
+  </Marker>;
+}
+
+function TrackingVehicleRow({ vehicle, selected, following, canFollow, onSelect, onFollow, onDetails }) {
+  const position = vehicle.position;
+  const followHint = position ? "A fresh GPS fix is required to follow this vehicle." : "There is no position to follow.";
+  const expandedId = `tracking-expanded-${vehicle.id}`;
+  return <article className="tracking-row" data-selected={selected} data-vehicle-id={vehicle.id}>
+    <div className="tracking-row-main">
+      <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="tracking-roster-image"/>
+      <button type="button" className="tracking-row-select" aria-pressed={selected} aria-expanded={selected}
+        aria-controls={selected?expandedId:undefined} onClick={onSelect}>
+        <strong title={nameOf(vehicle)}>{nameOf(vehicle)}</strong>
+        <span>{vehicle.registrationNumber || "No registration"} · {modelOf(vehicle)}</span>
+        <VehicleStatuses vehicle={vehicle} installation inline/>
+        <span className="tracking-row-fix">{vehicle.position?`Last Fix ${formatTimestamp(fixTime(vehicle.position))}`:"No GPS position"}</span>
+        <span className="tracking-row-expand-label">{selected?"Hide tracking details":"Show tracking details"}<ChevronDown size={14} aria-hidden="true"/></span>
+      </button>
+    </div>
+    <div className="tracking-row-speed"><span>Reported Speed</span><strong>{speedOf(position)}</strong></div>
+    {selected && <div id={expandedId} className="tracking-row-expanded">
+      {position ? <div className="tracking-row-position"><span>Position</span><strong>{coords(position).map(value=>value.toFixed(5)).join(", ")}</strong></div>
+        : <p className="tracking-selected-notice">{positionMessage(vehicle)}</p>}
+      {following && !canFollow && <p className="tracking-selected-notice" role="status">Follow paused while waiting for a fresh GPS position.</p>}
+      <div className="tracking-selected-actions">
+        <Button variant={following?"primary":"secondary"} aria-pressed={following} onClick={onFollow}
+          aria-describedby={!following&&!canFollow?"tracking-follow-hint":undefined} disabled={!following && !canFollow}><Navigation size={15} aria-hidden="true"/>Follow Vehicle</Button>
+        {!following&&!canFollow && <span className="sr-only" id="tracking-follow-hint">{followHint}</span>}
+        <Button onClick={onDetails}>Vehicle Details</Button>
+      </div>
+    </div>}
+  </article>;
+}
+
+function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecenter }) {
+  const position = vehicle.position;
+  return <dialog className="tracking-vehicle-dialog" ref={dialogRef} aria-labelledby="tracking-details-title" onClose={onClose}>
+      <header><div><p>Vehicle Details</p><h2 id="tracking-details-title">{nameOf(vehicle)}</h2></div><Button autoFocus onClick={()=>dialogRef.current.close()}>Close Details</Button></header>
+      <div className="tracking-details-body">
+        <VehicleStatuses vehicle={vehicle} installation/>
+        <dl className="tracking-detail-fields">
+          <div><dt>Registration Number</dt><dd>{vehicle.registrationNumber || "Unavailable"}</dd></div>
+          <div><dt>Make and Model</dt><dd>{modelOf(vehicle)}</dd></div>
+          <div><dt>Lifecycle</dt><dd><StatusBadge domain="lifecycle" status={vehicle.status}/></dd></div>
+          <div><dt>GPS Installation</dt><dd>{installed(vehicle)?"Installed":"Not installed"}</dd></div>
+          <div><dt>GPS Device ID</dt><dd>{vehicle.traccarDeviceId ?? "Unavailable"}</dd></div>
+          <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position?.deviceTime ?? fixTime(position))}</dd></div>
+          <div><dt>Reported Speed</dt><dd>{speedOf(position)}</dd></div>
+          <div><dt>Last Fix</dt><dd>{formatTimestamp(fixTime(position))}</dd></div>
+          <div><dt>Position</dt><dd>{position?coords(position).map(value=>value.toFixed(5)).join(", "):"Unavailable"}</dd></div>
+          {business&&<><div><dt>Group</dt><dd>{vehicle.groupName || "Ungrouped"}</dd></div>
+            <div><dt>Driver</dt><dd>{vehicle.driverName || "Unassigned"}</dd></div>
+            <div><dt>Fleet Number</dt><dd>{vehicle.fleetNumber || "Unspecified"}</dd></div></>}
+        </dl>
+        {!position && <p>{positionMessage(vehicle)}</p>}
+        <Button disabled={!position} onClick={()=>{dialogRef.current.close();onRecenter();}}>Recenter</Button>
+      </div>
+    </dialog>
+}
+
+function Fences({ fences }) {
+  return fences.map(fence => {
+    const geometry = fence.geometry;
+    const props = {pathOptions:{color:fence.enabled?"#9772ee":"#8492a6",dashArray:"6 5",fillOpacity:.14,weight:2},
+      children:<Tooltip sticky>{fence.name}{!fence.enabled?" (Disabled)":""}</Tooltip>};
+    if (geometry?.type==="circle") return <Circle key={fence.id} center={geometry.center} radius={geometry.radius} {...props}/>;
+    if (geometry?.type==="polygon") return <Polygon key={fence.id} positions={geometry.vertices} {...props}/>;
+    return null;
+  });
+}
+
+function FleetSummary({vehicles,loaded,positionUnavailable}) {
+  const online = vehicles.filter(vehicle=>connectivity(vehicle)==="online").length;
+  const offline = vehicles.filter(vehicle=>connectivity(vehicle)==="offline").length;
+  const unknown = vehicles.filter(vehicle=>connectivity(vehicle)==="unknown").length;
+  const motions = vehicles.map(vehicle=>motionStatus(vehicle)[0]);
+  const metrics = [
+    ["Total Vehicles",vehicles.length,CarFront,"info"],["GPS Online",online,Wifi,"positive"],["GPS Offline",offline,WifiOff,"negative"],
+    ["Unknown Connectivity",unknown,CircleHelp,"neutral"],["Moving",motions.filter(value=>value==="Moving").length,Play,"positive"],
+    ["Idle",motions.filter(value=>value==="Idle").length,Pause,"caution"],["Stopped",motions.filter(value=>value==="Stopped").length,Activity,"info"],
+  ];
+  return <section aria-label="Fleet Summary" className="tracking-summary">
+    {metrics.map(([label,value,Icon,tone],index)=><div key={label} className="tracking-metric" data-tone={tone}>
+      <Icon size={19} aria-hidden="true"/><div><span>{label}</span><strong>{!loaded || (index>3&&positionUnavailable)?"—":number.format(value)}</strong></div>
+    </div>)}
+  </section>;
 }
 
 export default function LiveTrackingPage() {
-  const brand = useBrand();
   const { session } = useAuth();
+  const brand = useBrand();
   const profile = session?.profile;
+  return <TrackingWorkspace key={`${profile?.tenantId}:${profile?.id}`} personal={profile?.customerType==="personal"} brand={brand}/>;
+}
 
-  const isPersonal = profile?.customerType === "personal";
-  const isBusiness = profile?.customerType === "business";
+function TrackingWorkspace({personal,brand}) {
+  const [automatic,setAutomatic] = useState(true);
+  const {vehicles:records,loaded,error,positionError,lastSuccess,busy,refresh} = useLiveTracking(automatic);
+  const vehicles = useMemo(()=>error ? records.map(vehicle=>({...vehicle,positionDegraded:true})) : records,[records,error]);
+  const [search,setSearch] = useState("");
+  const [group,setGroup] = useState("");
+  const [gps,setGps] = useState("");
+  const [installation,setInstallation] = useState("");
+  const [availability,setAvailability] = useState("");
+  const [offset,setOffset] = useState(0);
+  const [listOpen,setListOpen] = useState(true);
+  const [selectedId,setSelectedId] = useState(null);
+  const [command,setCommand] = useState(null);
+  const [followId,setFollowId] = useState(null);
+  const [layer,setLayer] = useState("street");
+  const [tileFailed,setTileFailed] = useState(false);
+  const [tileRevision,setTileRevision] = useState(0);
+  const [expanded,setExpanded] = useState(false);
+  const [fenceMode,setFenceMode] = useState("selected");
+  const [showDisabled,setShowDisabled] = useState(false);
+  const [fenceState,setFenceState] = useState(null);
+  const [fenceRevision,retryFences] = useState(0);
+  const [clock,setClock] = useState(Date.now);
+  const workspace = useRef(null);
+  const fullscreenToggle = useRef(null);
+  const detailsDialog = useRef(null);
+  const detailsTrigger = useRef(null);
+  const selectionDetailsFallback = useRef(null);
+  const captureViewportScroll = useViewportScrollLock(expanded);
 
-  const labels = isPersonal
-    ? {
-        layoutTitle: "My Tracking",
-        eyebrow: "Personal Vehicle Tracking",
-        heading: "My Vehicle Tracking",
-        description:
-          "Track your vehicles, view their photos, and monitor their latest reported GPS locations.",
-        totalVehicles: "My Vehicles",
-        vehicleList: "My Vehicles",
-        mapTitle: "My Vehicles on Map",
-        searchPlaceholder: "Search my vehicles...",
-        emptyVehicles:
-          `No vehicles available for tracking yet. Contact ${brand?.display_name || "SNA Technologies"} to register your first vehicle.`,
-        noSearchResults:
-          "No vehicles match your search.",
-        noPositions:
-          "No GPS positions available yet. Your vehicles will appear when their trackers report coordinates.",
-      }
-    : {
-        layoutTitle: "Live Fleet Tracking",
-        eyebrow: "Fleet Operations",
-        heading: "Live Fleet Tracking",
-        description:
-          "Monitor your company's vehicles, images, and latest reported GPS locations.",
-        totalVehicles: "Total Vehicles",
-        vehicleList: "Fleet Vehicles",
-        mapTitle: "Fleet Tracking Map",
-        searchPlaceholder: "Search fleet vehicles...",
-        emptyVehicles:
-          "No fleet vehicles available for tracking yet.",
-        noSearchResults:
-          "No fleet vehicles match your search.",
-        noPositions:
-          "No GPS positions available yet. Fleet vehicles will appear when their trackers report coordinates.",
-      };
-
-  const [vehicles, setVehicles] = useState([]);
-  const [positions, setPositions] = useState({});
-  const [selectedId, setSelectedId] = useState(null);
-  const [search, setSearch] = useState("");
-  const [groupFilter, setGroupFilter] = useState("");
-  const [gpsFilter, setGpsFilter] = useState("");
-  const [positionFilter, setPositionFilter] = useState("");
-  const [positionError, setPositionError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-  const [mapType, setMapType] = useState("street");
-  const [focusRequest, setFocusRequest] = useState(0);
-  const [showAllRequest, setShowAllRequest] = useState(0);
-  const [listOpen, setListOpen] = useState(true);
-
-  const requestInProgress = useRef(false);
-
-  const loadTracking = useCallback(
-    async (initial = false) => {
-      if (requestInProgress.current) {
-        return;
-      }
-
-      requestInProgress.current = true;
-
-      if (initial) {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
-
-      setError("");
-
-      try {
-        const response = await tenantApi.get("/vehicles");
-
-        if (!Array.isArray(response.data)) {
-          throw new Error(
-            "Unexpected vehicles API response"
-          );
-        }
-
-        const tenantVehicles = response.data;
-        const nextPositions = {};
-
-        setVehicles(tenantVehicles);
-        try {
-          const result = await tenantApi.get("/vehicles/positions");
-          for (const { vehicleId, position } of result.data) {
-            if (validCoordinates(position)) nextPositions[String(vehicleId)] = position;
-          }
-          setPositions(nextPositions);
-          setPositionError("");
-        } catch {
-          setPositions({});
-          setPositionError("GPS positions are temporarily unavailable.");
-        }
-      } catch (requestError) {
-        setError(
-          requestError.response?.data?.message ||
-            requestError.message ||
-            "Unable to load live tracking"
-        );
-      } finally {
-        requestInProgress.current = false;
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    []
-  );
 
   useEffect(() => {
-    loadTracking(true);
+    const timer = setInterval(()=>setClock(Date.now()),5000);
+    return ()=>clearInterval(timer);
+  },[]);
 
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        loadTracking();
+  const fencesRequested = fenceMode === "all" || (fenceMode === "selected" && selectedId != null);
+  const shouldLoadFences = fencesRequested && fenceState?.revision !== fenceRevision;
+  useEffect(() => {
+    if (!shouldLoadFences) return;
+    const controller = new AbortController();
+    tenantApi.get("/alerts/settings",{signal:controller.signal})
+      .then(({data})=>{if(!controller.signal.aborted)setFenceState({revision:fenceRevision,rows:data.fences ?? []});})
+      .catch(()=>{if(!controller.signal.aborted)setFenceState({revision:fenceRevision,error:true,rows:[]});});
+    return ()=>controller.abort();
+  },[shouldLoadFences,fenceRevision]);
+
+  const stopFollow = useCallback(()=>setFollowId(null),[]);
+  useEffect(() => {
+    const node = workspace.current;
+    const onFullscreen = () => {
+      if (!document.fullscreenElement || document.fullscreenElement !== node) {
+        setExpanded(false);
+        fullscreenToggle.current?.focus({ preventScroll: true });
       }
-    }, REFRESH_INTERVAL);
+    };
+    document.addEventListener("fullscreenchange",onFullscreen);
+    return ()=>document.removeEventListener("fullscreenchange",onFullscreen);
+  },[]);
 
-    return () => clearInterval(interval);
-  }, [loadTracking]);
+  useEffect(() => {
+    if (expanded) fullscreenToggle.current?.focus({ preventScroll: true });
+  },[expanded]);
 
-  const trackedVehicles = useMemo(
-    () =>
-      vehicles.map((vehicle) => ({
-        ...vehicle,
-        position:
-          positions[String(vehicle.id)] || null,
-      })),
-    [vehicles, positions]
-  );
-
-  const allLocatedVehicles = useMemo(
-    () =>
-      trackedVehicles.filter((vehicle) =>
-        validCoordinates(vehicle.position)
-      ),
-    [trackedVehicles]
-  );
-
-  const activeGroup = isBusiness && (groupFilter === "ungrouped" ||
-    trackedVehicles.some((vehicle) => vehicle.groupId === groupFilter)) ? groupFilter : "";
-  const activeGps = isBusiness ? gpsFilter : "";
-  const activePosition = isBusiness && !positionError ? positionFilter : "";
-  const hasFleetFilters = Boolean(activeGroup || activeGps || activePosition);
-  const fleetVehicles = useMemo(() => trackedVehicles.filter((vehicle) => (
-    (!activeGroup || (vehicle.groupId ?? "ungrouped") === activeGroup) &&
-    (!activeGps || (vehicle.gpsStatus || "unknown") === activeGps) &&
-    (!activePosition || validCoordinates(vehicle.position) === (activePosition === "located"))
-  )), [trackedVehicles, activeGroup, activeGps, activePosition]);
-
-  const locatedVehicles = useMemo(
-    () => hasFleetFilters ? fleetVehicles.filter((vehicle) => validCoordinates(vehicle.position)) : allLocatedVehicles,
-    [fleetVehicles, allLocatedVehicles, hasFleetFilters]
-  );
-
-  const filteredVehicles = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    if (!query) {
-      return fleetVehicles;
+  function expandedKeys(event) {
+    if (!expanded || event.target.closest?.(".tracking-vehicle-dialog")) return;
+    if (event.key==="Escape" && !document.fullscreenElement) {
+      event.preventDefault();
+      void toggleFullscreen();
     }
-
-    return fleetVehicles.filter((vehicle) =>
-      [
-        vehicle.name,
-        vehicle.registrationNumber,
-        vehicle.make,
-        vehicle.model,
-        vehicle.fleetNumber,
-        vehicle.groupName,
-        vehicle.driverName,
-      ].some((value) =>
-        String(value || "")
-          .toLowerCase()
-          .includes(query)
-      )
-    );
-  }, [fleetVehicles, search]);
-
-  const selectedVehicle = fleetVehicles.find(
-    (vehicle) =>
-      String(vehicle.id) === String(selectedId)
-  );
-
-  const selectedHasPosition = validCoordinates(
-    selectedVehicle?.position
-  );
-
-  const selectVehicle = useCallback((vehicle) => {
-    setSelectedId(vehicle.id);
-
-    if (validCoordinates(vehicle.position)) {
-      setFocusRequest((current) => current + 1);
+    if (event.key==="Tab") {
+      const controls = [...workspace.current.querySelectorAll('button:not(:disabled),summary,select,input,[tabindex="0"],a[href]')]
+        .filter(element=>element.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (event.shiftKey && event.target===first) { event.preventDefault();last?.focus(); }
+      if (!event.shiftKey && event.target===last) { event.preventDefault();first?.focus(); }
     }
-  }, []);
+  }
 
-  const handleShowAll = () => {
-    setShowAllRequest((current) => current + 1);
-  };
-
-  const handleRecenter = () => {
-    if (!selectedHasPosition) {
+  async function toggleFullscreen() {
+    if (expanded) {
+      if (document.fullscreenElement===workspace.current) await document.exitFullscreen();
+      else {setExpanded(false);requestAnimationFrame(()=>fullscreenToggle.current?.focus({ preventScroll: true }));}
       return;
     }
+    captureViewportScroll();
+    try { await workspace.current.requestFullscreen?.(); } catch { /* Use the in-page expanded view. */ }
+    setExpanded(true);
+  }
 
-    setFocusRequest((current) => current + 1);
-  };
+  const activeGroup = group==="ungrouped" || vehicles.some(vehicle=>vehicle.groupId===group) ? group : "";
+  const positionUnavailable = Boolean(positionError||error);
+  const eligible = useMemo(()=>vehicles.filter(vehicle=>
+    (!activeGroup || (vehicle.groupId ?? "ungrouped")===activeGroup) &&
+    (!gps || connectivity(vehicle)===gps) &&
+    (!installation || installed(vehicle)===(installation==="installed")) &&
+    (!availability || positionUnavailable || Boolean(vehicle.position)===(availability==="located"))
+  ),[activeGroup,availability,gps,installation,positionUnavailable,vehicles]);
+  const located = useMemo(()=>eligible.filter(vehicle=>vehicle.position),[eligible]);
+  const query = search.trim().toLowerCase();
+  const filtered = eligible.filter(vehicle=>!query || [
+    vehicle.name,vehicle.registrationNumber,vehicle.make,vehicle.model,vehicle.fleetNumber,vehicle.groupName,vehicle.driverName,
+  ].some(value=>String(value??"").toLowerCase().includes(query)));
+  const start = Math.min(offset,Math.max(0,(Math.ceil(filtered.length/PAGE_SIZE)-1)*PAGE_SIZE));
+  const pageVehicles = filtered.slice(start,start+PAGE_SIZE);
+  const selected = vehicles.find(vehicle=>vehicle.id===selectedId);
+  const selectedInFilters = eligible.find(vehicle=>vehicle.id===selectedId);
+  const selectedVisible = Boolean(selected && listOpen && pageVehicles.some(vehicle=>vehicle.id===selected.id));
+  const freshnessClock = Math.max(clock, Date.parse(lastSuccess ?? "") || 0);
+  const canFollow = Boolean(selectedInFilters?.position && !positionUnavailable && freshPosition(selectedInFilters.position,freshnessClock));
+  const following = followId!==null && selectedInFilters?.id===followId;
+  const overlays = fenceMode==="hidden" ? [] : (fenceState?.rows ?? []).filter(fence=>
+    (showDisabled || fence.enabled) && (fenceMode==="all" || (selected && fence.vehicles?.some(id=>String(id)===String(selected.id)))));
 
-  const toggleMapType = () => {
-    setMapType((current) =>
-      current === "street"
-        ? "satellite"
-        : "street"
-    );
-  };
+  const select = useCallback((vehicle,toggle=false)=>{
+    setSelectedId(previous=>toggle&&previous===vehicle.id?null:vehicle.id);
+    setFollowId(null);
+    if (vehicle.position && (!toggle || selectedId!==vehicle.id)) setCommand({points:[coords(vehicle.position)],zoom:16});
+  },[selectedId]);
+  const openDetails = useCallback(trigger=>{
+    detailsTrigger.current=trigger;
+    if (!detailsDialog.current?.open) detailsDialog.current?.showModal();
+  },[]);
+  const restoreDetailsFocus = useCallback(()=>{
+    if (detailsTrigger.current?.isConnected) detailsTrigger.current.focus();
+    else selectionDetailsFallback.current?.focus();
+  },[]);
+  const title = personal?"My Vehicle Tracking":"Live Fleet Tracking";
+  const roster = personal?"My Vehicles":"Fleet Vehicles";
+  const filterCount = [activeGroup,gps,availability,installation].filter(Boolean).length;
+  const filtersActive = Boolean(query||filterCount);
+  const mapEmpty = positionUnavailable ? "GPS positions are unavailable."
+    : !vehicles.length ? "No vehicles are available for tracking."
+    : !vehicles.some(installed) ? "No vehicles have GPS installed."
+    : selectedInFilters ? positionMessage(selectedInFilters)
+    : filterCount ? "No GPS positions match the map filters."
+    : vehicles.some(vehicle=>vehicle.positionRejected) ? "No valid GPS positions are available."
+    : "No GPS positions have been reported yet.";
 
-  return (
-    <TenantLayout title={labels.layoutTitle}>
-      <main className="mx-auto max-w-[108rem] px-4 py-5 sm:px-7 sm:py-7">
-        <PageHeader title={labels.heading} description={labels.description} compact>
-          <button
-            type="button"
-            onClick={() => loadTracking()}
-            disabled={loading || refreshing}
-            className="control"
-          >
-            <RefreshCw
-              size={17}
-              className={
-                refreshing ? "animate-spin" : ""
-              }
-            />
-            Refresh
-          </button>
-        </PageHeader>
+  function changeLayer(value) {
+    if (layer===value) return;
+    setTileFailed(false);
+    setLayer(value);
+  }
 
-        {/* Errors */}
-        {error && (
-          <div
-            role="alert"
-            className="mb-6 flex items-center gap-3 rounded-xl border border-negative-line bg-negative-soft p-4 text-sm text-negative"
-          >
-            <CircleAlert size={18} />
-            {error}
-          </div>
-        )}
+  function clearFilters() {
+    setSearch("");setGroup("");setGps("");setInstallation("");setAvailability("");setOffset(0);
+  }
 
-        {/* Statistics */}
-        <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
-          {[
-            [
-              labels.totalVehicles,
-              vehicles.length,
-            ],
-            [
-              "With GPS Position",
-              positionError ? "—" : allLocatedVehicles.length,
-            ],
-            [
-              "Without GPS Position",
-              positionError ? "—" : vehicles.length - allLocatedVehicles.length,
-            ],
-          ].map(([label, value]) => (
-            <div
-              key={label}
-              className="rounded-panel border border-line bg-panel px-3 py-2 shadow-panel sm:flex sm:items-center sm:justify-between"
-            >
-              <p className="text-xs text-muted sm:text-sm">
-                {label}
-              </p>
+  function filter(set) {
+    return value=>{set(value);setOffset(0);};
+  }
 
-              <p className="text-xl font-semibold tabular-nums">
-                {loading || error ? "—" : value}
-              </p>
-            </div>
-          ))}
+  return <TenantLayout title={personal?"My Tracking":title}>
+    <main className="tracking-workspace">
+      <CustomerPageHeader title={title} description={personal?"Locate your vehicles and review their latest reported GPS information.":"Locate fleet vehicles and review their latest reported GPS information."}>
+        <div className="tracking-refresh customer-dashboard-actions">
+          <div className="analysis-freshness" aria-live="polite"><Clock3 size={16} aria-hidden="true"/><div>
+            <span>Last Successful Refresh</span><time dateTime={lastSuccess ?? undefined}>{lastSuccess?formatTimestamp(lastSuccess):"Awaiting Data"}</time>
+          </div></div>
+          <label className="tracking-auto"><input type="checkbox" role="switch" checked={automatic} onChange={event=>setAutomatic(event.target.checked)}/>Auto Refresh <small>{automatic?"15 seconds":"Paused"}</small></label>
+          <Button className="dashboard-refresh" variant="primary" onClick={()=>void refresh()} disabled={busy} aria-busy={busy}><RefreshCw size={16} aria-hidden="true" className={busy?"motion-safe:animate-spin":undefined}/>{busy?"Refreshing…":"Refresh"}</Button>
         </div>
+      </CustomerPageHeader>
 
-        {positionError && <p role="status" className="mb-4 text-sm text-caution">{positionError}</p>}
-        {/* Vehicle List + Map */}
-        <div className={`grid items-start gap-4 ${listOpen ? "xl:grid-cols-[minmax(0,1fr)_minmax(17rem,21rem)]" : ""}`}>
-          {/* Map */}
-          <section className="min-w-0 overflow-hidden rounded-panel border border-line bg-panel shadow-panel">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-              <div className="flex items-center gap-2">
-                <MapPin
-                  size={18}
-                  className="text-accent"
-                />
+      <FleetSummary vehicles={vehicles} loaded={loaded} positionUnavailable={positionUnavailable}/>
+      <p className="tracking-scope">All authorized vehicles{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position")}`:""}. Connectivity and motion are separate.</p>
+      {(error||positionError) && <p role="alert" className="tracking-warning">{error||positionError}{error&&loaded?" Showing the last successful vehicle data.":""}</p>}
 
-                <h2 className="font-semibold">
-                  {labels.mapTitle}
-                </h2>
+      <div className="tracking-grid" ref={workspace} data-roster={listOpen} data-expanded={expanded}
+        role={expanded?"dialog":undefined} aria-label={expanded?"Expanded Tracking Workspace":undefined} aria-modal={expanded||undefined} onKeyDown={expandedKeys}>
+        <section id="tracking-vehicle-panel" className="tracking-roster" aria-label={roster} hidden={!listOpen}>
+          <div className="tracking-roster-header">
+            <h2>{roster}{loaded?` (${number.format(filtered.length)})`:""}</h2>
+            <SearchField label="Search tracking vehicles" placeholder={personal?"Search my vehicles…":"Search fleet vehicles…"} value={search} onChange={filter(setSearch)}/>
+            {!personal && <details className="tracking-roster-filters"><summary>Filters{filterCount ? ` (${filterCount} active)` : ""}</summary><div className="tracking-filters">
+              <FleetGroupFilter vehicles={vehicles} value={activeGroup} onChange={filter(setGroup)}/>
+              <select className="field-control" aria-label="GPS status" value={gps} onChange={event=>filter(setGps)(event.target.value)}>
+                <option value="">All GPS Statuses</option><option value="online">Online</option><option value="offline">Offline</option><option value="unknown">Unknown</option>
+              </select>
+              <select className="field-control" aria-label="GPS installation" value={installation} onChange={event=>filter(setInstallation)(event.target.value)}>
+                <option value="">Any Installation</option><option value="installed">GPS Installed</option><option value="missing">GPS Not Installed</option>
+              </select>
+              <select className="field-control" aria-label="Position availability" value={availability} disabled={positionUnavailable} onChange={event=>filter(setAvailability)(event.target.value)}>
+                <option value="">All Positions</option><option value="located">With GPS Position</option><option value="missing">Without GPS Position</option>
+              </select>
+            </div></details>}
+            {filtersActive && <Button onClick={clearFilters}>Clear Filters</Button>}
+          </div>
+          <div className="tracking-roster-scroll">
+            {busy&&!loaded ? <StateNotice loading>Loading vehicles…</StateNotice> : !loaded&&error ? <StateNotice>Unable to display vehicles. Use Refresh to retry.</StateNotice> :
+              !filtered.length ? <StateNotice>{filtersActive?"No vehicles match your search or filters.":personal?
+                `No vehicles available for tracking yet. Contact ${brand?.display_name || "SNA Technologies"} to register your first vehicle.`:"No fleet vehicles available for tracking yet."}</StateNotice> :
+              pageVehicles.map(vehicle=><TrackingVehicleRow key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id}
+                following={following&&selected?.id===vehicle.id} canFollow={canFollow} onSelect={()=>select(vehicle,true)}
+                onFollow={()=>setFollowId(following?null:vehicle.id)} onDetails={event=>openDetails(event.currentTarget)}/>)}
+          </div>
+          {selected&&!selectedVisible&&<div className="tracking-selection-notice">
+            <span>Selected: <strong>{nameOf(selected)}</strong></span>
+            <Button ref={selectionDetailsFallback} onClick={event=>openDetails(event.currentTarget)}>Vehicle Details</Button>
+          </div>}
+          {filtered.length>PAGE_SIZE && <div className="tracking-paging"><Pagination label="Vehicle Results" pageData={{offset:start,limit:PAGE_SIZE,total:filtered.length}} onOffsetChange={setOffset}/></div>}
+        </section>
+
+        <section className="tracking-surface" aria-label={personal?"My Vehicles on Map":"Fleet Tracking Map"}>
+          <div className="tracking-toolbar fleet-map-toolbar">
+            <MapLayerButtons className="tracking-layer" layer={layer} onChange={changeLayer} />
+            <Button onClick={()=>{stopFollow();setCommand({points:located.map(vehicle=>coords(vehicle.position)),zoom:15});}} disabled={!located.length} aria-describedby={!located.length?"tracking-fit-hint":undefined}><Users size={15} aria-hidden="true"/>Show All Vehicles</Button>
+            <Button onClick={()=>setCommand({points:[coords(selectedInFilters.position)],zoom:16})} disabled={!selectedInFilters?.position} title="Recenter selected vehicle" aria-describedby={!selectedInFilters?.position?"tracking-recenter-hint":undefined}><Crosshair size={15} aria-hidden="true"/>Recenter</Button>
+            <details className="tracking-overlay-control">
+              <summary><Layers size={15} aria-hidden="true"/>Geofences ({overlays.length})</summary>
+              <div><label className="grid gap-1">Visibility<select className="field-control" value={fenceMode} onChange={event=>setFenceMode(event.target.value)}>
+                <option value="hidden">Hide Geofences</option><option value="selected">Selected Vehicle's Geofences</option><option value="all">All Loaded Geofences</option>
+              </select></label><label><input type="checkbox" checked={showDisabled} onChange={event=>setShowDisabled(event.target.checked)}/> Show Disabled Geofences</label>
+              {fencesRequested && (!fenceState || shouldLoadFences) && <span role="status">Loading geofences…</span>}
+              {fencesRequested && (fenceState?.rows.length ?? 0)>=500 && <p role="status">The server returned its limit of 500 geofences. Additional geofences may exist, including for the selected vehicle.</p>}
+              {fencesRequested && fenceState?.error && <><span role="status">Geofences unavailable.</span><Button onClick={()=>retryFences(value=>value+1)}>Retry Geofences</Button></>}
               </div>
-
-              <span className="text-xs text-subtle">
-                <Clock3
-                  size={13}
-                  className="mr-1 inline"
-                />
-                15-second refresh
-              </span>
-            </div>
-
-            {/* Map Controls */}
-            <div className="fleet-map-toolbar flex flex-wrap items-center gap-2 border-b border-line p-2.5">
-              <button
-                type="button"
-                onClick={handleShowAll}
-                disabled={locatedVehicles.length === 0}
-                className="control"
-              >
-                <Users size={15} />
-                Show All
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRecenter}
-                disabled={!selectedHasPosition}
-                className="control"
-              >
-                <Crosshair size={15} />
-                Recenter
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleMapType}
-                aria-label="Toggle map and satellite view"
-                aria-pressed={mapType === "satellite"}
-                className="control"
-              >
-                <Layers size={15} />
-
-                {mapType === "street"
-                  ? "Satellite"
-                  : "Street Map"}
-              </button>
-              <button type="button" className="control" aria-controls="tracking-vehicle-panel" aria-expanded={listOpen}
-                onClick={() => setListOpen((current) => !current)}>
-                {listOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-                {listOpen ? "Hide vehicles" : "Show vehicles"}
-              </button>
-
-              <span className="ml-auto text-xs text-subtle">
-                {positionError ? "GPS unavailable" : `${locatedVehicles.length} located`}
-              </span>
-              {selectedVehicle && <span className="min-w-0 max-w-full truncate rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"
-                title={getVehicleName(selectedVehicle)}>{getVehicleName(selectedVehicle)}</span>}
-            </div>
-
-            {/* Leaflet Map */}
-            <div className="fleet-map relative isolate h-[clamp(19rem,53dvh,46rem)] xl:h-[clamp(34rem,68dvh,64rem)]" data-layer={mapType}>
-              <MapContainer
-                center={DEFAULT_CENTER}
-                zoom={11}
-                scrollWheelZoom
-                className="h-full w-full"
-              >
-                {mapType === "street" ? (
-                  <TileLayer
-                    key="street"
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                    url={STREET_TILES}
-                  />
-                ) : (
-                  <TileLayer
-                    key="satellite"
-                    attribution="Tiles &copy; Esri and its imagery providers"
-                    url={SATELLITE_TILES}
-                    maxZoom={19}
-                  />
-                )}
-
-                <MapController
-                  locatedVehicles={locatedVehicles}
-                  selectedVehicle={selectedVehicle}
-                  focusRequest={focusRequest}
-                  showAllRequest={showAllRequest}
-                />
-
-                {locatedVehicles.map((vehicle) => <VehicleMarker key={vehicle.id} vehicle={vehicle}
-                  selected={selectedVehicle?.id === vehicle.id} onSelect={selectVehicle} />)}
-              </MapContainer>
-
-              {!loading &&
-                !error &&
-                locatedVehicles.length === 0 && (
-                  <div className="pointer-events-none absolute bottom-5 left-1/2 z-[500] w-[90%] max-w-md -translate-x-1/2 rounded-xl border border-line bg-panel p-4 text-center text-sm text-secondary shadow-xl">
-                    {positionError || (hasFleetFilters ? "No GPS positions match the selected filters." : labels.noPositions)}
-                  </div>
-                )}
-            </div>
-          </section>
-          {/* Sidebar */}
-          <div id="tracking-vehicle-panel" className={listOpen ? "min-w-0" : "hidden"}>
-            <section className="overflow-hidden rounded-panel border border-line bg-panel shadow-panel">
-              <div className="border-b border-line p-3.5">
-                <h2 className="mb-2 font-semibold">{labels.vehicleList}</h2>
-                <SearchField label="Search tracking vehicles" placeholder={labels.searchPlaceholder} value={search} onChange={setSearch} />
-                {isBusiness && (
-                  <div className="mt-3 grid gap-2">
-                    <FleetGroupFilter vehicles={trackedVehicles} value={activeGroup} onChange={setGroupFilter} />
-                    <select aria-label="GPS status" value={gpsFilter} onChange={(event) => setGpsFilter(event.target.value)}
-                      className="field-control">
-                      <option value="">All GPS statuses</option>
-                      <option value="online">Online</option>
-                      <option value="offline">Offline</option>
-                      <option value="unknown">Unknown</option>
-                    </select>
-                    <select aria-label="Position availability" value={positionFilter} disabled={Boolean(positionError)}
-                      onChange={(event) => setPositionFilter(event.target.value)}
-                      className="field-control disabled:opacity-50">
-                      <option value="">All vehicle locations</option>
-                      <option value="located">With GPS position</option>
-                      <option value="missing">Without GPS position</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              <div className="max-h-[22rem] overflow-y-auto p-2.5 xl:max-h-[47dvh]">
-                {loading ? (
-                  <StateNotice loading>Loading vehicles…</StateNotice>
-                ) : error ? (
-                  <p className="py-12 text-center text-sm text-subtle">
-                    Unable to display vehicles.
-                    Try Refresh.
-                  </p>
-                ) : filteredVehicles.length === 0 ? (
-                  <p className="py-12 px-3 text-center text-sm text-subtle">
-                    {hasFleetFilters
-                      ? "No vehicles match your filters."
-                      : search.trim() ? labels.noSearchResults : labels.emptyVehicles}
-                  </p>
-                ) : (
-                  filteredVehicles.map((vehicle) => (
-                    <VehicleListItem
-                      key={vehicle.id}
-                      vehicle={vehicle}
-                      selected={
-                        String(selectedId) ===
-                        String(vehicle.id)
-                      }
-                      onSelect={() =>
-                        selectVehicle(vehicle)
-                      }
-                    />
-                  ))
-                )}
-              </div>
-            </section>
-
-            {/* Selected Vehicle Preview */}
-            {selectedVehicle && (
-              <SelectedVehicleDetails
-                vehicle={selectedVehicle}
-                showOperations={isBusiness}
-                positionError={positionError}
-              />
-            )}
+            </details>
+            <Button aria-controls="tracking-vehicle-panel" aria-expanded={listOpen} onClick={()=>setListOpen(value=>!value)}><List size={15} aria-hidden="true"/>{listOpen?"Collapse Vehicle List":"Expand Vehicle List"}</Button>
+            <Button ref={fullscreenToggle} className="tracking-fullscreen" onClick={()=>void toggleFullscreen()} aria-label={expanded?"Exit Fullscreen":"Fullscreen"} aria-pressed={expanded} title={expanded?"Exit Fullscreen":"Fullscreen"}>
+              {expanded?<Minimize size={17} aria-hidden="true"/>:<Maximize size={17} aria-hidden="true"/>}</Button>
           </div>
 
-        </div>
-      </main>
-    </TenantLayout>
-  );
+          <span className="sr-only" id="tracking-fit-hint">No usable vehicle positions are available to fit.</span>
+          <span className="sr-only" id="tracking-recenter-hint">Select a vehicle with a valid position to recenter.</span>
+          <div className="tracking-map fleet-map" data-layer={layer} onClick={event=>{if(event.target.closest(".leaflet-control-zoom"))stopFollow();}}>
+            <MapContainer center={DEFAULT_CENTER} zoom={11} scrollWheelZoom className="h-full w-full">
+              <EnterpriseTileLayer layer={layer} revision={tileRevision} onTileError={()=>setTileFailed(true)} />
+              <MapCamera located={located} command={command} following={following&&canFollow?selected.position:null} onStop={stopFollow}/>
+              <Fences fences={overlays}/>
+              {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}/>)}
+            </MapContainer>
+            {tileFailed && <div className="tracking-tile-warning" role="status">Map tiles could not load. Vehicle information is still available.
+              <Button onClick={()=>{setTileFailed(false);setTileRevision(value=>value+1);}}>Retry Tiles</Button></div>}
+            {loaded&&!located.length && <div className="tracking-map-empty" role="status"><MapPin size={18} aria-hidden="true"/><div><strong>{mapEmpty}</strong><p>Default map view. No vehicle location is shown.</p></div></div>}
+          </div>
+          <div className="tracking-map-caption"><span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible</span>
+            {selected&&!selectedVisible&&!listOpen&&<div className="tracking-selection-notice"><span>Selected: <strong>{nameOf(selected)}</strong></span>
+              <Button ref={selectionDetailsFallback} onClick={event=>openDetails(event.currentTarget)}>Vehicle Details</Button></div>}
+            <span role="status">{following?(canFollow?"Following Vehicle":"Follow Paused"):""}</span></div>
+        </section>
+      </div>
+      {selected&&<VehicleDetailsDialog vehicle={selected} business={!personal} dialogRef={detailsDialog} onClose={restoreDetailsFocus}
+        onRecenter={()=>setCommand({points:[coords(selected.position)],zoom:16})}/>}
+    </main>
+  </TenantLayout>;
 }

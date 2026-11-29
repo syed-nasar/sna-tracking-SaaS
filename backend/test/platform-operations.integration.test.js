@@ -9,6 +9,8 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
   assert.notEqual(process.env.DB_PORT,"5432");
   assert.match(process.env.DB_NAME??"",/^step43_test_[a-z0-9_]+$/);
   process.env.JWT_SECRET="synthetic-step43-signing-fixture-only";
+  process.env.ALERT_SMTP_HOST="";
+  process.env.ALLOW_MANUAL_INVITATION_TOKEN="true";
   const pool=require("../src/config/db");
   t.after(()=>pool.end());
   const one=async(sql,args)=>(await pool.query(sql,args)).rows[0];
@@ -21,6 +23,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
   const jwt=require("jsonwebtoken");
   const traccar=require("../src/services/traccar.service");
   t.mock.method(traccar,"healthProbe",async()=>{throw Error("internal-test-provider-error");});
+  t.mock.method(traccar,"getDevices",async()=>{throw Error("Fixture provider unavailable");});
   const app=require("../src/app");
   const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
   t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -40,6 +43,11 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     const payload=await response.json();
     assert.equal(response.status,200,JSON.stringify(payload));
     return payload;
+  };
+  const request=async(route,method,body,status)=>{
+    const response=await call(route,bearer,method,body);
+    assert.equal(response.status,status,route);
+    return status===204 ? undefined : response.json();
   };
 
   const reseller=await one(`INSERT INTO resellers(slug,legal_name,display_name,contact_email)
@@ -89,6 +97,47 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
       assert.equal((await call(endpoint,expired)).status,401);
       assert.equal((await call(endpoint,sign("sna-fleet-platform",disabled.id))).status,403);
     }
+  });
+
+  await t.test("GPS inventory counts share combined filters and exclude unavailable connectivity guesses",async()=>{
+    await pool.query(`INSERT INTO gps_devices(unique_identifier,manufacturer,model,tenant_id,reseller_id,status,lifecycle_status)
+      VALUES ('filter-asset-1','Queclink','GV300',$1,$2,'assigned','reserved'),
+             ('filter-asset-2','Queclink','GV300',$1,$2,'assigned','reserved')`,[dealerTenant.id,reseller.id]);
+    const endpoint="/platform/devices/inventory";
+    const filters=new URLSearchParams({q:"filter-asset",manufacturer:"queclink",model:"GV300",lifecycle:"reserved",
+      provisioningStatus:"legacy",tenantId:dealerTenant.id,resellerId:reseller.id,ownership:"reseller",sim:"unassigned",limit:"1"});
+    const first=await json(endpoint+"?"+filters);
+    assert.equal(first.pagination.total,2);
+    assert.equal(first.pagination.hasMore,true);
+    assert.equal(first.traccarAvailable,false);
+    filters.set("offset","1");
+    const next=await json(endpoint+"?"+filters);
+    assert.equal(next.pagination.total,2);
+    assert.notEqual(next.data[0].id,first.data[0].id);
+    assert.equal(next.pagination.hasMore,false);
+    filters.set("offset","9");
+    const empty=await json(endpoint+"?"+filters);
+    assert.deepEqual(empty.data,[]);
+    assert.equal(empty.pagination.total,2);
+    filters.set("sim","assigned");
+    assert.equal((await json(endpoint+"?"+filters)).pagination.total,0);
+    const sim=await one("INSERT INTO sim_cards(label) VALUES ('Inventory filter fixture') RETURNING id");
+    const assignment=await one(`INSERT INTO sim_device_assignments(sim_id,device_id,started_at,started_by,start_reason)
+      VALUES ($1,$2,now(),$3,'Fixture') RETURNING id`,[sim.id,first.data[0].id,admin.id]);
+    filters.delete("offset");
+    const assigned=await json(endpoint+"?"+filters);
+    assert.equal(assigned.pagination.total,1);
+    assert.equal(assigned.data[0].id,first.data[0].id);
+    assert.equal(assigned.data[0].simAssigned,true);
+    await pool.query(`UPDATE sim_device_assignments SET ended_at=now(),ended_by=$2,end_reason='Fixture complete' WHERE id=$1`,
+      [assignment.id,admin.id]);
+    assert.equal((await json(endpoint+"?"+filters)).pagination.total,0);
+    assert.equal((await call(endpoint+"?ownership=invalid")).status,400);
+    assert.equal((await call(endpoint,resellerToken)).status,401);
+    assert.equal((await call(endpoint,sign("sna-fleet-users",customer.id,{role:"tenant_admin",tenantId:tenant.id,tokenVersion:0}))).status,401);
+    await pool.query("DELETE FROM sim_device_assignments WHERE id=$1",[assignment.id]);
+    await pool.query("DELETE FROM sim_cards WHERE id=$1",[sim.id]);
+    await pool.query("DELETE FROM gps_devices WHERE unique_identifier IN ('filter-asset-1','filter-asset-2')");
   });
 
   await t.test("lifecycle revokes existing sessions even after reactivation",async()=>{
@@ -252,6 +301,164 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     assert.ok(first.pagination.hasMore);
     assert.notEqual(first.data[0].id,next.data[0].id);
     assert.equal((await call(directory+"?gps=unknown")).status,400);
+  });
+
+  await t.test("platform onboarding supports Business and Personal customers with manual invitation fallback",async()=>{
+    const endpoint="/platform/tenants/onboard";
+    for (const type of ["business","personal"]) {
+      const body={name:`Completion ${type}`,slug:`completion-${type}`,customer_type:type,
+        adminFullName:"Fixture Administrator",adminEmail:`completion-${type}@example.test`};
+      await request(endpoint,"POST",{...body,resellerId:"1"},400);
+      await request(endpoint,"POST",{...body,adminEmail:"invalid"},400);
+      const created=await request(endpoint,"POST",body,201);
+      assert.equal(created.tenant.customer_type,type);
+      assert.ok(created.invitation.manualToken);
+      assert.notEqual(created.invitation.deliveryStatus,"pending");
+      assert.equal((await json("/platform/tenants/"+created.tenant.id)).administrators[0].email,body.adminEmail);
+      assert.equal((await one("SELECT count(*)::int AS total FROM company_invitation_email WHERE invitation_id=$1",[created.invitation.id])).total,0);
+    }
+  });
+
+  await t.test("reseller administration updates invitations, branding assets, verified domains and stock",async(t)=>{
+    const { PNG }=require("pngjs");
+    const {Resolver}=require("node:dns/promises");
+    const route="/platform/resellers/"+reseller.id;
+    const invited=await request(route+"/admins","POST",{full_name:"Completion Admin",email:"admin-completion@example.test"},201);
+    assert.ok(invited.invitation);
+    await request(route+"/branding","PUT",{display_name:"Completion Branding"},204);
+    const image=PNG.sync.write(new PNG({width:2,height:2}));
+    const form=new FormData();
+    form.append("asset",new Blob([image],{type:"image/png"}),"fixture.png");
+    const uploaded=await fetch(origin+route+"/branding/assets/logo",{method:"PUT",headers:{Authorization:"Bearer "+bearer},body:form});
+    assert.equal(uploaded.status,204);
+    assert.ok((await json(route)).brand.assets.includes("logo"));
+    await request(route+"/branding/assets/logo","DELETE",undefined,204);
+    assert.ok(!(await json(route)).brand.assets.includes("logo"));
+    await request(route+"/domain","PUT",{hostname:"completion-reseller.example.com"},204);
+    const domain=(await json(route)).domain;
+    t.mock.method(Resolver.prototype,"resolveTxt",async name=>{
+      assert.equal(name,"_sna-fleet-verification."+domain.hostname);
+      return [["sna-fleet="+domain.challenge]];
+    });
+    await request(route+"/domain/verify","POST",{},204);
+    assert.equal((await json(route)).domain.status,"verified");
+    await request(route+"/domain/revoke","PATCH",{},204);
+    assert.equal((await json(route)).domain.status,"disabled");
+    const tracker=await one(`INSERT INTO gps_devices(unique_identifier,traccar_device_id,provisioning_status,provider_verified_at)
+      VALUES ('completion-reseller-tracker',9010,'provisioned',now()) RETURNING id`);
+    await request(route+"/inventory/"+tracker.id,"PUT",{assign:true},204);
+    assert.equal((await one("SELECT reseller_id FROM gps_devices WHERE id=$1",[tracker.id])).reseller_id,reseller.id);
+    await request(route+"/inventory/"+tracker.id,"PUT",{assign:false},204);
+    const {audit}=await json(route);
+    for (const action of ["inventory.returned","inventory.assigned","domain.revoked","domain.verified","branding.asset_removed","branding.asset_saved","admin.invited"]) {
+      assert.ok(audit.some(event=>event.action===action),action);
+    }
+  });
+
+  await t.test("SIM assignment restrictions, plan selection, renewal and history over HTTP",async()=>{
+    const root="/platform/connectivity";
+    const operator=await request(root+"/operators","POST",{name:"Completion Operator",countryCode:"PK"},201);
+    const plan=await request(root+"/plans","POST",{name:"Completion Plan",operatorId:operator.id,validityDays:30,billingCycle:"monthly",currency:"PKR"},201);
+    const sim=await request(root+"/sims","POST",{label:"Completion SIM",operatorId:operator.id},201);
+    const gps=await one(`INSERT INTO gps_devices(unique_identifier,device_name)
+      VALUES ('completion-sim-tracker','Completion SIM Tracker') RETURNING id`);
+    const route=root+"/sims/"+sim.id;
+    const options=await json(root+"/device-options?q=completion-sim-tracker");
+    assert.ok(options.data.some(device=>device.id===gps.id));
+    await request(route+"/assignment","PUT",{action:"assign",deviceId:gps.id,expectedAssignmentId:null,reason:"Fixture assignment"},200);
+    const placed=await json(route);
+    assert.equal(placed.deviceId,gps.id);
+    await request(route+"/assignment","PUT",{action:"remove",deviceId:gps.id,expectedAssignmentId:null,reason:"Missing expectation"},400);
+    await request(route+"/assignment","PUT",{action:"remove",deviceId:gps.id,expectedAssignmentId:placed.assignmentId,reason:"Fixture removal"},200);
+    assert.equal((await json(route)).deviceId,null);
+    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    await request(route+"/periods","POST",{planId:plan.id,startDate:day,expectedPeriodId:null,requestKey:"fixture-sim-period"},201);
+    const current=await json(route);
+    await request(route+"/renewals","POST",{expectedPeriodId:current.latestPeriodId,requestKey:"fixture-sim-renewal"},201);
+    assert.notEqual((await json(route)).latestPeriodId,current.latestPeriodId);
+    assert.equal((await json(root+"/sims?q=Completion%20SIM&assignment=unassigned")).data[0].id,sim.id);
+    assert.ok((await json(route+"/audit")).data.some(event=>event.action==="renewed"));
+  });
+
+  await t.test("billing plan version, subscription lifecycle, invoice and payment over HTTP",async()=>{
+    const root="/platform/billing";
+    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const plan=await request(root+"/plans","POST",{code:"COMPLETION",name:"Completion Plan",audience:"both"},201);
+    await request(root+"/plans/"+plan.id,"PATCH",{name:"Completion Updated"},200);
+    const version=await request(root+"/plans/"+plan.id+"/versions","POST",{
+      effectiveOn:day,intervalMonths:1,currency:"USD",basePrice:"10.00",excessPrice:"2.00",includedDevices:2,
+    },201);
+    const sub=await request(root+"/subscriptions","POST",{tenantId:tenant.id,startsOn:day,planVersionId:version.id,renewalMode:"manual"},201);
+    const path=root+"/subscriptions/"+sub.id;
+    await request(path+"/schedule","PATCH",{renewalMode:"automatic",noticeDays:9},200);
+    await request(path+"/status","PATCH",{action:"activate",reason:"Completion fixture activation"},200);
+    await request(path+"/status","PATCH",{action:"activate",reason:"Invalid repeat activation"},409);
+    const draft=await request(path+"/invoices","POST",{periodStart:day},201);
+    const invoice=root+"/invoices/"+draft.id;
+    await request(invoice+"/finalize","POST",{issuedOn:day},200);
+    await request(invoice+"/payments","POST",{amount:"2.00",currency:"PKR",paidOn:day,method:"cash",requestKey:"wrong-currency-fixture"},409);
+    await request(invoice+"/payments","POST",{amount:"2.25",currency:"USD",paidOn:day,method:"cash",requestKey:"completion-payment"},201);
+    const paid=await json(invoice);
+    assert.equal(Number(paid.collected),2.25);
+    assert.equal(Number(paid.balance),7.75);
+    assert.equal(paid.currency,"USD");
+    const login=await json("/auth/login",null,"POST",{tenantSlug:"later-business",email:"customer@example.test",password});
+    const customer=login.accessToken;
+    const subscriptions=await json("/billing/subscriptions",customer);
+    assert.equal(subscriptions.data.find(row=>row.id===sub.id)?.status,"active");
+    const issued=await json("/billing/invoices",customer);
+    assert.ok(issued.data.some(row=>row.id===draft.id));
+    const customerInvoice=await json("/billing/invoices/"+draft.id,customer);
+    assert.equal(customerInvoice.currency,"USD");
+    assert.equal(Number(customerInvoice.balance),7.75);
+  });
+
+  await t.test("platform global search bounds results, prioritizes identifiers and preserves privacy", async () => {
+    const endpoint = "/platform/ops/search";
+    const lookup = async query => (await json(endpoint, bearer, "POST", { query })).data;
+    const personal = await one("SELECT id FROM tenants WHERE slug='acct-1' AND customer_type='personal'");
+    await one(`INSERT INTO users(tenant_id,full_name,email,password_hash,role)
+      VALUES ($1,'Search fixture personal','search-personal@example.test',$2,'tenant_admin') RETURNING id`,
+    [personal.id, await bcrypt.hash(password,4)]);
+    const businessLogin = await json("/auth/login", null, "POST",
+      { tenantSlug: "later-business", email: "customer@example.test", password });
+    const personalLogin = await json("/auth/login", null, "POST", { email: "search-personal@example.test", password });
+    assert.equal(businessLogin.user.customerType, "business");
+    assert.equal(personalLogin.user.customerType, "personal");
+    for (const token of [null, resellerToken, businessLogin.accessToken, personalLogin.accessToken]) {
+      assert.equal((await call(endpoint, token, "POST", { query: "fixture" })).status, 401);
+    }
+    assert.equal((await call(endpoint, sign("sna-fleet-platform", disabled.id), "POST", { query: "fixture" })).status, 403);
+    for (const query of [" ", "x", "a".repeat(121), "ab\u0000", ["ab"]]) {
+      assert.equal((await call(endpoint, bearer, "POST", { query })).status, 400);
+    }
+    const vehicle = await one(`INSERT INTO vehicles(tenant_id,name,registration_number,make,model)
+      VALUES ($1,'Search fixture vehicle','FIND-123','FixtureMake','FixtureModel') RETURNING id`, [tenant.id]);
+    const gps = await one(`INSERT INTO gps_devices(device_name,unique_identifier)
+      VALUES ('Search fixture tracker','000-fixture-exact') RETURNING id`);
+    const sim = await one(`INSERT INTO sim_cards(label,iccid,imsi,msisdn)
+      VALUES ('Search fixture SIM','99998888777766665555','123451234567890','+441234567890') RETURNING id`);
+    const expect = async (term,kind,id) => {
+      const row = (await lookup(term)).find(item => item.kind === kind);
+      assert.equal(row?.id, id, term);
+      assert.deepEqual(Object.keys(row).sort(), ["detail","id","kind","title"]);
+      return row;
+    };
+    await expect("LATER-BUSINESS","customer",tenant.id);
+    await expect(tenant.id,"customer",tenant.id);
+    for (const term of ["find-123","fixturemake","fixturemodel"]) await expect(term,"vehicle",vehicle.id);
+    const focused = await json("/platform/ops/vehicles?vehicleId="+vehicle.id);
+    assert.deepEqual(focused.data.map(row => row.id), [vehicle.id]);
+    await expect("000-FiXtUrE-eXaCt","gps",gps.id);
+    await expect("Fixture reseller","reseller",reseller.id);
+    for (const term of ["99998888777766665555","123451234567890","+441234567890"]) {
+      assert.equal((await expect(term,"sim",sim.id)).detail,"••••5555");
+    }
+    assert.equal((await lookup("account 1"))[0].title,"Account 1");
+    assert.equal((await lookup("account")).filter(row => row.kind === "customer").length,5);
+    for (const term of ["ZZ-no-such-resource","' OR 1=1 --","%_","directory@example.test","441234"]) {
+      assert.deepEqual(await lookup(term),[]);
+    }
   });
 
   await t.test("degraded health remains available across slow and failed probes",async(t)=>{

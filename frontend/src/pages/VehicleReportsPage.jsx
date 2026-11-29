@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip } from "react-leaflet";
+import CustomerPageHeader from "../components/CustomerPageHeader";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CircleMarker, Polyline, Tooltip } from "react-leaflet";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
-import { MetricCard, PageHeader, StateNotice } from "../components/WorkspaceUi";
+import { Button, MetricCard, StateNotice } from "../components/WorkspaceUi";
+import EnterpriseMap from "../components/EnterpriseMap";
+import { formatCount } from "../components/design-system-format";
 import { useAuth } from "../context/AuthContext";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
+import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } from "./trip-playback";
 import "leaflet/dist/leaflet.css";
+import "./vehicle-reports.css";
 
 const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity"};
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
@@ -13,7 +19,8 @@ const field="grid min-w-0 gap-1 text-sm";
 const control="control w-full min-w-0";
 const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
 const decimal=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
-const moment=new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"medium",timeZone:timezone});
+const moment=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
+  minute:"2-digit",second:"2-digit",timeZone:timezone,timeZoneName:"short"});
 const km=n=>n==null?"Unavailable":decimal.format(n)+" km";
 const speed=n=>n==null?"Unavailable":decimal.format(n)+" km/h";
 const duration=n=>n==null?"Unavailable":n>=3600?`${Math.floor(n/3600)}h ${Math.floor(n%3600/60)}m`:n>=60?`${Math.floor(n/60)}m ${Math.round(n%60)}s`:`${Math.round(n)}s`;
@@ -22,6 +29,7 @@ const localMidnight=value=>{const [y,m,d]=value.split("-").map(Number);return ne
 const coordinates=p=>p?.map(v=>v.toFixed(5)).join(", ") || "Unavailable";
 const errorMessage=e=>e.response?.data?.message||"Unable to load reporting data. Try again.";
 const fmtTime=v=>moment.format(new Date(v));
+const routePosition=point=>[point.latitude,point.longitude];
 
 function period(preset) {
   const start=new Date(),end=new Date();
@@ -60,7 +68,7 @@ function Overview({result}) {
         {trend.map(d=><li key={d.day} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_13rem]">
           <span>{d.day}</span>
           <div className="self-center rounded bg-hover" aria-hidden="true"><div className="h-2 rounded bg-action" style={{width:`${(d.distance??0)*100/largest}%`}} /></div>
-          <span className="col-span-2 text-muted sm:col-span-1">{km(d.distance)} · {d.trips} trips{d.partialDistance?" · partial":""}</span>
+          <span className="col-span-2 text-muted sm:col-span-1">{km(d.distance)} · {formatCount(d.trips,"trip")}{d.partialDistance?" · partial":""}</span>
         </li>)}
       </ul>
     </section>}
@@ -73,8 +81,8 @@ function Overview({result}) {
 const columns={
   trips:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Start coordinates",r=>coordinates(r.startLocation)],
     ["End coordinates",r=>coordinates(r.endLocation)],["GPS distance",r=>km(r.distance)],["Duration",r=>duration(r.duration)],
-    ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?`${r.gaps} gaps`:"Verified bounds"]],
-  mileage:[["Trip start date",r=>r.day],["Trips",r=>r.trips],["GPS distance",r=>km(r.distance)],["Movement",r=>duration(r.moving)],["Coverage",r=>r.partialDistance?"Partial":"Recorded"]],
+    ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?formatCount(r.gaps,"gap"):"Verified bounds"]],
+  mileage:[["Trip start date",r=>r.day],["Trips",r=>formatCount(r.trips,"trip")],["GPS distance",r=>km(r.distance)],["Movement",r=>duration(r.moving)],["Coverage",r=>r.partialDistance?"Partial":"Recorded"]],
   stops:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Coordinates",r=>coordinates(r.startLocation)],
     ["Stop duration",r=>duration(r.duration)],["Observed idle",r=>duration(r.idle)],["Observed ignition off",r=>duration(r.ignitionOff)]],
   activity:[["Trips",r=>r.trips],["GPS distance",r=>km(r.distance)],["Movement",r=>duration(r.moving)],["Stopped",r=>duration(r.stopped)],
@@ -96,29 +104,169 @@ function ReportTable({result,open}) {
   </div>;
 }
 
+function RouteMarker({label,markerClass,...props}) {
+  const marker=useRef(null);
+  useEffect(()=>{
+    const frame=requestAnimationFrame(()=>{
+      const element=marker.current?.getElement();
+      if(!element)return;
+      element.classList.add(...markerClass.split(/\s+/).filter(Boolean));
+      element.setAttribute("role","img");
+      element.setAttribute("tabindex","0");
+      element.setAttribute("aria-label",label);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[label,markerClass]);
+  return <CircleMarker ref={marker} {...props} />;
+}
+
 function TripRoute({trip,route}) {
-  const points=route?.points??[];
-  if(!points.length)return <StateNotice>No valid route points are available.</StateNotice>;
-  const position=p=>[p.latitude,p.longitude];
-  const segments=Object.groupBy(points,p=>p.segment);
-  return <>
-    <p className="text-sm text-muted">{route.pointCount} recorded points{route.sampled?" · map sampled":""}
-      {trip.gaps?` · ${trip.gaps} GPS gaps shown as breaks`:""}</p>
-    <div className="fleet-map" data-layer="street"><MapContainer key={trip.id} className="z-0 h-80 rounded-panel" bounds={points.map(position)} boundsOptions={{padding:[24,24],maxZoom:16}}>
-      <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" />
-      {Object.entries(segments).map(([id,chunk])=>chunk.length>1&&<Polyline key={id} positions={chunk.map(position)} pathOptions={{color:"#2563eb",weight:4}} />)}
-      {[["Start",points[0]],...(points.length>1?[["End",points.at(-1)]]:[])].map(([role,p])=>
-        <CircleMarker key={role} center={position(p)} radius={7} pathOptions={{color:role==="Start"?"#15803d":"#b91c1c"}}>
-          <Tooltip>{role} · {fmtTime(p.time)} · {speed(p.speed)}</Tooltip>
-        </CircleMarker>)}
-    </MapContainer></div>
-  </>;
+  const {points,invalidCount,duplicateTimestamps}=useMemo(()=>normalizeRecordedSamples(route),[route]);
+  const [playing,setPlaying]=useState(false);
+  const [playbackAt,setPlaybackAt]=useState(()=>points[0]?.at??0);
+  const [playbackSpeed,setPlaybackSpeed]=useState(1);
+  const [followPlayback,setFollowPlayback]=useState(false);
+  const playhead=useRef(playbackAt);
+  const seek=useCallback(at=>{
+    playhead.current=at;
+    setPlaybackAt(at);
+  },[]);
+  const firstAt=points[0]?.at??0;
+  const lastAt=points.at(-1)?.at??firstAt;
+  const selectedIndex=recordedPointAt(points,playbackAt);
+  const selectedPoint=points[Math.max(0,selectedIndex)]??null;
+  const segments=useMemo(()=>routeSegments(points).map(segment=>({
+    id:segment[0].segment,positions:segment.map(routePosition),
+  })),[points]);
+  const fitPoints=useMemo(()=>points.map(routePosition),[points]);
+
+  useEffect(()=>{
+    if(!playing||points.length<2)return undefined;
+    const startAt=playhead.current;
+    const wallStart=performance.now();
+    let frame;
+    let lastUpdate=0;
+    const tick=now=>{
+      const current=Math.min(lastAt,startAt+Math.floor(Math.max(0,now-wallStart)*playbackSpeed));
+      if(now-lastUpdate>=80||current>=lastAt){
+        lastUpdate=now;
+        seek(current);
+      }
+      if(current>=lastAt){setPlaying(false);return;}
+      frame=requestAnimationFrame(tick);
+    };
+    frame=requestAnimationFrame(tick);
+    return ()=>cancelAnimationFrame(frame);
+  },[playing,playbackSpeed,lastAt,points.length,seek]);
+
+  if(!points.length)return <StateNotice>No valid recorded positions are available for this trip route.</StateNotice>;
+  const sampleNumber=Math.max(0,selectedIndex)+1;
+  const gap=knownGapAt(points,playbackAt);
+  const nextPoint=points[selectedIndex+1];
+  const sameNextPosition=nextPoint?.latitude===selectedPoint.latitude&&nextPoint?.longitude===selectedPoint.longitude;
+  const sameEndpoints=points.length>1&&points[0].latitude===points.at(-1).latitude&&points[0].longitude===points.at(-1).longitude;
+  const overlapsStart=selectedPoint?.latitude===points[0].latitude&&selectedPoint?.longitude===points[0].longitude;
+  const overlapsEnd=points.length>1&&selectedPoint?.latitude===points.at(-1).latitude&&selectedPoint?.longitude===points.at(-1).longitude;
+  const dataNotice=[
+    route?.sampled?`Map contains ${formatCount(points.length,"sampled recorded position")} from ${formatCount(route.pointCount,"authorized point")}.`:
+      `${formatCount(points.length,"recorded position")} ${points.length===1?"is":"are"} available.`,
+    trip.gaps?`${formatCount(trip.gaps,"known GPS gap")} ${trip.gaps===1?"is":"are"} shown as separate route segments.`:"",
+    invalidCount?`${formatCount(invalidCount,"invalid position")} ${invalidCount===1?"was":"were"} excluded from the map and playback.`:"",
+    duplicateTimestamps?`${formatCount(duplicateTimestamps,"duplicate timestamp")} ${duplicateTimestamps===1?"is":"are"} retained as recorded samples; playback resolves ties to the last sample.`:"",
+  ].filter(Boolean).join(" ");
+  const playbackState=points.length<2?"Playback unavailable — only one recorded position."
+    :playing?"Playing recorded positions":playbackAt>=lastAt?"Playback complete":"Paused";
+
+  return <div className="trip-route-workspace">
+    <div className="trip-route-summary" role="status">{dataNotice}
+      <span>Playback moves only between recorded fixes; no intermediate telemetry is generated.</span>
+    </div>
+    {points.length===1&&<p className="trip-playback-limitation" role="status">
+      Playback unavailable — only one recorded position.
+    </p>}
+    <dl className="trip-route-endpoints" aria-label="Recorded route endpoints">
+      <div><dt>Start · {fmtTime(points[0].time)}</dt><dd>{coordinates([points[0].latitude,points[0].longitude])}</dd></div>
+      {points.length>1&&<div><dt>End · {fmtTime(points.at(-1).time)}</dt>
+        <dd>{coordinates([points.at(-1).latitude,points.at(-1).longitude])}</dd></div>}
+    </dl>
+    <EnterpriseMap label={`${trip.vehicle} historical route map`} center={routePosition(points[0])} zoom={14}
+      initialBounds={fitPoints} fitPoints={fitPoints} fitKey={trip.id}
+      follow={followPlayback} followPoint={selectedPoint?routePosition(selectedPoint):null} heightClass="h-[24rem]"
+      controls={<section className="trip-playback-controls" aria-label="Historical trip playback">
+        <div className="trip-playback-buttons">
+          <Button type="button" aria-label={playing?"Pause trip playback":"Play trip playback"}
+            disabled={points.length<2} onClick={()=>{
+              if(playbackAt>=lastAt)seek(firstAt);
+              setPlaying(value=>!value);
+            }}>
+            {playing?<Pause size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}{playing?"Pause":"Play"}
+          </Button>
+          <Button type="button" aria-label="Restart trip playback" disabled={points.length<2} onClick={()=>{
+            setPlaying(false);seek(firstAt);
+          }}><RotateCcw size={15} aria-hidden="true"/>Restart</Button>
+          <label className="trip-playback-speed">Speed
+            <select className="control" aria-label="Playback speed" value={playbackSpeed} disabled={points.length<2}
+              onChange={event=>setPlaybackSpeed(Number(event.target.value))}>
+              {[1,2,4,8].map(value=><option key={value} value={value}>{value}×</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="trip-playback-timeline">Playback timeline
+          <input aria-label="Playback timeline" type="range" min={firstAt} max={Math.max(firstAt+1,lastAt)} step="1"
+            value={Math.min(lastAt,playbackAt)} disabled={points.length<2}
+            onChange={event=>{setPlaying(false);seek(Number(event.target.value));}} />
+        </label>
+        <div className="trip-playback-readout">
+          <span><strong>Playback time</strong>
+            <time dateTime={new Date(playbackAt).toISOString()}>{fmtTime(new Date(playbackAt))}</time></span>
+          <span><strong>Last recorded fix</strong>
+            <time dateTime={selectedPoint.time}>{fmtTime(selectedPoint.time)}</time></span>
+          <span><strong>Recorded sample</strong>{sampleNumber} of {points.length}</span>
+          <span className="trip-playback-state" role="status">{playbackState}</span>
+          <label><input type="checkbox" checked={followPlayback} disabled={points.length<2}
+            onChange={event=>setFollowPlayback(event.target.checked)} />Follow playback marker</label>
+        </div>
+        {gap&&<p className="trip-playback-gap" role="status">
+          No GPS position was recorded from {fmtTime(gap.from.time)} to {fmtTime(gap.to.time)}. Showing the last recorded fix.
+        </p>}
+        {playing&&!gap&&nextPoint&&<p className="trip-playback-gap">
+          Holding the last recorded fix until {fmtTime(nextPoint.time)}.
+          {sameNextPosition?" The next fix has the same coordinates.":""}
+        </p>}
+        <ul className="trip-marker-legend" aria-label="Recorded route marker legend">
+          <li><i className="trip-marker-swatch trip-marker-start" aria-hidden="true" />Start · {fmtTime(points[0].time)}</li>
+          {points.length>1&&<li><i className="trip-marker-swatch trip-marker-end" aria-hidden="true" />End · {fmtTime(points.at(-1).time)}</li>}
+          <li><i className="trip-marker-swatch trip-marker-playback" aria-hidden="true" />
+            Playback · {fmtTime(selectedPoint.time)}{overlapsStart&&overlapsEnd?" · same start/end coordinates":overlapsStart?" · at start":overlapsEnd?" · at end":""}
+          </li>
+          {sameEndpoints&&<li className="trip-marker-overlap-note">Start and end markers share the same recorded coordinates.</li>}
+        </ul>
+      </section>}>
+      {segments.map((segment,index)=>segment.positions.length>1&&<Polyline key={`${segment.id}:${index}`}
+        positions={segment.positions} pathOptions={{color:"#2563eb",weight:4}} />)}
+      <RouteMarker markerClass="trip-route-marker trip-route-marker-start" center={routePosition(points[0])} radius={sameEndpoints?11:8}
+        label={`Start marker at ${fmtTime(points[0].time)}, coordinates ${coordinates(routePosition(points[0]))}, reported speed ${speed(points[0].speed)}.`}
+        pathOptions={{color:"#116342",fillColor:"#e1f5ea",fillOpacity:sameEndpoints?0:1,weight:3}}>
+        <Tooltip>Start · {fmtTime(points[0].time)} · {speed(points[0].speed)}</Tooltip>
+      </RouteMarker>
+      {points.length>1&&<RouteMarker markerClass="trip-route-marker trip-route-marker-end" center={routePosition(points.at(-1))} radius={8}
+        label={`End marker at ${fmtTime(points.at(-1).time)}, coordinates ${coordinates(routePosition(points.at(-1)))}, reported speed ${speed(points.at(-1).speed)}.`}
+        pathOptions={{color:"#9f2b40",fillColor:"#fce9ed",fillOpacity:sameEndpoints?0:1,weight:3}}>
+        <Tooltip>End · {fmtTime(points.at(-1).time)} · {speed(points.at(-1).speed)}</Tooltip>
+      </RouteMarker>}
+      {selectedPoint&&<RouteMarker markerClass="trip-route-marker trip-route-marker-playback" center={routePosition(selectedPoint)} radius={overlapsStart||overlapsEnd?5:9}
+        label={`Playback marker at last recorded fix ${fmtTime(selectedPoint.time)}, coordinates ${coordinates(routePosition(selectedPoint))}.${overlapsStart&&overlapsEnd?" It overlaps the start and end markers at the same recorded coordinates.":overlapsStart?" It overlaps the start marker.":overlapsEnd?" It overlaps the end marker.":""}${gap?" Playback time is within a known GPS gap.":""}`}
+        pathOptions={{color:"#fff",fillColor:"#2459bf",fillOpacity:1,weight:3}}>
+        <Tooltip direction="right" offset={[14,0]}>{`Recorded fix · ${fmtTime(selectedPoint.time)}`}</Tooltip>
+      </RouteMarker>}
+    </EnterpriseMap>
+  </div>;
 }
 
 export default function VehicleReportsPage() {
   const {session}=useAuth();
   const key=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
-  return <TenantLayout title="Reports & analytics"><ReportWorkspace key={key} /></TenantLayout>;
+  return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} /></TenantLayout>;
 }
 function ReportWorkspace() {
   const [vehicles,setVehicles]=useState(null);
@@ -196,15 +344,15 @@ function ReportWorkspace() {
     } finally {exportRequest.current=null;if(!controller.signal.aborted)setExporting("");}
   };
   const pageCount=result?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
-  return <main className="mx-auto grid max-w-7xl gap-4 p-4 sm:p-6">
-    <PageHeader title="Reports & analytics" />
+  return <main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
+    <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history." />
     <form className={`${panel} grid gap-3`} onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className={field}>Period<select className={control} value={preset} onChange={e=>{setPreset(e.target.value);if(e.target.value!=="custom")setDraft({...draft,...period(e.target.value)});}}>
           <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="custom">Custom</option>
         </select></label>
-        <label className={field}>First day<input className={control} type="date" value={draft.start} required onChange={e=>{setPreset("custom");update("start",e.target.value);}} /></label>
-        <label className={field}>Last day<input className={control} type="date" min={draft.start} value={draft.end} required onChange={e=>{setPreset("custom");update("end",e.target.value);}} /></label>
+        <label className={field}>First Day<input className={control} type="date" value={draft.start} required onChange={e=>{setPreset("custom");update("start",e.target.value);}} /></label>
+        <label className={field}>Last Day<input className={control} type="date" min={draft.start} value={draft.end} required onChange={e=>{setPreset("custom");update("end",e.target.value);}} /></label>
         <label className={field}>Sort<select className={control} value={draft.sort} onChange={e=>update("sort",e.target.value)}>
           <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">Vehicle</option><option value="distance">Distance</option><option value="duration">Duration</option>
         </select></label>
@@ -217,13 +365,13 @@ function ReportWorkspace() {
         {vehicles?.vehicles.map(v=><option key={v.id} value={v.id}>{v.name}{v.registration?` · ${v.registration}`:""}{!v.historyAvailable?" · history unavailable":""}</option>)}
       </select></label>
       {draft.vehicles.length>0&&<div className="flex items-center gap-2 text-sm text-muted">
-        <span>{draft.vehicles.length} selected</span><button type="button" className="control" onClick={()=>update("vehicles",[])}>Clear selection</button>
+        <span>{draft.vehicles.length} selected</span><button type="button" className="control" onClick={()=>update("vehicles",[])}>Clear Selection</button>
       </div>}
       <p className="text-sm text-muted">Select up to 10 vehicles. Leaving the selection empty includes all vehicles when the fleet fits that limit. Dates use {timezone}.</p>
       {vehicles?.more&&<p className="text-sm text-caution">Showing the first 100 matches. Search by name or registration to narrow the list.</p>}
       {vehicleError&&<p role="alert">{vehicleError}</p>}
       {!vehicles&&!vehicleError&&<StateNotice loading>Loading vehicles…</StateNotice>}
-      <div className="flex flex-wrap gap-2"><button className="control" type="submit">Apply filters</button>
+      <div className="flex flex-wrap gap-2"><button className="control" type="submit">Apply Filters</button>
         <button type="button" className="control" onClick={()=>{reset();setRevision(v=>v+1);}}>Refresh</button></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">
@@ -240,7 +388,14 @@ function ReportWorkspace() {
         {["csv","xlsx","pdf"].map(format=><button className="control" type="button" key={format} disabled={Boolean(exporting)}
           onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</button>)}
       </div>
-      {result.rows.length?<ReportTable result={result} open={open} />:<StateNotice>No records for the selected vehicles and dates.</StateNotice>}
+      {result.rows.length?<ReportTable result={result} open={open} />:<StateNotice>{
+        result.vehicles?.length===0 ? "No vehicles are available for reporting."
+          : result.type==="trips"&&result.vehicles?.length>0&&result.vehicles.every(vehicle=>!vehicle.historyAvailable)
+            ? "No authorized historical positions are available for the selected vehicles. A trusted GPS installation is required."
+            : result.type==="trips"
+              ? "No trips are available for the selected vehicles and dates."
+              : `No ${TYPES[result.type].toLowerCase()} records are available for the selected vehicles and dates.`
+      }</StateNotice>}
       {pageCount>1&&<div className="flex flex-wrap items-center gap-2">
         <button className="control" type="button" disabled={page===1} onClick={()=>{reset();setPage(p=>p-1);}}>Previous</button>
         <span>Page {page} of {pageCount}</span>
@@ -252,7 +407,7 @@ function ReportWorkspace() {
         <div><h2 className="text-lg font-semibold">{selected.vehicle} trip route</h2><p className="text-sm text-muted">{fmtTime(selected.start)} · {km(selected.distance)} · {duration(selected.duration)} · {speed(selected.maxSpeed)} max</p></div>
         <button className="control" type="button" onClick={()=>open(null)}>Close route</button>
       </div>
-      {detailError?<p role="alert">{detailError}</p>:details?<TripRoute {...details} />:<StateNotice loading>Loading historical route…</StateNotice>}
+      {detailError?<p role="alert">{detailError}</p>:details?<TripRoute key={selected.id} {...details} />:<StateNotice loading>Loading historical route…</StateNotice>}
     </section>}
   </main>;
 }

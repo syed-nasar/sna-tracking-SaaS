@@ -1,0 +1,5 @@
+﻿Natural Earth 1:110m Land polygons, version 4.1.0, converted to a latitude-spaced
+decorative point grid. Source: https://naturalearth.s3.amazonaws.com/110m_physical/ne_110m_land.zip
+Public domain: https://www.naturalearthdata.com/about/terms-of-use/
+Attribution is optional. No geographic service is contacted by the application.
+Network links and map pins are synthetic visual elements.

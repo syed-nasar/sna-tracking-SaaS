@@ -1,7 +1,8 @@
+import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import TenantLayout from "../components/TenantLayout";
-import { PageHeader } from "../components/WorkspaceUi";
 import { useAuth } from "../context/AuthContext";
 import { tenantApi } from "../services/api";
 
@@ -27,14 +28,14 @@ export default function CustomerDevicesPage() {
 
   return (
     <TenantLayout title={title}>
-      <main className="mx-auto max-w-5xl space-y-5 p-5 sm:p-8">
-        <PageHeader title={title} compact>
-          <Link className="control" to="/vehicles">View vehicles</Link>
-        </PageHeader>
-        {error && <p role="alert" className="text-negative">{error}</p>}
+      <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
+        <CustomerPageHeader title={title} description="Review allocated devices, vehicle installation, and available SIM details.">
+          <Link className="control" to="/vehicles">View Vehicles</Link>
+        </CustomerPageHeader>
+        {error && <StateNotice error>{error}</StateNotice>}
         {!devices && !error && <p role="status">Loading GPS devices…</p>}
-        {devices?.length === 0 && <p className="text-muted">There are no GPS devices allocated to this account.</p>}
-        <ul className="grid gap-4 sm:grid-cols-2">
+        {devices?.length === 0 && <StateNotice>There are no GPS devices allocated to this account.</StateNotice>}
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {devices?.map((device) => {
             const sim = connectivity?.get(device.id);
             return (
@@ -44,8 +45,8 @@ export default function CustomerDevicesPage() {
               </h2>
               {device.uniqueId && <p className="break-all text-sm text-muted">{device.uniqueId}</p>}
               <dl className="grid gap-3 text-sm">
-                <div><dt className="text-muted">Inventory status</dt><dd className="capitalize">{device.lifecycleStatus}</dd></div>
-                <div><dt className="text-muted">Live GPS status</dt><dd className="capitalize">{device.gpsStatus}</dd></div>
+                <div><dt className="text-muted">Inventory Status</dt><dd><StatusBadge domain="lifecycle" status={device.lifecycleStatus}/></dd></div>
+                <div><dt className="text-muted">GPS Connectivity</dt><dd><StatusBadge domain="connectivity" status={device.gpsStatus}/></dd></div>
                 <div><dt className="text-muted">Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
               </dl>
               <section className="space-y-2 border-t border-line pt-3 text-sm">

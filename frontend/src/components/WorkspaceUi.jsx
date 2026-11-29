@@ -1,5 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { CircleAlert, Search } from "lucide-react";
+import { Link } from "react-router-dom";
+import { statusPresentation } from "./design-system-format";
 
 const tones = {
   positive: "bg-positive-soft text-positive",
@@ -8,33 +10,42 @@ const tones = {
   accent: "bg-accent-soft text-accent",
   special: "bg-special-soft text-special",
   neutral: "bg-hover text-muted",
+  info: "bg-info-soft text-info",
 };
 
-export function StatusBadge({ children, tone = "neutral", dot = true }) {
-  return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${tones[tone] ?? tones.neutral}`}>
+const legacyBadgeLabels = { online: "Online", offline: "Offline", unknown: "Unknown" };
+
+export function StatusBadge({ children, tone, dot = true, domain, status }) {
+  const mapped = domain ? statusPresentation(domain, status) : null;
+  const label = typeof children === "string" && Object.hasOwn(legacyBadgeLabels, children)
+    ? legacyBadgeLabels[children] : children ?? mapped?.label;
+  return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${tones[tone ?? mapped?.tone] ?? tones.neutral}`}>
     {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />}
-    {children}
+    {label}
   </span>;
 }
 
-export function MetricCard({ title, value, description, icon: Icon, busy, tone = "accent" }) {
-  return <div className="min-w-0 rounded-panel border border-line bg-panel p-4 shadow-panel">
-    <div className="flex items-center justify-between gap-3">
+export function MetricCard({ title, value, description, icon: Icon, busy, tone = "accent", to, variant = "standard", artwork }) {
+  const Component = to ? Link : "div";
+  return <Component {...(to ? { to } : {})} aria-busy={busy || undefined}
+    className={`ds-panel ds-metric block h-full ${to ? "hover:border-accent-line hover:bg-field" : ""}`} data-variant={variant} data-tone={tone}>
+    {artwork && <img className="ds-metric-artwork" src={artwork} alt="" draggable={false}/>}
+    <div className="ds-metric-head flex items-center justify-between gap-3">
       <p className="text-sm font-medium text-muted">{title}</p>
-      {Icon && <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tones[tone]}`}>
+      {Icon && <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tones[tone] ?? tones.neutral}`}>
         <Icon size={17} aria-hidden="true" />
       </span>}
     </div>
     {busy ? <p role="status" className="mt-2 h-8 w-16 animate-pulse rounded bg-hover"><span className="sr-only">Loading {title}</span></p>
-      : <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>}
-    {description && <p className="mt-1 text-xs text-muted">{description}</p>}
-  </div>;
+      : <p data-value-kind={typeof value === "number" ? "number" : "text"} className="ds-metric-value mt-1 break-words text-2xl font-semibold tracking-tight tabular-nums">{value ?? "Unavailable"}</p>}
+    {description && <p className="ds-metric-description mt-1 text-xs text-muted">{description}</p>}
+  </Component>;
 }
 
 export function PageHeader({ title, description, children, compact = false }) {
-  return <div className={`flex flex-wrap items-end justify-between gap-3 ${compact ? "mb-4" : "mb-6"}`}>
+  return <div className={`ds-page-heading flex flex-wrap items-end justify-between gap-3 ${compact ? "mb-4" : "mb-6"}`}>
     <div className="min-w-0">
-      <h1 className="break-words text-[clamp(1.45rem,2.5vw,2rem)] font-semibold tracking-tight">{title}</h1>
+      <h1 className="break-words text-(length:--ui-text-heading) font-semibold tracking-tight">{title}</h1>
       {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
     </div>
     {children}
@@ -56,13 +67,17 @@ export function StateNotice({ children, error = false, loading = false }) {
   </div>;
   if (loading) return <div role="status" className="space-y-2 p-4 text-sm text-muted">
     <span>{children || "Loading…"}</span>
-    <div aria-hidden="true" className="h-2 w-2/3 animate-pulse rounded-full bg-hover" />
-    <div aria-hidden="true" className="h-2 w-2/5 animate-pulse rounded-full bg-hover" />
+    <Skeleton className="h-2 w-2/3" />
+    <Skeleton className="h-2 w-2/5" />
   </div>;
   return <p className="px-4 py-8 text-center text-sm text-muted">{children}</p>;
 }
 
-export function Modal({ labelId, onClose, busy, children }) {
+export function Skeleton({ className = "" }) {
+  return <div aria-hidden="true" className={`animate-pulse rounded bg-hover ${className}`} />;
+}
+
+export function Modal({ labelId, descriptionId, onClose, busy, children, className = "", placement = "center" }) {
   const dialog = useRef(null);
   useEffect(() => {
     const node = dialog.current;
@@ -74,9 +89,42 @@ export function Modal({ labelId, onClose, busy, children }) {
       });
     };
   }, []);
-  return <dialog ref={dialog} aria-labelledby={labelId} onClose={onClose}
-    onCancel={(event) => { if (busy) event.preventDefault(); }}
-    className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-panel border border-line bg-panel text-ink shadow-panel">
+  return <dialog ref={dialog} aria-labelledby={labelId} aria-describedby={descriptionId} onClose={onClose}
+    onCancel={(event) => {
+      event.preventDefault();
+      if (!busy) onClose?.();
+    }}
+    className={`w-[calc(100%-2rem)] max-w-xl overflow-y-auto border border-line bg-elevated text-ink shadow-overlay
+      ${placement === "end" ? "ds-drawer" : "m-auto max-h-[calc(100dvh-2rem)] rounded-panel"} ${className}`}>
     {children}
   </dialog>;
+}
+
+export function Drawer(props) {
+  return <Modal {...props} placement="end" />;
+}
+
+export function Button({ variant = "secondary", type = "button", className = "", ...props }) {
+  return <button {...props} type={type} data-variant={variant} className={`ds-button ${className}`} />;
+}
+
+export function IconButton({ label, icon: Icon, ...props }) {
+  return <Button {...props} aria-label={label} className={`aspect-square ${props.className ?? ""}`}>
+    <Icon size={17} aria-hidden="true" />
+  </Button>;
+}
+
+export function ConfirmDialog({ title, description, onClose, onConfirm, busy, confirmLabel = "Confirm", destructive }) {
+  const titleId = useId();
+  const descriptionId = useId();
+  return <Modal labelId={titleId} descriptionId={descriptionId} busy={busy} onClose={onClose}>
+    <div className="space-y-4 p-5">
+      <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+      <p id={descriptionId} className="text-sm text-muted">{description}</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button autoFocus disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button variant={destructive ? "danger" : "primary"} disabled={busy} onClick={onConfirm}>{confirmLabel}</Button>
+      </div>
+    </div>
+  </Modal>;
 }

@@ -1,21 +1,22 @@
-import { PageHeader } from "../../components/WorkspaceUi";
+import { Panel, SectionHeading } from "../../components/EnterpriseUi";
+import { PageHeader, StatusBadge } from "../../components/WorkspaceUi";
 import { ReadState } from "./PlatformOperationsUi";
 import { date,label,panel,usePlatformRead } from "./platform-operations-data";
 
-const titles={api:"Backend API",postgres:"PostgreSQL",traccar:"Traccar",gps:"GPS provisioning worker",
-  alerts:"Telemetry, alerts and notifications",customerEmail:"Customer invitation email",resellerEmail:"Reseller administrator email"};
+const titles={api:"Backend API",postgres:"PostgreSQL",traccar:"Traccar",gps:"GPS Provisioning Worker",
+  alerts:"Telemetry, Alerts and Notifications",customerEmail:"Customer Invitation Email",resellerEmail:"Reseller Administrator Email"};
 const counts = data => Object.entries(data??{}).map(([key,value])=>`${label(key)}: ${value}`).join(", ") || "No recorded statuses";
 
 export default function PlatformHealth() {
   const result=usePlatformRead("/platform/ops/health");
   return <main className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
-    <PageHeader title="System Health"><button className="control" disabled={result.loading} onClick={result.refresh}>Refresh probes</button></PageHeader>
+    <PageHeader title="System Health"><button className="control" disabled={result.loading} onClick={result.refresh}>Refresh Probes</button></PageHeader>
     <ReadState result={result}>{data=><div className="grid gap-4 md:grid-cols-2">
       {Object.entries(titles).map(([key,title])=>{
-        const value=data[key];
+        const value=data[key]??{status:"unavailable"};
         return <section key={key} className={panel}>
           <h2 className="font-semibold">{title}</h2>
-          <p className="capitalize">{label(value.status)}</p>
+          <StatusBadge tone={value.status==="healthy"?"positive":value.status==="degraded"?"caution":"neutral"}>{label(value.status)}</StatusBadge>
           <p className="text-sm text-muted">Checked {date(value.checkedAt)}{value.durationMs!=null?` (${value.durationMs} ms)`:""}</p>
           {key==="api"&&<p>Uptime {value.uptimeSeconds} seconds</p>}
           {value.reachable!==undefined&&<p>HTTP reachability {value.reachable?"confirmed":"unconfirmed"}.
@@ -24,11 +25,7 @@ export default function PlatformHealth() {
             <p>Process local worker {value.processLocal.running?"running":"unconfirmed"}</p>
             <p>Started {date(value.processLocal.startedAt)}</p><p>Last poll {date(value.processLocal.lastPollAt)}</p>
             <p>Last error {date(value.processLocal.lastErrorAt)}</p><p>Oldest work {date(value.oldest_work_at)}</p>
-            <p>Outstanding provisioning attempts {value.outstanding}</p>
-            <p>Expired claims {value.expired_claims}</p>
-            <p>Current devices by provisioning state: {counts(value.device_counts)}</p>
-            <p>All recorded attempts by status: {counts(value.counts)}</p>
-            <p>Currently provisioned devices with previously failed attempts: {value.recovered_devices}</p>
+
           </div>}
           {value.forwardingConfigured!==undefined&&<div className="space-y-1 text-sm">
             <p>Forwarding configuration {value.forwardingConfigured?"present":"disabled"}</p>
@@ -43,6 +40,16 @@ export default function PlatformHealth() {
             {label(row.status)} {row.total} · oldest update {date(row.oldest)} · latest update {date(row.latest)}</li>)}</ul>}
         </section>;
       })}
+    {data.gps?.processLocal && <>
+        <Panel><SectionHeading>Current Provisioning States</SectionHeading><p>{counts(data.gps.device_counts)}</p></Panel>
+        <Panel><SectionHeading>Outstanding Work</SectionHeading>
+          <p>{data.gps.outstanding} outstanding attempts · {data.gps.expired_claims} expired claims</p>
+          <p>Oldest outstanding work {date(data.gps.oldest_work_at)}</p>
+        </Panel>
+        <Panel><SectionHeading>Historical Provisioning Attempts</SectionHeading><p>{counts(data.gps.counts)}</p>
+          <p>Currently provisioned devices with previously failed attempts {data.gps.recovered_devices}</p>
+        </Panel>
+      </>}
     </div>}</ReadState>
   </main>;
 }

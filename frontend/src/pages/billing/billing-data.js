@@ -31,6 +31,26 @@ export function useBillingGet(path, params, revision = 0, platform = true) {
   return result.key === key ? result : { data:null,error:"" };
 }
 
+const billingFeedback = {
+  "post /plans": "Billing plan created.",
+  "patch /plans/:id": data => Object.hasOwn(data,"archived") ? (data.archived ? "Billing plan archived." : "Billing plan restored.") : "Billing plan details updated.",
+  "post /plans/:id/versions": "Plan version published.",
+  "post /licenses": "License created.",
+  "patch /licenses/:id": data => data.archived ? "License archived." : "License restored.",
+  "post /subscriptions": "Subscription created.",
+  "patch /subscriptions/:id/status": "Subscription status updated.",
+  "patch /subscriptions/:id/schedule": "Subscription schedule updated.",
+  "post /subscriptions/:id/terms": "Subscription terms updated.",
+  "post /subscriptions/:id/invoices": "Subscription invoice draft generated.",
+  "post /subscriptions/generate-due": "Due subscription invoice processing completed. Review the batch results.",
+  "post /invoices": "Invoice draft created.",
+  "patch /invoices/:id/lines": "Invoice draft lines updated.",
+  "post /invoices/:id/finalize": "Invoice issued.",
+  "post /invoices/:id/void": "Invoice voided.",
+  "post /invoices/:id/payments": "Payment recorded.",
+  "post /invoices/:id/payments/:id/reverse": "Payment reversed.",
+};
+
 export function useBillingWrite(onChanged) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -44,7 +64,9 @@ export function useBillingWrite(onChanged) {
     setNotice("");
     try {
       const response = await platformApi.request({ method,url:platformRoot+path,data });
-      setNotice(response.data.replayed ? "This request was already recorded." : "Saved.");
+      const outcome=billingFeedback[method+" "+path.replace(/\/\d+(?=\/|$)/g,"/:id")];
+      setNotice(response.data.replayed ? "This request was already recorded." :
+        typeof outcome==="function" ? outcome(data) : outcome ?? "Billing record updated.");
       onSaved?.(response.data);
       onChanged?.();
       return response.data;
@@ -55,7 +77,7 @@ export function useBillingWrite(onChanged) {
       setBusy(false);
     }
   }
-  return { busy,error,notice,submit };
+  return { busy,error,notice,submit,dismissNotice:()=>setNotice("") };
 }
 
 export function useRequestKey() {

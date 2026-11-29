@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import {
-  ShieldCheck,
   Mail,
   LockKeyhole,
   Building2,
@@ -12,8 +11,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
-import ThemeSelector from "../components/ThemeSelector";
-import BrandMark from "../components/BrandMark";
+import AuthLayout, { AuthField } from "../components/auth/AuthLayout";
 import { useBrand, useBrandReady } from "../context/brand";
 
 export default function LoginPage({ type = "tenant" }) {
@@ -124,251 +122,44 @@ function LoginForm({ type,brandSlug }) {
     }
   };
 
-  return (
-    <main className="relative flex min-h-screen items-center justify-center bg-canvas px-4 pb-8 pt-16 sm:p-10">
-      <div className="absolute end-4 top-4"><ThemeSelector /></div>
-      <div className="w-full max-w-md">
-        <div className="mb-8 flex items-center justify-center gap-3">
-          <div className="rounded-xl bg-action p-3 text-ink">
-            <BrandMark brand={brand} size={27} />
-          </div>
+  const navigation = isPlatform || isReseller
+    ? <Link to={isReseller ? fleetLogin : "/login"}>Switch to Fleet Login</Link>
+    : <><p>Administrator Access</p><div>
+      {brandReady && !brand && <Link to="/platform/login">Platform Administrator Login</Link>}
+      <Link to={resellerLogin}>Reseller Administrator Login</Link>
+    </div></>;
 
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent">
-              {brand?.display_name||"SNA Technologies"}
-            </p>
-
-            <h1 className="text-xl font-bold text-ink">
-              Fleet Management
-            </h1>
-          </div>
-        </div>
-
-        <div className="rounded-panel border border-line bg-panel p-5 shadow-panel sm:p-8">
-          <div className="mb-7">
-            <div className="mb-4 inline-flex rounded-xl bg-accent-soft p-3 text-accent">
-              {isPlatform ? (
-                <ShieldCheck size={25} />
-              ) : customerType === "personal" ? (
-                <UserRound size={25} />
-              ) : (
-                <Building2 size={25} />
-              )}
-            </div>
-
-            <h2 className="text-2xl font-bold text-ink">
-              {isPlatform
-                ? "Platform Administration"
-                : isReseller ? "Reseller Administration" : "Welcome back"}
-            </h2>
-
-            <p className="mt-2 text-sm text-muted">
-              {isPlatform
-                ? "Sign in to manage your fleet platform."
-                : isReseller ? "Sign in to manage your reseller customers and inventory."
-                  : "Sign in to access your fleet dashboard."}
-            </p>
-          </div>
-
-          {brand?.welcome&&<p className="mb-3 text-sm text-muted">{brand.welcome}</p>}
-          {!isPlatform && !isReseller && (
-            <div className="mb-7">
-              <p className="mb-3 text-sm font-medium text-secondary">
-                Account Type
-              </p>
-
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-field p-1.5">
-                <button
-                  type="button"
-                  onClick={() => selectCustomerType("personal")}
-                  disabled={loading}
-                  aria-pressed={customerType === "personal"}
-                  className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                    customerType === "personal"
-                      ? "bg-action text-ink shadow-lg shadow-blue-600/20"
-                      : "text-muted hover:bg-hover hover:text-ink"
-                  }`}
-                >
-                  <UserRound size={17} />
-                  Personal
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => selectCustomerType("business")}
-                  disabled={loading}
-                  aria-pressed={customerType === "business"}
-                  className={`flex items-center justify-center gap-2 rounded-lg px-3 py-3 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${
-                    customerType === "business"
-                      ? "bg-action text-ink shadow-lg shadow-blue-600/20"
-                      : "text-muted hover:bg-hover hover:text-ink"
-                  }`}
-                >
-                  <Building2 size={17} />
-                  Business
-                </button>
-              </div>
-
-              <p className="mt-3 text-xs text-subtle">
-                {customerType === "personal"
-                  ? "Personal vehicle owners can sign in using their email and password."
-                  : "Business customers sign in using their company slug, email, and password."}
-              </p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {!isPlatform && (isReseller || customerType === "business") && (
-              <div>
-                <label
-                  htmlFor="tenantSlug"
-                  className="mb-2 block text-sm font-medium text-secondary"
-                >
-                  {isReseller?"Reseller slug":"Company Slug"}
-                </label>
-
-                <div className="relative">
-                  <Building2
-                    size={18}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 text-subtle"
-                  />
-
-                  <input
-                    id="tenantSlug"
-                    name="tenantSlug"
-                    type="text"
-                    required
-                    maxLength={100}
-                    autoComplete="organization"
-                    value={isReseller?(resellerSlug??form.tenantSlug):form.tenantSlug}
-                    readOnly={isReseller&&Boolean(resellerSlug)}
-                    onChange={updateField}
-                    placeholder="your-company"
-                    disabled={loading}
-                    className="w-full rounded-xl border border-line bg-field py-3 pl-12 pr-4 text-ink outline-none transition placeholder:text-subtle focus:border-accent-line disabled:opacity-60"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-medium text-secondary"
-              >
-                Email Address
-              </label>
-
-              <div className="relative">
-                <Mail
-                  size={18}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-subtle"
-                />
-
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  required
-                  maxLength={255}
-                  autoComplete="username"
-                  value={form.email}
-                  onChange={updateField}
-                  placeholder={
-                    isPlatform
-                      ? "admin@example.com"
-                      : customerType === "personal"
-                        ? "name@example.com"
-                        : "name@company.com"
-                  }
-                  disabled={loading}
-                  className="w-full rounded-xl border border-line bg-field py-3 pl-12 pr-4 text-ink outline-none transition placeholder:text-subtle focus:border-accent-line disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-2 block text-sm font-medium text-secondary"
-              >
-                Password
-              </label>
-
-              <div className="relative">
-                <LockKeyhole
-                  size={18}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-subtle"
-                />
-
-                <input
-                  id="password"
-                  name="password"
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={updateField}
-                  placeholder="Enter your password"
-                  disabled={loading}
-                  className="w-full rounded-xl border border-line bg-field py-3 pl-12 pr-4 text-ink outline-none transition placeholder:text-subtle focus:border-accent-line disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div
-                role="alert"
-                className="rounded-xl border border-negative-line bg-negative-soft px-4 py-3 text-sm text-negative"
-              >
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-action px-5 py-3.5 font-semibold text-ink transition hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? (
-                <>
-                  <LoaderCircle
-                    size={19}
-                    className="animate-spin"
-                  />
-                  Signing in...
-                </>
-              ) : (
-                <>
-                  Sign In
-                  <ArrowRight size={19} />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="mt-7 flex flex-wrap justify-center gap-3 border-t border-line pt-6 text-center">
-            {(isPlatform || isReseller) ? (
-              <Link to={isReseller ? fleetLogin : "/login"} className="text-sm text-muted transition hover:text-accent">
-                Switch to Fleet Login
-              </Link>
-            ) : brandReady && !brand && (
-              <Link to="/platform/login" className="text-sm text-muted transition hover:text-accent">
-                Platform Administrator Login
-              </Link>
-            )}
-            {!isPlatform&&!isReseller&&<Link to={resellerLogin} className="text-sm text-muted hover:text-accent">
-              Reseller Administrator Login
-            </Link>}
-          </div>
-        </div>
-
-        <p className="mt-8 text-center text-xs text-subtle">
-          © {new Date().getFullYear()} {brand?.display_name||"SNA Technologies"}.
-          {brand?.support_email&&<a className="ms-2 text-accent" href={`mailto:${brand.support_email}`}>Support</a>}
-          All rights reserved.
-        </p>
-      </div>
-    </main>
-  );
+  return <AuthLayout brand={brand}
+    title={isPlatform ? "Platform Administration" : isReseller ? "Reseller Administration" : "Sign In to Your Account"}
+    description={isPlatform ? "Sign in to manage the fleet platform." : isReseller ?
+      "Sign in to manage your reseller customers and inventory." : "Access your fleet, vehicles and operations."}
+    navigation={navigation}>
+    <form className="auth-form" onSubmit={handleSubmit} aria-busy={loading}>
+      {!isPlatform && !isReseller && <div className="auth-account-types" role="group" aria-label="Account type">
+        <button type="button" aria-pressed={customerType === "personal"} disabled={loading} onClick={() => selectCustomerType("personal")}>
+          <UserRound size={19} aria-hidden="true" /><span>Personal</span>
+        </button>
+        <button type="button" aria-pressed={customerType === "business"} disabled={loading} onClick={() => selectCustomerType("business")}>
+          <Building2 size={19} aria-hidden="true" /><span>Business</span>
+        </button>
+      </div>}
+      {!isPlatform && (isReseller || customerType === "business") &&
+        <AuthField label={isReseller ? "Reseller Slug" : "Company Slug"} id="tenantSlug" name="tenantSlug" type="text"
+          icon={Building2} required maxLength={100} autoComplete="organization" disabled={loading}
+          placeholder={isReseller ? "Enter your reseller slug" : "Enter your company slug"}
+          value={isReseller ? (resellerSlug ?? form.tenantSlug) : form.tenantSlug} readOnly={isReseller && Boolean(resellerSlug)}
+          onChange={updateField} />}
+      <AuthField id="email" name="email" type="email" label="Email Address" icon={Mail}
+        required maxLength={255} autoComplete="username" value={form.email} onChange={updateField}
+        placeholder="Enter your email address" disabled={loading} />
+      <AuthField id="password" name="password" label="Password" icon={LockKeyhole} password required
+        autoComplete="current-password" value={form.password} onChange={updateField}
+        placeholder="Enter your password" disabled={loading} />
+      {error && <p className="auth-error" role="alert">{error}</p>}
+      <button type="submit" className="auth-primary" disabled={loading}>
+        {loading ? <><LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />Signing in&hellip;</> :
+          <><span>Sign In</span><ArrowRight size={19} aria-hidden="true" /></>}
+      </button>
+    </form>
+  </AuthLayout>;
 }

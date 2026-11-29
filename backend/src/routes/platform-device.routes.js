@@ -26,12 +26,15 @@ const inventoryProjection = Object.entries(inventoryFields)
   .map(([name, [column]]) => `d.${column}${name === "purchaseDate" ? "::text" : ""} AS "${name}"`).join(", ");
 const detailQuery = `SELECT d.id, d.traccar_device_id AS "traccarDeviceId", d.tenant_id AS "tenantId",
   t.name AS "tenantName", d.lifecycle_status AS "lifecycleStatus", d.status,
+  r.display_name AS "resellerName",
+  (a.device_id IS NOT NULL) AS "simAssigned",
   d.provisioning_status AS "provisioningStatus", d.provider_verified_at AS "providerVerifiedAt",
   (d.provisioning_status = 'provisioned' AND d.traccar_device_id IS NOT NULL) AS "allocationReady",
   v.id AS "vehicleId", v.name AS "vehicleName", v.gps_installed_at AS "installedAt",
   d.created_at AS "createdAt", d.updated_at AS "updatedAt", ${inventoryProjection}
-  FROM gps_devices d LEFT JOIN tenants t ON t.id = d.tenant_id
-  LEFT JOIN vehicles v ON (v.traccar_device_id, v.tenant_id) = (d.traccar_device_id, d.tenant_id)`;
+  FROM gps_devices d LEFT JOIN tenants t ON t.id = d.tenant_id LEFT JOIN resellers r ON r.id=d.reseller_id
+  LEFT JOIN vehicles v ON (v.traccar_device_id, v.tenant_id) = (d.traccar_device_id, d.tenant_id)
+  LEFT JOIN sim_device_assignments a ON a.device_id=d.id AND a.ended_at IS NULL`;
 
 function validBody(body, keys) {
   return body && typeof body === "object" && !Array.isArray(body) &&
@@ -157,10 +160,16 @@ router.post("/create", handle(async (req, res) => {
 }));
 
 router.get("/inventory", handle(async (req, res) => {
-  const { q = "", lifecycle = "" } = req.query;
+  const { q = "", lifecycle = "", provisioningStatus = "", ownership = "", sim = "", manufacturer = "", model = "" } = req.query;
   if (typeof q !== "string" || q.length > 150 || q.includes("\0") ||
       (lifecycle !== "" && !lifecycles.includes(lifecycle))) fail(400, "Invalid search or lifecycle filter.");
   const resellerId = req.query.resellerId ? identifier(req.query.resellerId, "reseller ID") : null;
+  const tenantId = req.query.tenantId ? identifier(req.query.tenantId, "customer ID") : null;
+  if (!["","legacy","pending","processing","retry","provisioned","failed","conflict"].includes(provisioningStatus) ||
+      !["","direct","reseller"].includes(ownership) || !["","assigned","unassigned"].includes(sim) ||
+      [manufacturer,model].some(value=>typeof value!=="string" || value.length>100 || value.includes("\0"))) {
+    fail(400, "Invalid inventory filter.");
+  }
   const offset = pagination(req.query.offset, 1000000);
   const limit = pagination(req.query.limit, 100, 25);
   if (!limit) fail(400, "Page size must be at least one.");
@@ -170,16 +179,28 @@ router.get("/inventory", handle(async (req, res) => {
   const liveIds = search && tracked ? [...tracked].filter(([, device]) =>
     [device.uniqueId, device.name].some((value) => value?.toLowerCase().includes(search))
   ).map(([id]) => parseId(id)).filter(Boolean) : [];
-  const { rows } = await pool.query(`${detailQuery}
+  const { rows } = await pool.query(`WITH matching AS (${detailQuery}
     WHERE ($1 = '' OR d.lifecycle_status = $1)
       AND ($2 = '' OR strpos(lower(concat_ws(' ', d.unique_identifier, d.device_name, d.manufacturer,
         d.model, d.serial_number, d.device_type, d.traccar_device_id, t.name)), $2) > 0
         OR d.traccar_device_id = ANY($3::bigint[]))
       AND ($6::bigint IS NULL OR d.reseller_id=$6)
-    ORDER BY d.id DESC LIMIT $4 OFFSET $5`, [lifecycle, search, liveIds, limit + 1, offset,resellerId]);
+      AND ($7::bigint IS NULL OR d.tenant_id=$7)
+      AND ($8='' OR d.provisioning_status=$8)
+      AND ($9='' OR (d.reseller_id IS NOT NULL)=($9='reseller'))
+      AND ($10='' OR (a.device_id IS NOT NULL)=($10='assigned'))
+      AND ($11='' OR strpos(lower(d.manufacturer),$11)>0)
+      AND ($12='' OR strpos(lower(d.model),$12)>0)
+    ), result_page AS (SELECT * FROM matching ORDER BY id DESC LIMIT $4 OFFSET $5)
+    SELECT p.*, totals.total AS "__matchingCount"
+    FROM (SELECT count(*)::int AS total FROM matching) totals
+    LEFT JOIN result_page p ON true ORDER BY p.id DESC`,
+    [lifecycle,search,liveIds,limit,offset,resellerId,tenantId,provisioningStatus,ownership,sim,manufacturer.trim().toLowerCase(),model.trim().toLowerCase()]);
+  const total = rows[0].__matchingCount;
   res.json({
-    data: rows.slice(0, limit).map((device) => withTelemetry(device, tracked?.get(device.traccarDeviceId))),
-    pagination: { limit, offset, hasMore: rows.length > limit },
+    data: rows.filter(row=>row.id!==null).map(({ __matchingCount, ...device }) =>
+      withTelemetry(device, tracked?.get(device.traccarDeviceId))),
+    pagination: { limit, offset, total, hasMore: offset + limit < total },
     traccarAvailable: tracked !== null,
   });
 }));

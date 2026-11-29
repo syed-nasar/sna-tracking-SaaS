@@ -1,13 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { platformApi } from "../../services/api";
-import { PageHeader } from "../../components/WorkspaceUi";
+import { Button, PageHeader } from "../../components/WorkspaceUi";
+import AsyncCombobox from "../../components/AsyncCombobox";
+
+import { auditActionLabel } from "./audit-action-label";
+import { formatCount } from "../../components/design-system-format";
+import DirectorySelector from "./DirectorySelector";
+import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
+import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
+import { ActionFeedback, FilterBar, Pagination } from "../../components/EnterpriseUi";
+
+const inventoryFilters = [
+  ["lifecycle", "Inventory Lifecycle", ["available","reserved","installed","faulty","retired"]],
+  ["provisioningStatus", "Provisioning Status", ["legacy","pending","processing","retry","provisioned","failed","conflict"]],
+  ["ownership", "Ownership", [["direct","Direct SNA"],["reseller","Reseller-Owned"]]],
+  ["sim", "SIM Assignment", [["assigned","Assigned"],["unassigned","Unassigned"]]],
+];
 
 const endpoint = "/platform/devices/inventory";
 const separator = " \u00B7 ";
-const statuses = ["available", "reserved", "installed", "faulty", "retired"];
-const provisioningLabels = { legacy: "Unverified legacy mapping", pending: "Pending", processing: "Processing",
-  retry: "Retry scheduled", provisioned: "Provisioned", failed: "Failed", conflict: "Conflict requires review" };
+const provisioningLabels = { legacy: "Unverified Legacy Mapping", pending: "Pending", processing: "Processing",
+  retry: "Retry Scheduled", provisioned: "Provisioned", failed: "Failed", conflict: "Conflict Requires Review" };
 const provisioningActive = (status) => ["pending", "processing", "retry"].includes(status);
 const input = "field-control";
 const panel = "min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
@@ -52,97 +66,39 @@ function DeviceForm({ device, busy, onSave, onCancel }) {
   );
 }
 
-function TenantChoice({ onChoose, disabled }) {
-  const [query, setQuery] = useState("");
-  const [tenants, setTenants] = useState([]);
-  const [tenantId, setTenantId] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      platformApi.get(`${endpoint}/tenants`, { params: { q: query }, signal: controller.signal })
-        .then(({ data }) => {
-          setTenants(data);
-          setError("");
-        })
-        .catch((error) => {
-          if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not find tenants.");
-        });
-    }, 200);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [query]);
-
-  return (
-    <div className="space-y-2">
-      <label className="block space-y-1">Find an active tenant
-        <input className={input} value={query} maxLength={150} onChange={(event) => {
-          setQuery(event.target.value);
-          setTenantId("");
-          onChoose("");
-        }} />
-      </label>
-      <label className="block space-y-1">Tenant
-        <select className={input} value={tenantId} disabled={disabled} onChange={(event) => {
-          setTenantId(event.target.value);
-          onChoose(event.target.value);
-        }}>
-          <option value="">Select tenant</option>
-          {tenants.map((tenant) => (
-            <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.customerType}, {tenant.slug})</option>
-          ))}
-        </select>
-      </label>
-      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-    </div>
-  );
+async function findAllocationCustomers(q, signal) {
+  const { data } = await platformApi.get(endpoint + "/tenants", { params:{ q }, signal });
+  return data.map(customer => ({ id:customer.id, label:`${customer.name} (${label(customer.customerType)}, ${customer.slug})` }));
 }
 
-function DeviceHistory({ url, revision }) {
-  const [records, setRecords] = useState(null);
-  const [next, setNext] = useState(null);
-  const [error, setError] = useState("");
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    platformApi.get(`${url}/history`, { signal: controller.signal }).then(({ data }) => {
-      setRecords(data.data);
-      setNext(data.nextCursor);
-      setError("");
-    }).catch((error) => {
-      if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load history.");
-    });
-    return () => controller.abort();
-  }, [url, revision]);
-
-  async function loadMore() {
-    setLoadingMore(true);
-    try {
-      const { data } = await platformApi.get(`${url}/history`, { params: { before: next } });
-      setRecords((current) => [...current, ...data.data]);
-      setNext(data.nextCursor);
-    } catch (error) {
-      setError(error.response?.data?.message || "Could not load more history.");
-    } finally {
-      setLoadingMore(false);
-    }
+function TenantChoice({ onChoose, disabled }) {
+  const [customer, setCustomer] = useState(null);
+  function select(next) {
+    setCustomer(next);
+    onChoose(next?.id ?? "");
   }
+  return <div className="flex min-w-0 items-end gap-2">
+    <AsyncCombobox label="Customer" value={customer} onChange={select} search={findAllocationCustomers} disabled={disabled}/>
+    {customer && <Button disabled={disabled} onClick={()=>select(null)}>Clear Customer</Button>}
+  </div>;
+}
+
+function DeviceHistory({ url }) {
+  const [cursors,setCursors]=useState([null]);
+  const before=cursors.at(-1);
+  const history=usePlatformRead(url+"/history",before ? new URLSearchParams({before}).toString() : "");
 
   return (
     <section className="space-y-3 border-t border-line pt-4">
-      <h3 className="font-semibold">Device history</h3>
-      {error && <p role="alert" className="text-negative">{error}</p>}
-      {!records && !error && <p role="status">Loading history…</p>}
+      <h3 className="font-semibold">Device History</h3>
+      <ReadState result={history}>{({data:records,nextCursor})=><>
+      {!records.length&&<p className="text-sm text-muted">No device history on this page.</p>}
       <ul className="divide-y divide-line text-sm">
         {records?.map((entry) => (
           <li key={entry.id} className="space-y-1 break-words py-2">
-            <p className="font-medium capitalize">{entry.action.replaceAll("_", " ")}</p>
+            <p className="font-medium">{auditActionLabel(entry.action,"gps_device")}</p>
             <p className="text-muted">
-              {new Date(entry.createdAt).toLocaleString()} · {entry.actorName || "Migration baseline"}
+              {date(entry.createdAt)} · {entry.actorName || "Migration baseline"}
               {entry.actorId ? ` (${entry.actorType} #${entry.actorId})` : ""}
             </p>
             <p className="text-muted">
@@ -153,7 +109,12 @@ function DeviceHistory({ url, revision }) {
           </li>
         ))}
       </ul>
-      {next && <button className={action} disabled={loadingMore} onClick={loadMore}>Load more history</button>}
+      <Pagination label="Device History Pagination" cursor={{
+        canPrevious:cursors.length>1,canNext:!!nextCursor,
+        onPrevious:()=>setCursors(previous=>previous.slice(0,-1)),
+        onNext:()=>setCursors(previous=>[...previous,nextCursor]),
+      }}/>
+      </>}</ReadState>
     </section>
   );
 }
@@ -183,7 +144,7 @@ function InstallationControls({ device, url, busy, mutate }) {
     <section className="space-y-3">
       <label className="block space-y-1">Install on vehicle
         <select className={input} value={vehicleId} disabled={busy || !device.allocationReady} onChange={(event) => setVehicleId(event.target.value)}>
-          <option value="">Select vehicle</option>
+          <option value="">Select Vehicle</option>
           {vehicles.filter((vehicle) => vehicle.id !== device.vehicleId).map((vehicle) => (
             <option key={vehicle.id} value={vehicle.id}>
               {vehicle.name}{vehicle.traccarDeviceId ? " (replace existing device)" : ""}
@@ -194,11 +155,11 @@ function InstallationControls({ device, url, busy, mutate }) {
       <div className="flex flex-wrap gap-2">
         <button className={action} disabled={busy || !target || !device.allocationReady} onClick={async () => {
           if (await mutate("put", "/installation", { vehicleId, expectedDeviceId: target.traccarDeviceId })) setVehicleId("");
-        }}>{device.vehicleId ? "Move installation" : "Install device"}</button>
+        }}>{device.vehicleId ? "Move Installation" : "Install Device"}</button>
         {device.vehicleId && (
           <button className={action} disabled={busy} onClick={() => mutate("put", "/installation", {
             vehicleId: null, expectedDeviceId: device.traccarDeviceId,
-          })}>Remove installation</button>
+          })}>Remove Installation</button>
         )}
       </div>
       {error && <p role="alert" className="text-negative">{error}</p>}
@@ -250,6 +211,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
   }, [url, revision, onChanged]);
 
   async function mutate(method, suffix, data) {
+    if (busy) return false;
     setBusy(true);
     setError("");
     setNotice("");
@@ -258,7 +220,15 @@ function DeviceDetails({ id, onClose, onChanged }) {
       setPollPaused(false);
       setRevision((value) => value + 1);
       onChanged();
-      setNotice(["/link", "/provisioning"].includes(suffix) ? "Provisioning request queued." : "Device updated.");
+      const notices = {
+        "/link":"Mapping verification request queued.",
+        "/provisioning":data?.action==="retry"?"GPS provisioning retry requested.":"GPS provisioning request queued.",
+        "/allocation":data?.action==="release"?"Customer allocation released.":
+          data?.action==="transfer"?"GPS device transferred successfully.":"GPS device allocated successfully.",
+        "/installation":data?.vehicleId?"GPS device installed successfully.":"GPS device removed from vehicle.",
+        "/lifecycle":"Inventory lifecycle updated successfully.",
+      };
+      setNotice(notices[suffix]??"GPS device details updated successfully.");
       return true;
     } catch (error) {
       setError(error.response?.data?.message || "Could not update device.");
@@ -271,23 +241,26 @@ function DeviceDetails({ id, onClose, onChanged }) {
   return (
     <section className={panel}>
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="break-words text-lg font-bold">Device details {device && `#${device.id}`}</h2>
-        <button className={action} onClick={onClose}>Close details</button>
+        <h2 className="break-words text-lg font-bold">Device Details{device && ` · ${device.deviceName || device.uniqueId || "#"+device.id}`}</h2>
+        <button className={action} onClick={onClose}>Close Details</button>
       </header>
       {error && <p role="alert" className="break-words text-negative">{error}</p>}
-      {notice && <p role="status" className="text-positive">{notice}</p>}
+      <ActionFeedback messages={notice?[{id:"gps-action",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
       {!device && !error && <p role="status">Loading device…</p>}
       {device && (
         <>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-muted">Inventory lifecycle</dt><dd className="capitalize">{device.lifecycleStatus}</dd></div>
-            <div><dt className="text-muted">Live GPS status</dt><dd className="capitalize">{device.gpsStatus}</dd></div>
-            <div><dt className="text-muted">Allocated tenant</dt><dd className="break-words">{device.tenantName || "Unallocated"}</dd></div>
-            <div><dt className="text-muted">Installed vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
+            <div><dt className="text-muted">Inventory Lifecycle</dt><dd >{label(device.lifecycleStatus)}</dd></div>
+            <div><dt className="text-muted">GPS Connectivity</dt><dd >{label(device.gpsStatus)}</dd></div>
+            <div><dt className="text-muted">Allocated Customer</dt><dd className="break-words">{device.tenantName || "Unallocated"}</dd></div>
+            <div><dt className="text-muted">Installed Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
             <div><dt className="text-muted">Provisioning</dt><dd role="status">{provisioningLabels[device.provisioningStatus]}</dd></div>
-            <div><dt className="text-muted">Last verified</dt><dd>{device.providerVerifiedAt ? new Date(device.providerVerifiedAt).toLocaleString() : "Unavailable"}</dd></div>
+            <div><dt className="text-muted">Last Verified (UTC)</dt><dd>{date(device.providerVerifiedAt)}</dd></div>
             <div><dt className="text-muted">Traccar ID</dt><dd>{device.traccarDeviceId || "Unlinked"}</dd></div>
-            <div><dt className="text-muted">Installed at</dt><dd>{device.installedAt ? new Date(device.installedAt).toLocaleString() : "Unavailable"}</dd></div>
+            <div><dt className="text-muted">Installed At (UTC)</dt><dd>{date(device.installedAt)}</dd></div>
+            <div><dt className="text-muted">Manufacturer and Model</dt><dd>{[device.manufacturer,device.model].filter(Boolean).join(" · ")||"Unavailable"}</dd></div>
+            <div><dt className="text-muted">Ownership</dt><dd>{device.resellerName??"Direct SNA"}</dd></div>
+            <div><dt className="text-muted">SIM Assignment</dt><dd>{device.simAssigned===undefined?"Unavailable":device.simAssigned?"Assigned":"Unassigned"}</dd></div>
           </dl>
           <section className="space-y-2" aria-label="GPS provisioning">
             {!device.allocationReady && <p className="text-sm text-muted">Verify provisioning before assigning, allocating, or installing this device.</p>}
@@ -296,26 +269,26 @@ function DeviceDetails({ id, onClose, onChanged }) {
               setPollPaused(false);
               setError("");
               setRevision((value) => value + 1);
-            }}>Refresh provisioning status</button>}
+            }}>Refresh Provisioning Status</button>}
             {!provisioningActive(device.provisioningStatus) && !["retired", "faulty"].includes(device.lifecycleStatus) && (
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={action} disabled={busy} onClick={() => mutate("post", "/provisioning", {
                   action: device.traccarDeviceId ? "verify" : "provision",
-                })}>{device.traccarDeviceId ? "Verify existing mapping" : "Provision device"}</button>
+                })}>{device.traccarDeviceId ? "Verify Existing Mapping" : "Provision device"}</button>
                 {["failed", "conflict"].includes(device.provisioningStatus) && (
                   <button type="button" className={action} disabled={busy}
-                    onClick={() => mutate("post", "/provisioning", { action: "retry" })}>Retry provisioning</button>
+                    onClick={() => mutate("post", "/provisioning", { action: "retry" })}>Retry Provisioning</button>
                 )}
               </div>
             )}
             {!!attempts.length && <details>
-              <summary className="cursor-pointer text-sm">Provisioning attempt history</summary>
+              <summary className="cursor-pointer text-sm">Provisioning Attempt History</summary>
               <ul className="space-y-2 py-2 text-sm">{attempts.map((attempt) => (
                 <li key={attempt.id}>
-                  <p>{new Date(attempt.createdAt).toLocaleString()}{separator}{provisioningLabels[attempt.status]}{separator}{attempt.attemptCount} {attempt.attemptCount === 1 ? "run" : "runs"}</p>
+                  <p>{date(attempt.createdAt)}{separator}{provisioningLabels[attempt.status]}{separator}{formatCount(attempt.attemptCount,"Run")}</p>
                   {attempt.reason && <p className="text-muted">{attempt.reason}</p>}
                   <ul className="ps-4 text-muted">{attempt.events.map((event) => (
-                    <li key={event.id}>{new Date(event.createdAt).toLocaleString()}{separator}{event.action.replaceAll("_", " ")}</li>
+                    <li key={event.id}>{date(event.createdAt)}{separator}{auditActionLabel(event.action)}</li>
                   ))}</ul>
                 </li>
               ))}</ul>
@@ -342,7 +315,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
                   if (await mutate("patch", "/allocation", {
                     action: device.tenantId ? "transfer" : "allocate", tenantId,
                   })) setTenantId("");
-                }}>{device.tenantId ? "Transfer to tenant" : "Allocate to tenant"}</button>
+                }}>{device.tenantId ? "Transfer to Customer" : "Allocate to Customer"}</button>
             </section>
           )}
           {device.tenantId && ["reserved", "faulty"].includes(device.lifecycleStatus) && (
@@ -359,14 +332,14 @@ function DeviceDetails({ id, onClose, onChanged }) {
             }}>
               <label className="block space-y-1">Change inventory lifecycle
                 <select className={input} name="lifecycleStatus" required defaultValue="">
-                  <option value="">Select status</option>
-                  {transitions[device.lifecycleStatus].map((status) => <option key={status}>{status}</option>)}
+                  <option value="">Select Status</option>
+                  {transitions[device.lifecycleStatus].map((status) => <option key={status} value={status}>{label(status)}</option>)}
                 </select>
               </label>
-              <button className={action} disabled={busy}>Save lifecycle</button>
+              <button className={action} disabled={busy}>Save Lifecycle</button>
             </form>
           )}
-          <DeviceHistory url={url} revision={revision} />
+          <DeviceHistory key={revision} url={url} />
         </>
       )}
     </section>
@@ -374,30 +347,34 @@ function DeviceDetails({ id, onClose, onChanged }) {
 }
 
 export default function DeviceInventoryPage() {
-  const [params] = useSearchParams();
-  const resellerId=params.get("resellerId")??"";
-  const initialLifecycle=params.get("lifecycle")??"";
-  const [query, setQuery] = useState({ q: "", lifecycle:initialLifecycle, resellerId, offset: 0 });
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState(null);
-  const [selected, setSelected] = useState(params.get("deviceId"));
+  const [params, setParams] = useSearchParams();
+  const query = new URLSearchParams(params);
+  query.delete("deviceId");
+  const list = usePlatformRead(endpoint, query.toString(), 250);
+  const selected = params.get("deviceId");
+  const setSelected = id => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (id) next.set("deviceId",id); else next.delete("deviceId");
+    return next;
+  },{replace:true});
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const refresh = useCallback(() => setRevision((current) => current + 1), []);
   const [registrationNotice, setRegistrationNotice] = useState("");
+  const result = list.data;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    platformApi.get(endpoint, { params: query, signal: controller.signal }).then(({ data }) => {
-      setResult(data);
-    }).catch((error) => {
-      if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load inventory.");
-    });
-    return () => controller.abort();
-  }, [query, revision]);
+  function setFilter(key, value) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (key !== "offset") next.delete("offset");
+      if (key === "ownership" && value === "direct") next.delete("resellerId");
+      if (value) next.set(key, value); else next.delete(key);
+      return next;
+    }, { replace: true });
+  }
 
   async function create(data) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -405,7 +382,7 @@ export default function DeviceInventoryPage() {
       setCreating(false);
       setSelected(response.data.id);
       setRegistrationNotice("Inventory registered. SNA will provision it before allocation.");
-      refresh();
+      list.refresh();
     } catch (error) {
       setError(error.response?.data?.message || "Could not add device.");
     } finally {
@@ -416,37 +393,41 @@ export default function DeviceInventoryPage() {
   return (
     <main className="min-h-[calc(100dvh-4rem)] bg-canvas text-ink">
       <div className="mx-auto max-w-7xl space-y-5 p-5 sm:p-8">
-        <Link className="text-sm text-accent" to="/platform/dashboard">Platform dashboard</Link>
+        <Link className="text-sm text-accent" to="/platform/dashboard">Platform Dashboard</Link>
         <PageHeader title="GPS Device Inventory" compact>
-          <button className={primary} onClick={() => { setCreating(true); setSelected(null); }}>New device</button>
+          <button className={primary} onClick={() => { setCreating(true); setSelected(null); }}>New Device</button>
         </PageHeader>
-        {registrationNotice && <p role="status" className="text-positive">{registrationNotice}</p>}
+        <ActionFeedback messages={registrationNotice?[{id:"registered",tone:"success",text:registrationNotice}]:[]}
+          onDismiss={()=>setRegistrationNotice("")}/>
         {error && <p role="alert" className="text-negative">{error}</p>}
         {result?.traccarAvailable === false && <p role="status" className="text-caution">Traccar is unavailable. Inventory records are still accessible.</p>}
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <section className={panel}>
-            <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_auto]" onSubmit={(event) => {
-              event.preventDefault();
-              setError("");
-              setResult(null);
-              setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), resellerId, offset: 0 });
-            }}>
-              <input aria-label="Search devices" className={input} name="q" maxLength={150} placeholder="Search inventory" />
-              <select aria-label="Filter lifecycle" className={input} name="lifecycle" defaultValue={initialLifecycle}>
-                <option value="">All lifecycles</option>
-                {statuses.map((status) => <option key={status}>{status}</option>)}
-              </select>
-              <button className={action}>Search</button>
-            </form>
-            {!result && !error && <p role="status">Loading inventory…</p>}
-            {result?.data.length === 0 && <p className="text-sm text-muted">No devices match this search.</p>}
+            <FilterBar>
+              <label className="grid gap-1 text-sm">Search Devices
+                <input className={input} value={params.get("q")??""} onChange={e=>setFilter("q",e.target.value)}
+                  maxLength={150} placeholder="Name, IMEI or unique ID"/>
+              </label>
+              {inventoryFilters.map(([key,title,values])=><Filter key={key} title={title} value={params.get(key)}
+                values={values} onChange={event=>setFilter(key,event.target.value)}/>)}
+              {["manufacturer","model"].map(key=><label key={key} className="grid gap-1 text-sm">
+                {key==="manufacturer"?"Manufacturer":"Model"}
+                <input className={input} value={params.get(key)??""} maxLength={100} onChange={e=>setFilter(key,e.target.value)}/>
+              </label>)}
+              {params.get("ownership")!=="direct" && <DirectorySelector kind="reseller" id={params.get("resellerId")} onChange={id=>setFilter("resellerId",id)}/>}
+              <DirectorySelector kind="customer" id={params.get("tenantId")} onChange={id=>setFilter("tenantId",id)}/>
+              <button className={action} onClick={()=>setParams(params.has("deviceId")?{deviceId:params.get("deviceId")}:{}, {replace:true})}>Clear All Filters</button>
+              <span className="text-sm text-muted">{activeFilters(query)}</span>
+            </FilterBar>
+            <p className="text-sm text-muted">GPS connectivity is shown per device when Traccar status is available.</p>
+            <ReadState result={list}>{data=>data.data.length===0?<p className="text-sm text-muted">No devices match these filters.</p>:null}</ReadState>
             <ul className="divide-y divide-line">
               {result?.data.map((device) => (
                 <li key={device.id} className="py-3">
                   <button className="flex w-full flex-wrap items-start justify-between gap-2 text-left hover:text-accent"
                     onClick={() => { setSelected(device.id); setCreating(false); }}>
                     <span className="min-w-0 break-words font-medium">{device.deviceName || device.uniqueId || `Device #${device.id}`}</span>
-                    <span className="text-sm capitalize text-accent">{device.lifecycleStatus}{separator}{provisioningLabels[device.provisioningStatus]}</span>
+                    <span className="text-sm text-accent">{label(device.lifecycleStatus)}{separator}{provisioningLabels[device.provisioningStatus]}</span>
                   </button>
                   <p className="break-words text-sm text-muted">
                     {[device.uniqueId, device.tenantName, device.vehicleName].filter(Boolean).join(" · ") || "Unallocated"}
@@ -454,26 +435,16 @@ export default function DeviceInventoryPage() {
                 </li>
               ))}
             </ul>
-            {result && (
-              <div className="flex flex-wrap gap-2">
-                <button className={action} disabled={!query.offset} onClick={() => {
-                  setQuery({ ...query, offset: Math.max(0, query.offset - result.pagination.limit) });
-                  setResult(null);
-                }}>Previous</button>
-                <button className={action} disabled={!result.pagination.hasMore} onClick={() => {
-                  setQuery({ ...query, offset: query.offset + result.pagination.limit });
-                  setResult(null);
-                }}>Next</button>
-              </div>
-            )}
+            {result && <Paging pagination={result.pagination} returned={result.data.length}
+              change={offset=>setFilter("offset",offset)} resize={limit=>setFilter("limit",limit)}/>}
           </section>
           {creating && (
             <section className={panel}>
-              <h2 className="text-lg font-bold">New inventory device</h2>
+              <h2 className="text-lg font-bold">New Inventory Device</h2>
               <DeviceForm onSave={create} busy={busy} onCancel={() => setCreating(false)} />
             </section>
           )}
-          {selected && <DeviceDetails key={selected} id={selected} onClose={() => setSelected(null)} onChanged={refresh} />}
+          {selected && <DeviceDetails key={selected} id={selected} onClose={() => setSelected(null)} onChanged={list.refresh} />}
         </div>
       </div>
     </main>

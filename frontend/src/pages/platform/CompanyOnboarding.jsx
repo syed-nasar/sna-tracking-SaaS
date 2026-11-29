@@ -1,6 +1,9 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { PageHeader } from "../../components/WorkspaceUi";
+import { InlineAlert } from "../../components/EnterpriseUi";
+import { date } from "./platform-operations-data";
 import InvitationDelivery from "./InvitationDelivery";
 import useInvitationStatus from "./useInvitationStatus";
 import {
@@ -54,6 +57,7 @@ function Field({
 
       <input
         id={name}
+        aria-describedby={hint?name+"-hint":undefined}
         name={name}
         type={type}
         value={value}
@@ -65,7 +69,7 @@ function Field({
       />
 
       {hint && (
-        <p className="mt-2 text-xs text-subtle">
+        <p id={name+"-hint"} className="mt-2 text-xs text-subtle">
           {hint}
         </p>
       )}
@@ -276,11 +280,9 @@ export default function CompanyOnboarding({reseller=false}) {
                   Invitation Expiration
                 </p>
                 <p className="mt-1 text-sm">
-                  {result.invitation?.expiresAt
-                    ? new Date(
-                        result.invitation.expiresAt
-                      ).toLocaleString()
-                    : "Not available"}
+                  {result.invitation?.expiresAt && reseller
+                    ? new Date(result.invitation.expiresAt).toLocaleString()
+                    : date(result.invitation?.expiresAt)}
                 </p>
               </div>
             </div>
@@ -353,7 +355,7 @@ export default function CompanyOnboarding({reseller=false}) {
   }
 
   return (
-    <main className="min-h-[calc(100dvh-4rem)] bg-canvas px-5 py-10 text-ink sm:px-8">
+    <main className={`min-h-[calc(100dvh-4rem)] bg-canvas px-5 text-ink sm:px-8 ${reseller?"reseller-onboarding py-5":"py-10"}`}>
       <div className="mx-auto max-w-4xl">
         <Link
           to={home}
@@ -363,30 +365,9 @@ export default function CompanyOnboarding({reseller=false}) {
           Back to Dashboard
         </Link>
 
-        <div className="mb-9">
-          <p className="mb-2 text-sm font-semibold text-accent">
-            {reseller?"Reseller Administration":"Platform Administration"}
-          </p>
+        <PageHeader title="Create Customer" description="Register an individual vehicle owner or fleet company and create its first administrator." />
 
-          <h1 className="text-3xl font-bold tracking-tight">
-            Onboard New Customer
-          </h1>
-
-          <p className="mt-3 text-sm text-muted">
-            Register an individual vehicle owner or a
-            fleet company and create its first
-            administrator.
-          </p>
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            className="mb-6 rounded-xl border border-negative-line bg-negative-soft p-4 text-sm text-negative"
-          >
-            {error}
-          </div>
-        )}
+        {error && <InlineAlert tone="error">{error}</InlineAlert>}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <section className="rounded-panel border border-line bg-panel p-6 sm:p-8">

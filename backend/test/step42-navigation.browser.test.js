@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const express = require("express");
 
-test("Step 42 logout and invalidation navigate safely in Chrome", {
+test("Workspace navigation, session isolation and enterprise components in Chrome", {
   skip: !process.env.STEP42_BROWSER_DIST && "Requires a disposable Vite build and headless Chrome",
 }, async () => {
   const dist = process.env.STEP42_BROWSER_DIST;
@@ -23,6 +23,14 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
   let inventoryDevice;
   let provisioningReads = 0;
   let attempts = 0;
+  let tenantBrand = null;
+  let unreadCount = 0;
+  let resellerContrastFixture=false;
+  const fixtureBrand = slug => ({ slug,
+    display_name: {tracknova:"TrackNova",fleetorbit:"FleetOrbit"}[slug] ?? slug,
+    primary_color: slug==="tracknova"?"#184c76":"#79257a",
+    ...(resellerContrastFixture&&{primary_color:"#ffffff",accent_color:"#f8fa00"}),
+    assets:["logo","dark-logo"] });
   const setProvisioning = (status) => Object.assign(inventoryDevice, {
     provisioningStatus: status,
     allocationReady: status === "provisioned",
@@ -30,27 +38,110 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
   });
   const app=express();
   app.use(express.json());
+  const searchRequests = [];
+  let searchFails = false;
+  app.post("/api/platform/ops/search",(req,res)=>{
+    const term=req.body.query;
+    searchRequests.push(term);
+    if (term==="error" && !searchFails) {
+      searchFails=true;
+      return res.status(503).json({message:"Fixture search failure"});
+    }
+    if (term==="slow") return setTimeout(()=>res.json({data:[{kind:"vehicle",id:"99",title:"Stale search result"}]}),750);
+    return res.json({data:term==="fixture" ? [
+      {kind:"vehicle",id:"12",title:"Search fixture vehicle",detail:"FIND-123"},
+      {kind:"sim",id:"11",title:"Search fixture SIM",detail:"••••5555"},
+    ] : []});
+  });
   for (const [type,route] of [["tenant","/api/users/me"],["platform","/api/platform/auth/me"],["reseller","/api/reseller/auth/me"]]) {
     app.get(route,(_req,res)=>rejectRestore?res.sendStatus(401):res.json(profiles[type]));
   }
+  app.patch("/api/users/me",(req,res)=>{
+    if(req.body.fullName==="Rejected Profile")return res.status(400).json({message:"Profile validation fixture."});
+    profiles.tenant={...profiles.tenant,fullName:req.body.fullName};
+    res.json(profiles.tenant);
+  });
+  if (process.env.STEP435_AUTH_VISUAL) {
+    for (const endpoint of ["/api/auth/invitations/accept","/api/reseller/auth/accept"]) {
+      app.post(endpoint,(_req,res)=>res.json({accountActivated:true}));
+    }
+  }
   app.post("/api/auth/login",(req,res)=>{
+    if(process.env.STEP435_AUTH_VISUAL&&req.body.email==="auth-error@example.test"){
+      return setTimeout(()=>res.status(401).json({message:"Invalid credentials."}),550);
+    }
     submittedReseller=req.body.resellerSlug;
     res.json({accessToken:valid(),user:profiles.tenant});
   });
-  app.get("/api/tenant-brand",(_req,res)=>res.json({brand:null}));
-  app.get("/api/brands/:slug",(req,res)=>res.json({brand:{slug:req.params.slug,display_name:req.params.slug,
-    primary_color:req.params.slug==="tracknova"?"#184c76":"#79257a",assets:["logo","dark-logo"]}}));
+  app.get("/api/tenant-brand",(_req,res)=>res.json({brand:tenantBrand}));
+  app.get("/api/brands/:slug",(req,res)=>res.json({brand:{...fixtureBrand(req.params.slug),display_name:req.params.slug,
+    ...(process.env.STEP435_AUTH_VISUAL&&req.params.slug.startsWith("auth-asset-")&&{
+      display_name:"International Fleet Operations and Logistics Management Test Organization",
+      welcome:"Welcome to your organization's fleet and vehicle operations workspace. Use the credentials provided by your administrator to sign in.",
+      primary_color:"#ffffff",accent_color:"#ffff00",support_email:"support@example.test",
+    })}}));
+  app.get("/api/brands/:slug/assets/:kind",(req,res)=>res.type("svg").send(
+    req.params.slug==="auth-asset-wide"||req.params.slug==="auth-asset-tall"
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${req.params.slug==="auth-asset-wide"?"192 36":"36 192"}"><rect width="100%" height="100%" rx="8" fill="#2057b5"/></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="${req.params.kind==="dark-logo"?"#9cbdff":"#2057b5"}"/></svg>`
+  ));
   app.get("/api/brands/host/:hostname",(_req,res)=>res.json({brand:{slug:"alpha",display_name:"Alpha domain"}}));
-  app.get("/api/alerts/notifications/unread",(_req,res)=>res.json({count:0}));
+  app.get("/api/alerts/notifications/unread",(_req,res)=>res.json({count:unreadCount}));
+  app.get("/api/alerts/notifications",(_req,res)=>res.json({items:[]}));
+  let cappedTrackingFences=false;
+  const createMapFixtureFences=()=>[
+    {id:"1",name:"North Depot",description:"Primary dispatch area",enabled:true,vehicles:["1"],
+      geometry:{type:"circle",center:[24.855,67.008],radius:250},sync_status:"synced"},
+    {id:"2",name:"Harbor Warehouse",description:"Polygon service area",enabled:false,vehicles:["2"],
+      geometry:{type:"polygon",vertices:[[24.864,67.002],[24.864,67.008],[24.869,67.008],[24.869,67.002]]},sync_status:"failed"},
+    ...Array.from({length:25},(_,index)=>({id:String(index+3),name:`Archive Zone ${index+1}`,
+      description:"",enabled:false,vehicles:[],geometry:{type:"circle",center:[24.84+index*.0001,67.02],radius:40},sync_status:"pending"})),
+  ];
+  const mapFixtureFences={business:createMapFixtureFences(),personal:createMapFixtureFences()};
+  const nextMapFenceId={business:28,personal:28};
+  const activeMapFences=()=>mapFixtureFences[profiles.tenant.customerType]??[];
+  let mappingVisualActive=false;
+  app.get("/api/alerts/settings",(_req,res)=>res.json({vehicles:process.env.STEP435_MAP_VISUAL?[
+      {id:"1",name:"Courier Van"},{id:"2",name:"Support Truck"},
+    ]:[],groups:[],rules:[],inApp:true,email:false,smtpEnabled:false,
+    nativeGeofences:Boolean(process.env.STEP435_MAP_VISUAL&&mappingVisualActive),
+    fences:process.env.STEP435_MAP_VISUAL&&mappingVisualActive ? activeMapFences() : process.env.STEP435_TRACKING_VISUAL ? [
+      {id:"1",name:"Fixture Depot",enabled:true,vehicles:["100"],geometry:{type:"circle",center:[24.855,67.008],radius:100}},
+      {id:"2",name:"Disabled Depot",enabled:false,vehicles:["100"],geometry:{type:"circle",center:[24.854,67.007],radius:100}}
+    ].concat(cappedTrackingFences?Array.from({length:498},(_,index)=>({id:String(index+3),name:"Other Disabled Geofence",enabled:false,vehicles:[],geometry:{type:"circle",center:[24.85,67.01],radius:25}})):[]):[]}));
+  app.post("/api/alerts/geofences",(req,res)=>{
+    const customerType=profiles.tenant.customerType;
+    const row={...req.body,id:String(nextMapFenceId[customerType]++),sync_status:"pending"};
+    activeMapFences().unshift(row);res.status(201).json({id:row.id});
+  });
+  app.put("/api/alerts/geofences/:id",(req,res)=>{
+    const fences=activeMapFences();
+    const index=fences.findIndex(row=>row.id===req.params.id);
+    if(index<0)return res.sendStatus(404);
+    fences[index]={...fences[index],...req.body,sync_status:"pending"};
+    res.json({id:req.params.id});
+  });
+  app.delete("/api/alerts/geofences/:id",(req,res)=>{
+    const fences=activeMapFences();
+    const index=fences.findIndex(row=>row.id===req.params.id);
+    if(index<0)return res.sendStatus(404);
+    fences.splice(index,1);res.sendStatus(204);
+  });
+  app.get("/api/alerts/history",(_req,res)=>res.json({items:[]}));
+  app.get("/api/alerts/history/1",(_req,res)=>res.json({message:"Fixture Alert",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T00:00:00Z"}));
   app.get("/api/reseller/inventory",(_req,res)=>res.json({items:inventoryDevice ? [
     {id:"10",device_name:"Reseller unverified fixture",lifecycle_status:"available",allocation_ready:false},
   ] : []}));
   app.get("/api/reseller/inventory/10/history",(_req,res)=>res.json({items:[
-    {action:"allocated",created_at:"2026-01-01T00:00:00Z"},
+    {id:"1",action:"allocated",created_at:"2026-01-01T00:00:00Z"},
   ]}));
   app.get("/api/platform/devices/inventory", (_req,res)=>res.json({
     data: inventoryDevice ? [inventoryDevice] : [], pagination:{limit:25,hasMore:false},traccarAvailable:true,
   }));
+  app.get("/api/platform/devices/inventory/tenants",(req,res)=>res.json(
+    ["legacy-target","9",""].includes(req.query.q)
+      ? [{id:"9",name:"Allocation Fixture",slug:"legacy-target",customerType:"business"}] : [],
+  ));
   app.post("/api/platform/devices/inventory",(req,res)=>{
     inventoryDevice={id:"10",uniqueId:req.body.uniqueId,lifecycleStatus:"available",provisioningStatus:"pending"};
     attempts++;
@@ -63,6 +154,7 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     if(attempts===2)setProvisioning("provisioned");
     res.json(inventoryDevice);
   });
+  app.get("/api/platform/devices/inventory/10/history",(_req,res)=>res.json({data:[],nextCursor:null}));
   app.get("/api/platform/devices/inventory/10/provisioning",(_req,res)=>res.json({data:[
     {id:"1",status:attempts===2?"provisioned":inventoryDevice.provisioningStatus,createdAt:"2026-01-01T00:00:00Z",attemptCount:1,
       reason:attempts!==2&&inventoryDevice.provisioningStatus==="failed"?"Traccar is unavailable.":null,
@@ -75,10 +167,53 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     attempts++;
     res.sendStatus(202);
   });
-  app.get("/api/reseller/customers",(_req,res)=>res.json({items:[]}));
   let resellerCustomer={id:"8",name:"Reseller customer fixture",slug:"reseller-customer",status:"active",
-    customer_type:"business",version:"31",recent_activity:[]};
+    customer_type:"business",version:"31",email:"reseller-customer@example.test",created_at:"2026-01-01T00:00:00Z",recent_activity:[]};
+  app.get("/api/reseller/customers",(req,res)=>req.query.q==="failure"?
+    res.status(503).json({message:"Customer directory temporarily unavailable."}):res.json({
+      items:req.query.q==="missing"?[]:[resellerCustomer],pagination:{limit:50,offset:0,hasMore:false},
+    }));
+  let emptyResellerDashboard=false;
+  let largeResellerDashboard=false;
+  let resellerActivityMode="normal";
+  const resellerActivityRequests=[];
+  const resellerAudit=Array.from({length:28},(_,index)=>({
+    id:String(28-index),action:["customer.onboarded","inventory.customer_allocated","branding.edited"][index%3],
+    created_at:"2026-01-01T00:00:00Z",
+  }));
+  const resellerAssets=new Set(["logo","dark-logo"]);
+  app.put("/api/reseller/branding/assets/:kind",(req,res)=>{resellerAssets.add(req.params.kind);res.sendStatus(204);});
+  app.delete("/api/reseller/branding/assets/:kind",(req,res)=>{resellerAssets.delete(req.params.kind);res.sendStatus(204);});
+  app.get("/api/reseller/dashboard",(req,res)=>{
+    if(req.query.auditOffset==="50")return res.status(503).json({message:"Reseller summary temporarily unavailable."});
+    const slug=profiles.reseller.slug;
+    const displayName=slug==="fleetorbit"?"FleetOrbit":"TrackNova";
+    const brand={...fixtureBrand(slug),display_name:displayName,assets:[...resellerAssets]};
+    const offset=Number(req.query.auditOffset)||0;
+    resellerActivityRequests.push(offset);
+    if(offset===25&&resellerActivityMode==="error")return res.status(503).json({message:"Activity temporarily unavailable."});
+    const audit=resellerActivityMode==="empty"?[]:resellerAudit;
+    res.json({
+      reseller:{display_name:displayName,legal_name:displayName+" Logistics",slug,status:"active",primary_color:brand.primary_color},
+      counts:emptyResellerDashboard?{total:0,business:0,personal:0,active:0,suspended:0,inactive:0}:
+        largeResellerDashboard?{total:1_234_567,business:1_234_566,personal:1,active:1_234_566,suspended:1,inactive:0}:
+          {total:3,business:2,personal:1,active:2,suspended:1,inactive:0},
+      inventory:emptyResellerDashboard?{total:0,allocated:0,installed:0,available:0,ready_available:0,unverified:0}:
+        largeResellerDashboard?{total:1_234_567,allocated:0,installed:0,available:1_234_567,ready_available:1_234_567,unverified:0}:
+          {total:5,allocated:2,installed:1,available:3,ready_available:2,unverified:1},
+      brand,domain:null,audit:audit.slice(offset,offset+25),
+      auditPagination:{limit:25,offset,hasMore:offset+25<audit.length},
+    });
+  });
   app.get("/api/reseller/customers/8",(_req,res)=>res.json(resellerCustomer));
+  app.get("/api/reseller/customers/8/invitations/status",(_req,res)=>res.json({
+    invitation:{state:"pending",deliveryStatus:"disabled",expiresAt:"2026-12-01T00:00:00Z",canResend:true},
+  }));
+  app.post("/api/reseller/customers",(req,res)=>{
+    assert.match(req.body.customer_type,/^(personal|business)$/);
+    res.status(201).json({tenant:{id:"8",...req.body},administrator:{full_name:req.body.adminFullName,email:req.body.adminEmail},
+      invitation:{manualToken:"reseller-browser-fixture",deliveryStatus:"disabled",expiresAt:"2026-12-01T00:00:00Z"}});
+  });
   app.patch("/api/reseller/customers/8/status",(req,res)=>{
     const {status}=req.body;
     resellerCustomer={...resellerCustomer,status,version:String(Number(resellerCustomer.version)+1),
@@ -90,6 +225,22 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     data:[{id:"9",name:"Directory fixture",slug:"directory-fixture",status:"active",customer_type:"business"}],
     pagination:{limit:50,offset:0,total:1,hasMore:false},
   }));
+  app.post("/api/platform/tenants/onboard",(req,res)=>{
+    assert.equal(req.body.adminFullName,"Browser Fixture Admin");
+    assert.match(req.body.adminEmail,/^browser-(business|personal)@example\.test$/);
+    res.status(201).json({tenant:{id:"9",...req.body},administrator:{full_name:req.body.adminFullName,email:req.body.adminEmail},
+      invitation:{id:"19",manualToken:"browser-fixture-invitation",expiresAt:"2027-01-01T00:00:00Z",deliveryStatus:"smtp_disabled"}});
+  });
+  app.get("/api/platform/tenants/9/invitations/status",(_req,res)=>res.json({invitation:{
+    state:"open",deliveryStatus:"smtp_disabled",expiresAt:"2027-01-01T00:00:00Z",
+  }}));
+  const resellerFixture={id:"8",display_name:"Fixture Reseller",legal_name:"Fixture Reseller Ltd",slug:"fixture-reseller",status:"active"};
+  app.get("/api/platform/resellers",(_req,res)=>res.json({items:[resellerFixture],pagination:{limit:10,offset:0,hasMore:false}}));
+  app.get("/api/platform/resellers/8",(_req,res)=>res.json({
+    reseller:resellerFixture,counts:{total:1,suspended:0},inventory:{total:2,ready_available:1,unverified:1},
+    admins:[],audit:[],brand:null,domain:null,
+  }));
+  app.get("/api/platform/resellers/8/inventory",(_req,res)=>res.json({items:[],pagination:{limit:25,offset:0,hasMore:false}}));
   let lifecycleStatus="active";
   let lifecycleActivity=[];
   app.patch("/api/platform/tenants/9/status",(req,res)=>{
@@ -103,17 +254,29 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     administrators:[{id:"15",full_name:"Fixture administrator",email:"admin@example.test",is_active:true}],
     recent_activity:lifecycleActivity,
   }));
-  app.get("/api/platform/ops/summary",(_req,res)=>res.json({
-    generatedAt:"2026-01-01T00:00:00Z",customers:{total:61},resellers:{total:1},
-    vehicles:{total:12,active:11,with_gps:9,without_gps:3,unverified_history:2},gps:{total:12},
-    provisioning:{counts:{failed:1},oldest_work_at:null},
-  }));
+  let dashboardState="ready";
+  let summaryTime="2026-11-28T02:50:00Z";
+  let summaryDelay=0;
+  app.get("/api/platform/ops/summary",async(_req,res)=>{
+    if(summaryDelay) await new Promise(resolve=>setTimeout(resolve,summaryDelay));
+    if(dashboardState==="unavailable") return res.status(503).json({message:"Summary temporarily unavailable."});
+    return res.json({
+    generatedAt:summaryTime,
+    customers:dashboardState==="empty"?{total:0,personal:0,business:0,direct:0,reseller_owned:0,active:0,suspended:0}:
+      {total:10,personal:3,business:7,direct:8,reseller_owned:2,active:10,suspended:0},
+    resellers:{total:2,active:2,suspended:0},
+    vehicles:{total:7,active:7,with_gps:6,without_gps:1,unverified_history:2},
+    gps:{total:8,available:1,reserved:1,installed:6,faulty:0,retired:0,
+      platform_stock:1,reseller_assigned:2,customer_allocated:7},
+    provisioning:{counts:{provisioned:5,pending:0,processing:0,retry:0,failed:0,conflict:0,legacy:3},oldest_work_at:null},
+    });
+  });
   app.get("/api/platform/ops/vehicles",(_req,res)=>res.json({
     data:[{id:"9",name:"Vehicle fixture",status:"active",customer_name:"Directory fixture",tenant_id:"9",customer_type:"business"}],
     pagination:{limit:50,offset:0,total:1,hasMore:false},
   }));
   app.get("/api/platform/ops/provisioning",(_req,res)=>res.json({
-    data:[{id:"10",device_name:"Blocked tracker fixture",provisioning_status:"failed",lifecycle_status:"available",age_seconds:360}],
+    data:[{id:"10",device_name:"Blocked tracker fixture",provisioning_status:"legacy",lifecycle_status:"installed",age_seconds:360}],
     pagination:{limit:25,offset:0,hasMore:false},
   }));
   app.get("/api/platform/ops/invitations",(_req,res)=>res.json({
@@ -128,16 +291,162 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
       status:key==="traccar"?"unavailable":"healthy",checkedAt:"2026-01-01T00:00:00Z",
     }])
   )));
-  app.get("/api/platform/ops/audit",(_req,res)=>res.json({
-    data:[{id:"platform:1",at:"2026-01-01T00:00:00Z",domain:"customers",action:"fixture.updated",actor_type:"platform"}],
-    nextCursor:null,
-  }));
+  let auditFilters;
+  app.get("/api/platform/ops/audit",(req,res)=>{
+    auditFilters=req.query;
+    res.json({
+      data:[{id:"platform:1",at:"2026-01-01T00:00:00Z",domain:"customers",action:"fixture.updated",actor_type:"platform"}],
+      nextCursor:null,
+    });
+  });
   app.get("/api/platform/billing/report",(_req,res)=>res.json({
-    from:"2026-01-01",to:"2026-01-01",active:0,upcoming:0,currencies:[],renewals:[],
+    from:"2026-01-01",to:"2026-01-01",active:0,upcoming:0,currencies:[
+      {currency:"USD",invoiced:"100.00",collected:"70.00",outstanding:"30.00",overdue:0},
+      {currency:"PKR",invoiced:"900.00",collected:"400.00",outstanding:"500.00",overdue:0},
+    ],renewals:[],
   }));
+  app.get(["/api/platform/billing/invoices/1","/api/billing/invoices/1"],(_req,res)=>res.json({
+    id:"1",invoice_number:"FIXTURE-001",issued_on:"2026-01-01",due_on:"2026-01-31",
+    tenant_name:"Directory fixture",currency:"USD",status:"issued",total:"100.00",collected:"70.00",balance:"30.00",
+    lines:[{id:"1",description:"Fixture service",quantity:1,kind:"connectivity",unit_price:"100.00",amount:"100.00"}],
+  }));
+  app.get("/api/billing/invoices/1/payments",(_req,res)=>res.json({data:[],limit:25,offset:0,hasMore:false}));
+  app.get("/api/platform/connectivity/summary",(_req,res)=>res.json({active:2,expiringSoon:1,expired:1,suspended:0,faulty:0,warningDays:30}));
+  app.get("/api/platform/connectivity/operators",(req,res)=>{
+    const offset=Number(req.query.offset||0);
+    res.json({data:[offset?{id:"2",name:"Second Page Operator"}:{id:"1",name:"First Page Operator"}],
+      pagination:{limit:15,offset,hasMore:offset===0&&!req.query.q}});
+  });
+  app.get("/api/platform/connectivity/sims",(_req,res)=>res.json({data:[{id:"11",label:"Fixture SIM",lifecycle:"active"}],pagination:{limit:25,offset:0,hasMore:false}}));
+  app.get("/api/platform/connectivity/sims/11",(_req,res)=>res.json({id:"11",label:"SIM 11 Detail",lifecycle:"available"}));
+  app.get("/api/platform/connectivity/sims/11/:history",(_req,res)=>res.json({data:[],pagination:{limit:25,offset:0,hasMore:false}}));
   app.get("/api/platform/alerts",(_req,res)=>res.json({ingestion:[],email:[],geofenceSync:[]}));
-  app.get("/api/reports/vehicles",(_req,res)=>res.json({vehicles:[]}));
+  const tenantVehicles=[
+    {id:"1",name:"Courier Van",registrationNumber:"SNA-101",make:"Toyota",model:"Hiace",status:"active",traccarDeviceId:"12",gpsStatus:"online",imageUrl:"fixture"},
+    {id:"2",name:"Pool Vehicle",registrationNumber:"SNA-102",status:"inactive",gpsStatus:"unknown"},
+  ];
+  let mapFixtureCount=3;
+  let mapPositionFailure=false;
+  let mapNoPositions=false;
+  let mapPositionReads=0;
+  const trackingRows=()=>Array.from({length:mapFixtureCount},(_,i)=>({
+    id:String(i+100),name:i===0?"Tracking Fixture Van With a Long Display Name":i===1?"Offline Fixture":"Tracking Vehicle "+i,
+    registrationNumber:"MAP-"+i,make:"Fixture",model:"Vehicle",status:"active",traccarDeviceId:i===2?null:String(i+200),
+    imageUrl:i===0?"/vehicle-images/test.png":null,gpsStatus:i===1?"offline":i===2||i===4?"unknown":"online",groupId:i%2?"1":null,groupName:i%2?"Dispatch":null,
+  }));
+  app.get("/api/vehicles/positions",(_req,res)=>{
+    mapPositionReads++;
+    if(mapPositionFailure)return res.status(502).json({message:"Fixture position outage."});
+    if(mapNoPositions)return res.json([]);
+    const now=Date.now();
+    res.json(trackingRows().filter(v=>v.traccarDeviceId).map((vehicle,i)=>({vehicleId:vehicle.id,position:{
+      deviceId:vehicle.traccarDeviceId,valid:i!==2,latitude:24.855+(i%35)*.0008,longitude:67.008+Math.floor(i/35)*.0008+i%7*.0003,
+      speed:i===1?0:18,course:75,fixTime:new Date(now-(i===1?180000:0)).toISOString(),attributes:{motion:i!==1,ignition:i!==1}
+    }})));
+  });
+  let customerVehicleMode="default";
+  let vehicleRequests=0;
+  app.get("/api/vehicles",(_req,res)=>{
+    vehicleRequests++;
+    if(customerVehicleMode==="tracking")return res.json(trackingRows());
+    if(customerVehicleMode==="error")return res.status(503).json({message:"Vehicle data temporarily unavailable."});
+    if(customerVehicleMode==="empty")return res.json([]);
+    if(customerVehicleMode==="unknown")return res.json([{...tenantVehicles[0],gpsStatus:"unknown",
+      name:"Courier Van With An Extended Vehicle Name For Layout Verification"}]);
+    if(customerVehicleMode==="offline")return res.json([{...tenantVehicles[0],gpsStatus:"offline"}]);
+    if(customerVehicleMode==="mixed")return res.json([{...tenantVehicles[0],gpsStatus:"offline"},
+      {...tenantVehicles[1],traccarDeviceId:"13",gpsStatus:"unknown"}]);
+    if(customerVehicleMode==="large")return res.json(Array.from({length:12345},(_,index)=>({
+      ...tenantVehicles[0],id:String(index+10),imageUrl:null,
+    })));
+    if(customerVehicleMode==="no-gps")return res.json([tenantVehicles[1]]);
+    if(customerVehicleMode==="uploaded")return res.json([{...tenantVehicles[0],id:"3",imageUrl:"fixture-photo"},...tenantVehicles]);
+    return res.json(tenantVehicles);
+  });
+  app.get("/api/vehicles/100/image",(_req,res)=>res.type("image/png").send(require("pngjs").PNG.sync.write(new (require("pngjs").PNG)({width:32,height:18}))));
+  app.get("/api/vehicles/1/image",(_req,res)=>res.type("image/png").send(Buffer.from("not a valid image")));
+  app.get("/api/vehicles/3/image",(_req,res)=>res.type("image/png").send(require("pngjs").PNG.sync.write(new (require("pngjs").PNG)({width:32,height:18}))));
+  app.get("/api/vehicles/devices",(_req,res)=>res.json([{id:"12",deviceName:"Courier GPS",uniqueId:"000101",lifecycleStatus:"installed",gpsStatus:"online",vehicleName:"Courier Van",traccarDeviceId:"12"}]));
+  app.get("/api/connectivity",(_req,res)=>res.json([]));
+  app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries"}]));
+  app.get("/api/fleet/drivers",(_req,res)=>res.json([{id:"1",fullName:"Fixture Driver",isActive:true}]));
+  app.post("/api/fleet/groups",(req,res)=>res.status(201).json({id:"2",name:req.body.name}));
+  app.post("/api/fleet/drivers",(req,res)=>res.status(201).json({id:"2",...req.body,isActive:true}));
+  app.get("/api/users",(_req,res)=>res.json([
+    {id:"1",fullName:"Fixture Customer",email:"customer@example.test",role:"tenant_admin",isActive:true},
+    {id:"2",fullName:"Fixture Viewer",email:"viewer@example.test",role:"viewer",isActive:false},
+  ]));
+  app.post("/api/users",(req,res)=>{
+    const {fullName,email,role}=req.body;
+    if(email==="taken@example.test")return res.status(409).json({message:"Email already exists."});
+    res.status(201).json({id:"3",fullName,email,role,isActive:true});
+  });
+  let customerBillingMode="empty";
+  app.get(["/api/billing/subscriptions","/api/billing/invoices"],(req,res)=>{
+    if(customerBillingMode==="error")return res.status(503).json({message:"Customer billing fixture unavailable."});
+    const data=customerBillingMode!=="active"?[]:req.path.endsWith("/subscriptions")
+      ? [{id:"1",plan_name:"Fixture Active Plan",effective_status:"active",status:"active",next_bill_on:"2026-12-01",
+        effective_base:"10.00",currency:"USD",entitlements:{},included_devices:1,user_limit:4}]
+      : [{id:"1",invoice_number:"FIXTURE-001",issued_on:"2026-01-01",status:"issued",total:"100.00",currency:"USD"}];
+    res.json({data,limit:25,offset:0,hasMore:false});
+  });
+  app.get("/api/reports/vehicles",(_req,res)=>res.json({vehicles:process.env.STEP435_MAP_VISUAL?[
+    {id:"1",name:"Courier Van",registration:"FIX-101",historyAvailable:true},
+    {id:"2",name:"Support Truck",registration:"FIX-202",historyAvailable:false},
+  ]:[]}));
+  let customerReportMode="empty";
+  let mapFixtureTripMode="normal";
+  const reportRequests=[];
+  app.get("/api/reports/:type",(req,res)=>{
+    reportRequests.push({type:req.params.type,query:req.query});
+    if(customerReportMode==="error")return res.status(502).json({message:"Historical telemetry is temporarily unavailable."});
+    const rows=customerReportMode==="active"?[{
+      vehicle:process.env.STEP435_MAP_VISUAL?"Courier Van":"Fixture Report Vehicle",vehicleId:"1",registration:"FIX-101",
+      historyAvailable:true,id:"fixture-trip",day:"2026-01-01",start:"2026-01-01T10:00:00Z",end:"2026-01-01T10:11:00Z",
+      startLocation:[24.86,67.0],endLocation:[24.865,67.01],trips:1,distance:.9,duration:660,
+      averageSpeed:4.9,maxSpeed:42,gaps:1,
+    }]:[];
+    res.json({rows,totalRows:rows.length,limit:25,totals:{trips:rows.length,distance:.9,moving:660,stopped:0,
+      averageDistance:.9,averageDuration:660,maxSpeed:42,activeVehicles:1,idle:null,partialDistance:true},trend:[],
+      vehicles:process.env.STEP435_MAP_VISUAL?(customerReportMode==="no-history"
+        ? [{id:"2",name:"Support Truck",registration:"FIX-202",historyAvailable:false}]
+        : [
+        {id:"1",name:"Courier Van",registration:"FIX-101",historyAvailable:true},
+        {id:"2",name:"Support Truck",registration:"FIX-202",historyAvailable:false},
+      ]):[{id:"1",historyAvailable:true}],type:req.params.type,omitted:0,zeroDurationIntervals:0});
+  });
+  app.get("/api/reports/trips/fixture-trip",(_req,res)=>{
+    const single=[
+      {latitude:24.86,longitude:67,time:"2026-01-01T10:00:00.000Z",speed:4.2,segment:0},
+    ];
+    const normal=[
+      {latitude:24.86,longitude:67,time:"2026-01-01T10:00:00.000Z",speed:4.2,segment:0},
+      {latitude:24.861,longitude:67.002,time:"2026-01-01T10:01:00.000Z",speed:5.1,segment:0},
+      {latitude:24.864,longitude:67.007,time:"2026-01-01T10:10:00.000Z",speed:3.8,segment:1},
+      {latitude:24.865,longitude:67.01,time:"2026-01-01T10:11:00.000Z",speed:4.9,segment:1},
+    ];
+    const sameEndpoints=[
+      normal[0],normal[1],normal[2],
+      {latitude:24.86,longitude:67,time:"2026-01-01T10:11:00.000Z",speed:4.9,segment:1},
+    ];
+    const closeSamples=[
+      normal[0],
+      {...normal[0],time:"2026-01-01T10:00:02.000Z"},
+      {...normal[1],time:"2026-01-01T10:00:05.000Z"},
+      {...normal[2],time:"2026-01-01T10:00:20.000Z"},
+      {...normal[3],time:"2026-01-01T10:00:25.000Z"},
+    ];
+    const points=mapFixtureTripMode==="single"?single:mapFixtureTripMode==="same-endpoints"?sameEndpoints:
+      mapFixtureTripMode==="close-samples"?closeSamples:normal;
+    res.json({
+      trip:{id:"fixture-trip",vehicle:"Courier Van",gaps:points.length>1?1:0,distance:.9,duration:660,maxSpeed:42},
+      route:{sampled:false,pointCount:points.length,points},
+    });
+  });
   app.use("/api",(_req,res)=>res.json([]));
+  if (process.env.STEP435_FIXTURE_DIST) {
+    app.use("/__design-system", express.static(process.env.STEP435_FIXTURE_DIST));
+  }
   app.use(express.static(dist));
   app.get(/.*/,(_req,res)=>res.sendFile(path.join(dist,"index.html")));
   const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
@@ -162,8 +471,15 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     await new Promise(resolve=>ws.addEventListener("open",resolve,{once:true}));
     let seq=0;
     const pending=new Map();
+    const chartWarnings=[];
+    const fileChoosers=[];
     ws.addEventListener("message",event=>{
       const message=JSON.parse(event.data);
+      if(message.method==="Page.fileChooserOpened") fileChoosers.push(message.params);
+      if(message.method==="Runtime.consoleAPICalled" && ["warning","error"].includes(message.params.type)){
+        const messageText=message.params.args.map(arg=>arg.value??arg.description).join(" ");
+        if(/recharts|width.*height.*greater than 0/i.test(messageText)) chartWarnings.push(messageText);
+      }
       pending.get(message.id)?.(message);
       pending.delete(message.id);
     });
@@ -174,11 +490,28 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
       ws.send(JSON.stringify({id,method,params}));
     });
     const ev=async expression=>(await cdp("Runtime.evaluate",{expression,returnByValue:true})).result?.value;
+    const clickPoint=async point=>{
+      for(const type of ["mousePressed","mouseReleased"]) await cdp("Input.dispatchMouseEvent",{type,...point,button:"left",clickCount:1});
+    };
+    const dragPoint=async(start,end)=>{
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...start});
+      await cdp("Input.dispatchMouseEvent",{type:"mousePressed",...start,button:"left",clickCount:1});
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...end,button:"left",buttons:1});
+      await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",...end,button:"left",clickCount:1});
+    };
+    await cdp("Runtime.enable");
     const wait=async (label,expression)=>{
       for(let i=0;i<100;i++){if(await ev(expression))return;await new Promise(r=>setTimeout(r,75));}
-      throw Error(label+" timed out");
+      const state=await ev(`({title:document.title,path:location.pathname,body:document.body.innerText.slice(0,180),
+        status:[...document.querySelectorAll('main [role=status],main [role=alert]')].map(item=>item.innerText),
+        reportTail:document.querySelector('main')?.innerText.slice(-240),
+        geofenceItems:document.querySelectorAll('.geofence-list-item').length})`);
+      throw Error(label+" timed out: "+JSON.stringify(state));
     };
     const go=route=>cdp("Page.navigate",{url:(route.startsWith("http")?"":origin)+route});
+    const keyPress=async(key,windowsVirtualKeyCode,modifiers=0)=>{
+      for(const type of ["rawKeyDown","keyUp"]) await cdp("Input.dispatchKeyEvent",{type,key,code:key,windowsVirtualKeyCode,modifiers});
+    };
     const at=route=>"location.pathname==="+JSON.stringify(route);
     const seed=async(type,credential=valid(),login)=>{
       await ev(`sessionStorage.setItem(${JSON.stringify(storageKey)},${JSON.stringify(JSON.stringify({type,token:credential,login}))})`);
@@ -196,6 +529,147 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     };
     const protectedPaths={tenant:"/reports",reseller:"/reseller/inventory",platform:"/platform/alerts"};
     await go("/login");await loginPage();
+    if(process.env.STEP435_AUTH_VISUAL){
+      const directory=process.env.STEP435_AUTH_VISUAL;
+      const captures=[];
+      const queryButton=text=>`[...document.querySelectorAll('.auth-layout button')].find(button=>button.textContent.trim()===${JSON.stringify(text)})`;
+      const selectTheme=async name=>{
+        await ev(queryButton(name)+".click()");
+        if(name!=="System")await wait("theme applied",`document.documentElement.dataset.theme==='${name.toLowerCase()}'`);
+      };
+      const capture=async name=>{
+        await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>setTimeout(resolve,125))",awaitPromise:true});
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(directory,`${name}.png`),Buffer.from(data,"base64"));
+      };
+      const setField=(id,value)=>ev(`(()=>{const input=document.getElementById('${id}');
+        const proto=input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(input,${JSON.stringify(value)});
+        input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      const viewport=(width,height)=>cdp("Emulation.setDeviceMetricsOverride",{width,height,mobile:false,deviceScaleFactor:1});
+      const canvas="document.querySelector('.auth-globe canvas')";
+      const frame=`${canvas}.toDataURL()`;
+      await viewport(1366,641);
+      await wait("globe canvas",`!!${canvas} && ${canvas}.width>300`);
+      const startingFrame=await ev(frame);
+      await capture("globe-frame-1");
+      await wait("globe animation",`${frame}!==${JSON.stringify(startingFrame)}`);
+      await capture("globe-frame-2");
+      const drawTiming=await cdp("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>{
+        const ctx=${canvas}.getContext('2d'),original=ctx.clearRect,frames=[];
+        ctx.clearRect=function(...args){frames.push(performance.now());return original.apply(this,args);};
+        setTimeout(()=>{ctx.clearRect=original;resolve({frames:frames.length,elapsedMs:Math.round(frames.at(-1)-frames[0])});},1100);
+      })`});
+      assert.ok(drawTiming.result.value.frames>=10);
+      await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+      await new Promise(resolve=>setTimeout(resolve,150));
+      const still=await ev(frame);
+      await new Promise(resolve=>setTimeout(resolve,160));
+      assert.equal(await ev(frame),still);
+      await capture("reduced-motion");
+      await cdp("Emulation.setEmulatedMedia",{features:[]});
+      const globePoint=await ev(`(()=>{const r=${canvas}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+      await cdp("Input.dispatchMouseEvent",{type:"mousePressed",...globePoint,button:"left",buttons:1,clickCount:1});
+      const beforeDrag=await ev(frame);
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:globePoint.x+120,y:globePoint.y+20,buttons:1});
+      assert.notEqual(await ev(frame),beforeDrag);
+      const afterDrag=await ev(frame);
+      await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",x:globePoint.x+120,y:globePoint.y+20,button:"left",clickCount:1});
+      await wait("globe resumes",`${frame}!==${JSON.stringify(afterDrag)}`);
+      const routes=[
+        ["personal","/login"],["business","/login"],["platform","/platform/login"],["reseller","/reseller/login"],
+        ["branded-personal","/r/tracknova/login"],["branded-business","/r/tracknova/login"],["branded-reseller","/r/tracknova/reseller/login"],
+        ["hostname",origin.replace("127.0.0.1","fleet.example.test")+"/login"],
+        ["invitation","/accept-invitation"],["branded-invitation","/r/tracknova/accept-invitation"],
+        ["activation","/r/tracknova/activate-admin"]
+      ];
+      for(const [name,route] of routes){
+        await go(route);
+        const activation=/invitation|activation/.test(name);
+        await wait("auth form "+name,`!!document.querySelector('#${activation?"token":"email"}')`);
+        if(name.startsWith("branded")||name==="activation")await wait("branded", "document.title==='tracknova'");
+        if(name==="hostname")await wait("hostname branding","document.title==='Alpha domain'");
+        if(name.endsWith("business"))await ev(queryButton("Business")+".click()");
+        assert.equal(await ev("!!document.querySelector('#tenantSlug')"),/business|reseller/.test(name));
+        assert.equal(await ev("document.querySelector('#password').type"),"password");
+        const sizes=name==="business"||name==="activation"?
+          [[390,844],[768,900],[1024,768],[1280,800],[1366,641],[1440,900],[1920,1080]]:[[390,844],[1366,641]];
+        for(const [width,height] of sizes)for(const theme of ["Light","Dark"]){
+          await viewport(width,height);await selectTheme(theme);
+          await wait("canvas rendered",`!!${canvas} && ${canvas}.width>0`);
+          const metrics=await ev(`(()=>{const box=document.querySelector('button[type=submit]').getBoundingClientRect();
+            return {width:innerWidth,height:innerHeight,docWidth:document.documentElement.scrollWidth,
+              docHeight:document.documentElement.scrollHeight,submitBottom:Math.round(box.bottom)};})()`);
+          assert.ok(metrics.docWidth<=width,JSON.stringify({name,theme,...metrics}));
+          if(width===1366&&name==="business")assert.ok(metrics.submitBottom<=height,JSON.stringify(metrics));
+          captures.push({name,theme,...metrics});
+          await capture(`${name}-${theme.toLowerCase()}-${width}x${height}`);
+        }
+      }
+      for(const shape of ["wide","tall"]){
+        await viewport(390,844);
+        await go("/r/auth-asset-"+shape+"/login");await loginPage();
+        await wait("long brand and logo resolved","document.title.startsWith('International Fleet') && document.querySelector('.auth-reseller-logo img')?.naturalWidth>0");
+        await wait("brand globe rendered",`!!${canvas} && ${canvas}.width>0`);
+        for(const theme of ["Light","Dark"]){
+          await selectTheme(theme);
+          assert.ok(await ev("document.documentElement.scrollWidth<=innerWidth"));
+          await capture(`logo-${shape}-${theme.toLowerCase()}-390x844`);
+        }
+      }
+      await viewport(1366,641);
+      await go("/login");await loginPage();
+      await setField("password","synthetic-password");
+      await ev("document.querySelector('#password').focus()");
+      await keyPress("Tab",9);
+      assert.equal(await ev("document.activeElement.getAttribute('aria-label')"),"Show Password");
+      assert.equal(await ev("document.activeElement.matches(':focus-visible')"),true);
+      await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",text:" ",windowsVirtualKeyCode:32});
+      await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space",windowsVirtualKeyCode:32});
+      await wait("keyboard password reveal","document.querySelector('#password').type==='text'");
+      await selectTheme("Light");
+      assert.equal(await ev("document.querySelector('#password').value"),"synthetic-password");
+      await cdp("Page.reload");await loginPage();
+      assert.equal(await ev("document.documentElement.dataset.theme"),"light");
+      await setField("email","auth-error@example.test");
+      await setField("password","synthetic-password");
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("login busy","document.querySelector('.auth-form').getAttribute('aria-busy')==='true' && document.querySelector('.auth-primary').disabled");
+      await wait("login error","document.querySelector('.auth-error')?.textContent==='Invalid credentials.'");
+      await capture("login-error-light");
+      await selectTheme("Dark");await capture("login-error-dark");
+      await ev(`(()=>{const ctx=${canvas}.getContext('2d'),original=ctx.clearRect;
+        window.__authOldDraws=0;ctx.clearRect=function(...args){window.__authOldDraws++;return original.apply(this,args);};})()`);
+      await ev("document.querySelector('.auth-links a[href=\"/platform/login\"]').click()");
+      await wait("old globe unmounted",at("/platform/login")+" && !!document.querySelector('#email')");
+      const detachedDrawCount=await ev("window.__authOldDraws");
+      await new Promise(resolve=>setTimeout(resolve,180));
+      assert.equal(await ev("window.__authOldDraws"),detachedDrawCount);
+      await go("/r/tracknova/activate-admin#token="+"a".repeat(64));
+      await wait("token consumed into form","document.querySelector('#token')?.value.length===64 && !location.hash");
+      await setField("password","synthetic-activation-password");
+      await setField("confirmPassword","synthetic-mismatched-password");
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("password validation","document.querySelector('.auth-error')?.textContent==='Passwords do not match.'");
+      await ev("document.querySelector('#token').style.color='transparent'");
+      await capture("activation-validation-dark");
+      await setField("confirmPassword","synthetic-activation-password");
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("activation success","document.querySelector('#auth-heading')?.textContent==='Account Activated'");
+      await capture("activation-success-dark");await selectTheme("Light");await capture("activation-success-light");
+      await ev("window.__authGetContext=HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext=function(){return null;}");
+      await ev(queryButton("Continue to Reseller Login")+".click()");await loginPage();
+      await wait("globe context fallback","!!document.querySelector('.auth-globe[data-fallback]') && !document.querySelector('.auth-globe canvas')");
+      await capture("context-fallback");
+      await ev("HTMLCanvasElement.prototype.getContext=window.__authGetContext; delete window.__authGetContext;");
+      await selectTheme("System");
+      await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
+      await wait("system theme","document.documentElement.dataset.theme==='dark'");
+      await cdp("Emulation.setEmulatedMedia",{features:[]});
+      await cdp("Emulation.clearDeviceMetricsOverride");
+      await go("/login");await loginPage();
+      fs.writeFileSync(path.join(directory,"metrics.json"),JSON.stringify({captures,drawTiming:drawTiming.result.value},null,2));
+    }
     const platformLoginLink="Boolean(document.querySelector('main a[href=\"/platform/login\"]'))";
     assert.equal(await ev(platformLoginLink),true);
     await go("/platform/alerts");await wait("platform guard",at("/platform/login"));
@@ -218,8 +692,8 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
       assert.equal(await ev(platformLoginLink),false);
       for(const [theme,expected] of [["light","light"],["dark","dark"],["system","dark"]]){
         await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
-        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
-          select.value=${JSON.stringify(theme)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await ev(`[...document.querySelectorAll('.auth-theme-options button')].find(
+          button=>button.textContent.trim().toLowerCase()===${JSON.stringify(theme)}).click()`);
         assert.equal(await ev("document.documentElement.dataset.theme"),expected);
         assert.equal(await ev("document.querySelector('.reseller-branded').style.getPropertyValue('--brand-primary')"),
           slug==="tracknova"?"#184c76":"#79257a");
@@ -293,48 +767,52 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     await loginPage();
     await seed("platform");
     await go("/platform/devices");
-    const button = (label) => `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
+    const button = (label) => `[...document.querySelectorAll('button')].find(b=>b.textContent.trim().toLowerCase()===${JSON.stringify(label.toLowerCase())})`;
     await wait("inventory loaded", "!!" + button("New device"));
     await ev(button("New device") + ".click()");
     await ev(`(()=>{const el=document.querySelector('input[name="uniqueId"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'000-browser-fixture');el.dispatchEvent(new Event('input',{bubbles:true}));el.form.requestSubmit();})()`);
     const has = (label) => "document.body.innerText.includes(" + JSON.stringify(label) + ")";
-    await wait("registration pending", has("Pending"));
-    assert.equal(await ev(button("Allocate to tenant")+"?.disabled"),true);
-    await wait("registration processing", has("Processing"));
+    await wait("registration pending", `[...document.querySelectorAll('dd[role=status]')].some(d=>d.textContent==='Pending')`);
+    assert.equal(await ev(button("Allocate to Customer")+"?.disabled"),true);
+    await wait("registration processing", `[...document.querySelectorAll('dd[role=status]')].some(d=>d.textContent==='Processing')`);
     await wait("registration failure", has("Traccar is unavailable."));
     await ev(button("Retry provisioning")+".click()");
     await wait("provisioned after retry", has("Provisioned"));
     await wait("mapping verification control", "!!"+button("Verify existing mapping"));
     await wait("provisioned inventory row",has("Available \u00B7 Provisioned"));
-    await ev("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Provisioning attempt history').click()");
+    await ev("[...document.querySelectorAll('summary')].find(s=>s.textContent==='Provisioning Attempt History').click()");
     for (const [theme, expected] of [["light","light"],["dark","dark"],["system","dark"]]) {
       await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
       await ev(`(()=>{const control=document.querySelector('select[aria-label="Color theme"]');if(!control){
         localStorage.setItem('sna-fleet.theme',${JSON.stringify(theme)});window.dispatchEvent(new StorageEvent('storage',{key:'sna-fleet.theme'}));return;}
         control.value=${JSON.stringify(theme)};control.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       assert.equal(await ev("document.documentElement.dataset.theme"),expected);
-      const history=await ev("[...document.querySelectorAll('details[open]')].find(d=>d.querySelector('summary')?.textContent==='Provisioning attempt history').innerText");
-      for (const line of ["Provisioned \u00B7 1 run","Failed \u00B7 0 runs","Conflict requires review \u00B7 2 runs",
-        "Failed \u00B7 5 runs","\u00B7 provider device created"]) {
+      const history=await ev("[...document.querySelectorAll('details[open]')].find(d=>d.querySelector('summary')?.textContent==='Provisioning Attempt History').innerText");
+      for (const line of ["Provisioned \u00B7 1 Run","Failed \u00B7 0 Runs","Conflict Requires Review \u00B7 2 Runs",
+        "Failed \u00B7 5 Runs","\u00B7 Provider Device Created"]) {
         assert.ok(history.split("\n").some(row=>row.endsWith(line)),theme+": "+line);
       }
-      assert.doesNotMatch(history,/ \? |\b1 runs\b/);
+      assert.doesNotMatch(history,/ \? |\b1 Runs\b/i);
     }
     await cdp("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
     assert.equal(await ev("document.documentElement.scrollWidth <= 390"),true);
     await seed("reseller");
     await go("/reseller/inventory");
     await wait("reseller readiness",has("Platform provisioning required"));
-    assert.equal(await ev(has("Reseller unverified fixture \u00B7 available")),true);
+    assert.equal(await ev(has("Reseller unverified fixture")+" && "+has("Available")),true);
     await ev(button("History")+".click()");
-    await wait("reseller history",has("allocated \u00B7"));
+    await wait("reseller history",has("Customer Allocation History")+" && "+has("UTC"));
+    assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('Reseller unverified fixture')"),true);
+    await keyPress("Escape",27);
+    await wait("reseller history closes","!document.querySelector('dialog[open]')");
     assert.equal(await ev("Boolean("+button("Retry provisioning")+")"),false);
     await go("/reseller/customers/8");
     await wait("reseller customer details",has("Reseller customer fixture"));
-    await ev("window.confirm=()=>true; window.prompt=()=> 'Browser reseller lifecycle fixture';");
-    for(const [action,event] of [["Suspend customer","customer suspended"],["Reactivate customer","customer active"]]){
+    for(const [action,event] of [["Suspend Customer","Customer Suspended"],["Reactivate Customer","Customer Activated"]]){
       await wait(action,`!!${button(action)} && !${button(action)}.disabled`);
       await ev(button(action)+".click()");
+      await wait("reseller lifecycle form","!!document.querySelector('dialog[open] textarea')");
+      await ev("document.querySelector('dialog[open] textarea').value='Browser reseller lifecycle fixture'; document.querySelector('dialog[open] form').requestSubmit()");
       await wait("reseller activity refreshed "+event,has(event));
     }
     assert.equal(await ev("Boolean(document.querySelector('nav a[href=\"/platform/vehicles\"]'))"),false);
@@ -342,13 +820,13 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     await wait("reseller cannot open platform vehicle directory",at("/platform/login"));
     await seed("platform");
     for(const [route,contents] of [
-      ["/platform/dashboard","Summary generated"],
+      ["/platform/dashboard",process.env.SNA_VISUAL_PHASE==="before"?"Summary generated":"Summary Generated"],
       ["/platform/customers","Directory fixture"],
       ["/platform/tenants/9","Fixture administrator"],
       ["/platform/operations","Blocked tracker fixture"],
       ["/platform/operations?queue=invitations","Delivery fixture"],
       ["/platform/health","PostgreSQL"],
-      ["/platform/audit","fixture.updated"],
+      ["/platform/audit","Fixture Updated"],
     ]){
       await go(route);
       await wait(route,has(contents));
@@ -363,6 +841,7 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
       await wait("KPI link "+path,"!!"+link);
       await ev(link+".click()");
       await wait("directory navigation "+path,`location.pathname+location.search===${JSON.stringify(path)} && ${has("Vehicle fixture")}`);
+      assert.equal(await ev("document.querySelector('aside a[aria-current=page]').getAttribute('href')"),"/platform/vehicles");
     }
     await cdp("Emulation.setDeviceMetricsOverride",{width:1350,height:900,deviceScaleFactor:1,mobile:false});
     await go("/platform/dashboard");
@@ -395,12 +874,2317 @@ test("Step 42 logout and invalidation navigate safely in Chrome", {
     await go("/platform/tenants/9");
     await wait("customer details",has("Fixture administrator"));
     await ev("window.confirm=()=>true; window.prompt=()=> 'Browser lifecycle fixture';");
-    for(const [action,event] of [["Suspend Customer","tenant.suspended"],["Activate Customer","tenant.active"]]){
+    for(const [action,event] of [["Suspend Customer","Customer Suspended"],["Activate Customer","Customer Activated"]]){
       const control=`[...document.querySelectorAll('button')].find(b=>b.textContent.trim().toLowerCase()===${JSON.stringify(action.toLowerCase())})`;
       await wait(action,`!!${control} && !${control}.disabled`);
       await ev(control+".click()");
+      await wait("lifecycle reason dialog","!!document.querySelector('dialog[open] textarea')");
+      await ev(`(() => {
+        const reason=document.querySelector('dialog[open] textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(reason,'Browser lifecycle fixture');
+        reason.dispatchEvent(new Event('input',{bubbles:true}));
+      })()`);
+      await wait("lifecycle submit enabled","!document.querySelector('dialog[open] [type=submit]').disabled");
+      await ev("document.querySelector('dialog[open] [type=submit]').click()");
       await wait("activity refreshed "+event,has(event));
       assert.equal(await ev(has("Trackers 1 allocated, 1 installed")),true);
+    }
+    const breadcrumb = "document.querySelector('.workspace-topbar nav[aria-label=Breadcrumb]')";
+    const activeHref = "[...document.querySelectorAll('aside nav a[aria-current=page]')].map(a=>a.getAttribute('href')).join(',')";
+    const verifyPage = (title,href) => wait(title,
+      `${breadcrumb}?.querySelector('[aria-current=page]').textContent===${JSON.stringify(title)} && ${activeHref}===${JSON.stringify(href)}`);
+    const setTheme=async theme=>ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+      select.value=${JSON.stringify(theme)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    const view=(width,height=900)=>cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+    const screenshot=async name=>{
+      if(!process.env.STEP435_SHELL_SCREENSHOTS)return;
+      const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+      fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,name+".png"),Buffer.from(data,"base64"));
+    };
+    if(process.env.STEP435_TRACKING_VISUAL){
+      const priorTenantProfile=profiles.tenant, priorTenantBrand=tenantBrand;
+      const {PNG}=require("pngjs");
+      const tile=new PNG({width:256,height:256});
+      for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+        const index=(y*256+x)*4,line=x%64===0||y%64===0;
+        tile.data[index]=line?187:224;tile.data[index+1]=line?199:232;tile.data[index+2]=line?208:238;tile.data[index+3]=255;
+      }
+      const tileBody=PNG.sync.write(tile).toString("base64");
+      let failTiles=false;
+      const handleTrackingTileRequest=event=>{
+        const msg=JSON.parse(event.data);
+        if(msg.method!=="Fetch.requestPaused")return;
+        const requestId=msg.params.requestId;
+        void (failTiles?cdp("Fetch.failRequest",{requestId,errorReason:"Failed"}):
+          cdp("Fetch.fulfillRequest",{requestId,responseCode:200,responseHeaders:[{name:"Content-Type",value:"image/png"}],body:tileBody})).catch(()=>{});
+      };
+      ws.addEventListener("message",handleTrackingTileRequest);
+      await cdp("Fetch.enable",{patterns:[{urlPattern:"*tile.openstreetmap.org/*"},{urlPattern:"*server.arcgisonline.com/*"}]});
+      await view(1366,641);
+      customerVehicleMode="tracking";
+      const canvasMetrics=[];
+      const drawerMetrics=[];
+      const dimensions="(()=>{const map=document.querySelector('.tracking-map .leaflet-container').getBoundingClientRect();const row=document.querySelector('.tracking-row[data-selected=true]')?.getBoundingClientRect();const roster=document.querySelector('.tracking-roster').getBoundingClientRect();const scroll=document.querySelector('.tracking-roster-scroll').getBoundingClientRect();return {width:Math.round(map.width),height:Math.round(map.height),mapTop:Math.round(map.top),rosterWidth:Math.round(roster.width),rosterHeight:Math.round(roster.height),rosterScrollHeight:Math.round(scroll.height),selectedRowHeight:row?Math.round(row.height):null};})()";
+      const summaryChecks=async()=>{
+        const cards=await ev(`(()=>[...document.querySelectorAll('.tracking-metric')].map(card=>{
+          const label=card.querySelector('span'),value=card.querySelector('strong'),box=card.getBoundingClientRect();
+          const range=document.createRange();range.selectNodeContents(label);
+          return {label:label.textContent,cardHeight:box.height,labelFits:[...range.getClientRects()].every(rect=>rect.left>=box.left-1&&rect.right<=box.right+1),
+            valueFits:value.scrollWidth<=value.clientWidth+1};
+        }))()`);
+        assert.equal(cards.length,7);
+        assert.ok(cards.some(card=>card.label==="Unknown Connectivity"));
+        assert.ok(cards.every(card=>card.labelFits&&card.valueFits),JSON.stringify(cards));
+        assert.ok(Math.max(...cards.map(card=>card.cardHeight))-Math.min(...cards.map(card=>card.cardHeight))<=1,JSON.stringify(cards));
+        const large=await ev(`(()=>{const value=document.querySelector('.tracking-metric strong'),previous=value.textContent;
+          value.textContent='123,456,789';const fits=value.scrollWidth<=value.clientWidth+1;value.textContent=previous;return fits;})()`);
+        assert.equal(large,true,"Large KPI count must remain on one line inside its card");
+      };
+      const assertDrawerContained=async(label)=>{
+        const drawer=await ev(`(()=>{const dialog=document.querySelector('.tracking-vehicle-dialog'),box=dialog.getBoundingClientRect();
+          const body=dialog.querySelector('.tracking-details-body'),bodyBox=body.getBoundingClientRect();
+          return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,viewportWidth:innerWidth,viewportHeight:innerHeight,
+            bodyWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,cards:[...dialog.querySelectorAll('.tracking-detail-fields>div')].map(card=>{
+              const rect=card.getBoundingClientRect();return {left:rect.left,right:rect.right};
+            }),bodyBox:{left:bodyBox.left,right:bodyBox.right}};})()`);
+        assert.ok(drawer.left>=0&&drawer.top>=0&&drawer.right<=drawer.viewportWidth+1&&drawer.bottom<=drawer.viewportHeight+1,
+          label+" drawer outside viewport "+JSON.stringify(drawer));
+        assert.ok(drawer.bodyScrollWidth<=drawer.bodyWidth+1,label+" drawer content overflows horizontally "+JSON.stringify(drawer));
+        assert.ok(drawer.cards.every(card=>card.left>=drawer.bodyBox.left-1&&card.right<=drawer.bodyBox.right+1),
+          label+" detail card clipped "+JSON.stringify(drawer));
+        drawerMetrics.push({label,...drawer});
+      };
+      for(const type of ["business","personal"]){
+        profiles.tenant={...profiles.tenant,customerType:type,role:"tenant_admin",resellerSlug:type==="personal"?"tracknova":null};
+        tenantBrand=type==="personal"?fixtureBrand("tracknova"):null;
+        await seed("tenant");await go("/tracking");
+        await wait("tracking markers","document.querySelectorAll('.tracking-leaflet-marker').length===2");
+        const unselected=await ev(dimensions);
+        if(process.env.STEP435_TRACKING_BASELINE){
+          await ev("document.querySelector('.tracking-row-select').click()");
+          await wait("baseline selection","!!document.querySelector('.tracking-row[data-selected=true]')");
+          canvasMetrics.push({type,unselected,selected:await ev(dimensions)});
+          continue;
+        }
+        cappedTrackingFences=true;
+        await ev("document.querySelector('.tracking-row-select').click()");
+        await wait("tracking selected","!!document.querySelector('.tracking-row[data-selected=true]') && "+has("Geofences (1)"));
+        await screenshot("tracking-layout-"+type);
+        const selected=await ev(dimensions);
+        canvasMetrics.push({type,unselected,selected});
+        const boxes=await ev(`Object.fromEntries(['.tracking-workspace','.ds-page-heading','.tracking-summary','.tracking-scope','.tracking-grid','.tracking-surface','.tracking-toolbar','.tracking-row[data-selected=true]'].map(selector=>[selector,document.querySelector(selector).getBoundingClientRect().height]))`);
+        assert.ok(Math.abs(unselected.height-selected.height)<=2 && selected.height>=350,JSON.stringify({unselected,selected,boxes}));
+        assert.equal(selected.mapTop,unselected.mapTop);
+        assert.equal(await ev("document.querySelectorAll('.tracking-selected').length"),0,"Standalone selected vehicle card must not render");
+        assert.equal(await ev("document.querySelectorAll('.tracking-row[data-vehicle-id=\"100\"]').length"),1,"Selected vehicle must appear once in roster");
+        assert.equal(await ev("document.querySelector('.tracking-row[data-selected=true] .tracking-row-select strong').textContent"),
+          "Tracking Fixture Van With a Long Display Name","Selected vehicle identity remains fully available");
+        const expandedFits=await ev(`(()=>{const row=document.querySelector('.tracking-row[data-selected=true]').getBoundingClientRect();
+          const roster=document.querySelector('.tracking-roster-scroll').getBoundingClientRect();
+          return row.top>=roster.top-1&&row.bottom<=roster.bottom+1;})()`);
+        assert.equal(expandedFits,true,"Expanded standard vehicle card must fit in the roster viewport");
+        await summaryChecks();
+        await wait("authenticated tracking image","document.querySelector('.tracking-row img')?.naturalWidth>0");
+
+        await ev("document.querySelector('.tracking-row[data-vehicle-id=\"101\"] .tracking-row-select').click()");
+        await wait("switch selected vehicle","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='101'");
+        assert.equal(await ev("document.querySelector('.tracking-row[data-vehicle-id=\"100\"] .tracking-row-expanded')===null"),true);
+        await ev(`(()=>{const marker=document.querySelector('.tracking-leaflet-marker[aria-label^="Select Tracking Fixture Van"]');
+          marker.focus();marker.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));})()`);
+        await wait("marker selection updates roster","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        await ev("document.querySelector('.tracking-row[data-vehicle-id=\"100\"] .tracking-row-select').click()");
+        assert.equal(await ev("document.querySelector('.tracking-row[data-selected=true]')===null"),true,"Selected roster card can collapse");
+        await ev("document.querySelector('.tracking-row[data-vehicle-id=\"100\"] .tracking-row-select').click()");
+        await wait("selected roster card expands","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        assert.ok(Math.abs((await ev(dimensions)).height-selected.height)<=2,"Selection expansion must not resize the map");
+
+        const refreshBeforeSelection=await ev("document.querySelector('.tracking-refresh time').dateTime");
+        await ev(button("Refresh")+".click()");
+        await wait("selection survives refresh",`document.querySelector('.tracking-refresh time').dateTime!==${JSON.stringify(refreshBeforeSelection)} && document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'`);
+        const searchInput="document.querySelector('input[type=search]')";
+        await ev(`(()=>{const input=${searchInput};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Offline Fixture');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait("selected vehicle outside search results",has("Selected: Tracking Fixture Van With a Long Display Name"));
+        assert.equal(await ev("document.querySelectorAll('.tracking-row[data-vehicle-id=\"100\"]').length"),0);
+        assert.equal(await ev("document.querySelectorAll('.tracking-leaflet-marker').length"),2,"Search must not hide map markers");
+        await ev("document.querySelector('.tracking-roster .tracking-selection-notice button').click()");
+        await wait("selected details available outside search","!!document.querySelector('.tracking-vehicle-dialog[open]')");
+        await keyPress("Escape",27);
+        await wait("compact selection focus restored",
+          "document.querySelector('.tracking-roster .tracking-selection-notice button')===document.activeElement");
+        await ev(button("Clear Filters")+".click()");
+        await wait("selected row restored after search","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        if(type==="business"){
+          await ev("document.querySelector('.tracking-roster-filters summary').click()");
+          await ev(`(()=>{const select=document.querySelector('select[aria-label="GPS status"]');select.value='offline';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await wait("selected vehicle outside active filters",has("Selected: Tracking Fixture Van With a Long Display Name"));
+          assert.equal(await ev("document.querySelectorAll('.tracking-row[data-vehicle-id=\"100\"]').length"),0);
+          await ev(button("Clear Filters")+".click()");
+          await wait("selected row restored after filter","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        }
+
+        await ev("document.querySelector('.tracking-overlay-control summary').click()");
+        await wait("capped geofences are identified",has("Additional geofences may exist"));
+        await ev("document.querySelector('.tracking-overlay-control input').click()");
+        await wait("disabled selected-vehicle geofences can be shown",has("Geofences (2)"));
+        await ev("document.querySelector('.tracking-overlay-control input').click()");
+        await ev("document.querySelector('.tracking-overlay-control summary').click()");
+        await ev(button("Collapse Vehicle List")+".click()");
+        assert.equal(await ev("document.querySelector('#tracking-vehicle-panel').hidden && document.querySelectorAll('.tracking-leaflet-marker').length===2"),true);
+        assert.equal(await ev("!!document.querySelector('.tracking-map-caption .tracking-selection-notice')"),true,
+          "Selected vehicle remains accessible while the roster is collapsed");
+        await screenshot("tracking-collapsed-"+type);
+        await ev(button("Expand Vehicle List")+".click()");
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait("tracking theme "+theme,`document.documentElement.dataset.theme==='${theme}'`);
+          await summaryChecks();
+          await screenshot("tracking-"+type+"-"+theme);
+          await ev(button("Vehicle Details")+".click()");
+          await wait("tracking details open","!!document.querySelector('.tracking-vehicle-dialog[open]') && "+has("GPS Device ID"));
+          await assertDrawerContained(type+" "+theme+" desktop");
+          await screenshot("tracking-details-"+type+"-"+theme);
+          await keyPress("Escape",27);
+          await wait("details focus restored",button("Vehicle Details")+"===document.activeElement");
+          const popupTarget=await ev(`(()=>{const markers=[...document.querySelectorAll('.tracking-leaflet-marker')];
+            const first=markers[0].getBoundingClientRect(),x=first.left+first.width/2,y=first.top+first.height/2;
+            const marker=document.elementFromPoint(x,y)?.closest('.tracking-leaflet-marker')||markers[0];
+            const label=marker.getAttribute('aria-label');
+            return {x,y,name:label.slice(7,label.indexOf(' on map.'))};})()`);
+          await clickPoint(popupTarget);
+          await wait("vehicle popup","!!document.querySelector('.tracking-popup strong')");
+          await wait("vehicle popup fade completed",
+            "Number.parseFloat(getComputedStyle(document.querySelector('.tracking-map .leaflet-popup')).opacity)>=0.99");
+          const popupBounds=await ev(`(()=>{const popup=document.querySelector('.tracking-map .leaflet-popup').getBoundingClientRect();
+            const map=document.querySelector('.tracking-map .leaflet-container').getBoundingClientRect();
+            return {left:popup.left,top:popup.top,right:popup.right,bottom:popup.bottom,
+              mapLeft:map.left,mapTop:map.top,mapRight:map.right,mapBottom:map.bottom};})()`);
+          assert.ok(popupBounds.left>=popupBounds.mapLeft-1&&popupBounds.top>=popupBounds.mapTop-1&&
+            popupBounds.right<=popupBounds.mapRight+1&&popupBounds.bottom<=popupBounds.mapBottom+1,
+          "Vehicle popup remains fully visible inside the map "+JSON.stringify(popupBounds));
+          assert.equal(await ev("document.querySelector('.tracking-popup strong').textContent"),popupTarget.name,
+            "Popup identity must match the vehicle marker selected at the clicked map point");
+          await screenshot("tracking-popup-"+type+"-"+theme);
+          await ev("document.querySelector('.leaflet-popup-close-button').click()");
+          await ev(`(()=>{if(document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId!=='100')
+            document.querySelector('.tracking-row[data-vehicle-id="100"] .tracking-row-select').click();})()`);
+          await wait("fresh selected vehicle restored","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        }
+        await ev(button("Follow Vehicle")+".click()");
+        await wait("tracking follow",has("Following Vehicle"));
+        await screenshot("tracking-follow-"+type);
+        await ev(button("Show All Vehicles")+".click()");
+        await wait("tracking follow disengaged","!"+has("Following Vehicle"));
+        await ev("document.querySelector('button[aria-label=Fullscreen]').click()");
+        await wait("tracking fullscreen","document.querySelector('.tracking-grid').dataset.expanded==='true'");
+        await wait("tracking fullscreen native or fallback",
+          "document.fullscreenElement===document.querySelector('.tracking-grid') || !document.fullscreenElement");
+        await wait("fullscreen tiles cover the map",`(()=>{
+          const map=document.querySelector('.tracking-map .leaflet-container');
+          const bounds=map.getBoundingClientRect();
+          return !map.querySelector('.leaflet-zoom-anim') && [...map.querySelectorAll('.leaflet-tile-loaded')].some(tile=>{
+            const rect=tile.getBoundingClientRect();
+            return rect.right>=bounds.right-2 && rect.bottom>=bounds.bottom-2;
+          });
+        })()`);
+        await screenshot("tracking-fullscreen-"+type);
+        await ev("document.querySelector('button[aria-label=\"Exit Fullscreen\"]').click()");
+        await wait("tracking fullscreen closed","document.querySelector('.tracking-grid').dataset.expanded==='false'");
+        await ev("document.querySelector('.tracking-grid').requestFullscreen = () => Promise.reject(new Error('Fixture fallback'));");
+        await ev("document.querySelector('button[aria-label=Fullscreen]').click()");
+        await wait("tracking fallback","document.querySelector('.tracking-grid').dataset.expanded==='true' && !document.fullscreenElement");
+        await ev(button("Collapse Vehicle List")+".click()");
+        await wait("fullscreen can collapse list","document.querySelector('#tracking-vehicle-panel').hidden");
+        await ev(button("Expand Vehicle List")+".click()");
+        await keyPress("Escape",27);
+        await wait("fallback closes on Escape","document.querySelector('.tracking-grid').dataset.expanded==='false' && document.activeElement?.getAttribute('aria-label')==='Fullscreen'");
+        const timestamp="document.querySelector('.tracking-refresh time').dateTime";
+        const successful=await ev(timestamp);
+        const before=mapPositionReads;
+        mapPositionFailure=true;
+        await ev(`(()=>{const control=${button("Refresh")};control.click();control.click();})()`);
+        await wait("tracking degraded",has("Any displayed positions are last known."));
+        assert.equal(await ev(timestamp),successful);
+        assert.equal(mapPositionReads-before,1);
+        assert.equal(await ev("document.querySelectorAll('.tracking-leaflet-marker').length"),2);
+        mapPositionFailure=false;
+        await ev(button("Refresh")+".click()");
+        await wait("tracking recovered",`${timestamp}!==${JSON.stringify(successful)}`);
+        await setTheme("light");
+        failTiles=true;
+        await ev(button("Satellite")+".click()");
+        await wait("tile failure separate",has("Map tiles could not load."));
+        await screenshot(`tracking-tile-failure-${type}-light`);
+        await setTheme("dark");
+        await wait(type+" tile failure dark theme","document.documentElement.dataset.theme==='dark'");
+        await screenshot(`tracking-tile-failure-${type}-dark`);
+        failTiles=false;
+        await ev(button("Retry Tiles")+".click()");
+        await wait("tile recovery","!!document.querySelector('.leaflet-tile-loaded') && !"+has("Map tiles could not load."));
+        await screenshot(`tracking-tile-recovery-${type}-dark`);
+        await setTheme("light");
+        await wait(type+" tile recovery light theme","document.documentElement.dataset.theme==='light'");
+        await screenshot(`tracking-tile-recovery-${type}-light`);
+        await ev("document.querySelector('.tracking-row[data-vehicle-id=\"102\"] .tracking-row-select').click()");
+        await wait("tracking missing position",has("GPS is not installed on this vehicle."));
+        assert.equal(await ev(button("Recenter")+".disabled && "+button("Follow Vehicle")+".disabled"),true);
+        const unavailableSpeed=await ev(`(()=>{const value=document.querySelector('.tracking-row[data-vehicle-id="102"] .tracking-row-speed strong');
+          const range=document.createRange();range.selectNodeContents(value);
+          return {text:value.textContent,whiteSpace:getComputedStyle(value).whiteSpace,scrollWidth:value.scrollWidth,clientWidth:value.clientWidth,
+            lineCount:range.getClientRects().length};})()`);
+        assert.equal(unavailableSpeed.text,"Unavailable");
+        assert.equal(unavailableSpeed.whiteSpace,"nowrap");
+        assert.ok(unavailableSpeed.scrollWidth<=unavailableSpeed.clientWidth+1&&unavailableSpeed.lineCount===1,JSON.stringify(unavailableSpeed));
+        await screenshot("tracking-missing-"+type);
+        mapNoPositions=true;
+        await ev(button("Refresh")+".click()");
+        await wait("map position notice","!!document.querySelector('.tracking-map-empty')");
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait(type+" missing-position "+theme+" theme",`document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+          const noticeOverlap=await ev(`(()=>{const notice=document.querySelector('.tracking-map-empty').getBoundingClientRect();
+            const zoom=document.querySelector('.leaflet-control-zoom').getBoundingClientRect();
+            const attribution=document.querySelector('.leaflet-control-attribution').getBoundingClientRect();
+            const overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+            return {zoom:overlap(notice,zoom),attribution:overlap(notice,attribution),text:document.querySelector('.tracking-map-empty').innerText};})()`);
+          assert.equal(noticeOverlap.zoom,false,JSON.stringify(noticeOverlap));
+          assert.equal(noticeOverlap.attribution,false,JSON.stringify(noticeOverlap));
+          assert.match(noticeOverlap.text,/Default map view/);
+          await ev("document.querySelector('.tracking-map').scrollIntoView({block:'center'})");
+          await wait("desktop missing-position notice visible","(()=>{const notice=document.querySelector('.tracking-map-empty').getBoundingClientRect(),map=document.querySelector('.tracking-map').getBoundingClientRect();return notice.left>=map.left&&notice.right<=map.right&&notice.top>=map.top&&notice.bottom<=map.bottom&&notice.top>=0&&notice.bottom<=innerHeight;})()");
+          await screenshot(`tracking-missing-position-${type}-${theme}`);
+          await ev("document.querySelector('button[aria-label=Fullscreen]').click()");
+          await wait("fullscreen missing-position notice","document.querySelector('.tracking-grid').dataset.expanded==='true' && !!document.querySelector('.tracking-map-empty')");
+          const fullscreenOverlap=await ev(`(()=>{const notice=document.querySelector('.tracking-map-empty').getBoundingClientRect();
+            const zoom=document.querySelector('.leaflet-control-zoom').getBoundingClientRect();
+            const attribution=document.querySelector('.leaflet-control-attribution').getBoundingClientRect();
+            const overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+            return {zoom:overlap(notice,zoom),attribution:overlap(notice,attribution)};})()`);
+          assert.equal(fullscreenOverlap.zoom,false,JSON.stringify(fullscreenOverlap));
+          assert.equal(fullscreenOverlap.attribution,false,JSON.stringify(fullscreenOverlap));
+          await screenshot(`tracking-missing-fullscreen-${type}-${theme}`);
+          await ev("document.querySelector('button[aria-label=\"Exit Fullscreen\"]').click()");
+          await wait("missing-position fullscreen closed","document.querySelector('.tracking-grid').dataset.expanded==='false'");
+        }
+        mapNoPositions=false;
+        await ev(button("Refresh")+".click()");
+        await wait("map positions restored","document.querySelectorAll('.tracking-leaflet-marker').length===2 && !document.querySelector('.tracking-map-empty')");
+        cappedTrackingFences=false;
+        for(const [width,height] of [[390,844],[768,1024],[1024,768],[1280,720],[1366,768],[1440,900],[1920,1080]]){
+          await view(width,height);
+          assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,type+" at "+width);
+          if(width===390){
+            const mobileKpis=await ev(`(()=>[...document.querySelectorAll('.tracking-metric')].map(card=>{
+              const label=card.querySelector('span'),box=card.getBoundingClientRect(),range=document.createRange();
+              range.selectNodeContents(label);return [...range.getClientRects()].every(rect=>rect.left>=box.left-1&&rect.right<=box.right+1);
+            }))()`);
+            assert.equal(mobileKpis.every(Boolean),true,type+" KPI label overflow at mobile width");
+            mapNoPositions=true;
+            await ev(button("Refresh")+".click()");
+            await wait("mobile map position notice","!!document.querySelector('.tracking-map-empty')");
+            for(const theme of ["light","dark"]){
+              await setTheme(theme);
+              await wait(type+" mobile missing-position "+theme+" theme",`document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+              const mobileNotice=await ev(`(()=>{const notice=document.querySelector('.tracking-map-empty');return notice?(()=>{
+                const a=notice.getBoundingClientRect(),z=document.querySelector('.leaflet-control-zoom').getBoundingClientRect(),
+                  t=document.querySelector('.leaflet-control-attribution').getBoundingClientRect(),overlap=(x,y)=>x.left<y.right&&x.right>y.left&&x.top<y.bottom&&x.bottom>y.top;
+                const rect=value=>({left:value.left,top:value.top,right:value.right,bottom:value.bottom});
+                return {zoom:overlap(a,z),attribution:overlap(a,t),notice:rect(a),zoomBounds:rect(z),attributionBounds:rect(t)};})():null;})()`);
+              assert.ok(mobileNotice&&!mobileNotice.zoom&&!mobileNotice.attribution,
+                type+" mobile missing-position message overlap "+JSON.stringify(mobileNotice));
+              await ev("document.querySelector('.tracking-map').scrollIntoView({block:'center'})");
+              await wait("mobile map position notice visible","(()=>{const notice=document.querySelector('.tracking-map-empty').getBoundingClientRect(),map=document.querySelector('.tracking-map').getBoundingClientRect(),attribution=document.querySelector('.leaflet-control-attribution').getBoundingClientRect();return notice.left>=map.left&&notice.right<=map.right&&notice.top>=map.top&&notice.bottom<=map.bottom&&map.top>=0&&map.bottom<=innerHeight&&attribution.top>=0&&attribution.bottom<=innerHeight;})()");
+              await screenshot(`tracking-mobile-missing-${type}-${theme}`);
+            }
+            mapNoPositions=false;
+            await ev(button("Refresh")+".click()");
+            await wait("mobile map positions restored","document.querySelectorAll('.tracking-leaflet-marker').length===2");
+            await ev("document.querySelector('.tracking-row[data-vehicle-id=\"102\"]').scrollIntoView()");
+            await ev(button("Vehicle Details")+".click()");
+            await wait("mobile details drawer", "!!document.querySelector('.tracking-vehicle-dialog[open]')");
+            await assertDrawerContained(type+" mobile");
+            await screenshot("tracking-details-mobile-"+type);
+            await keyPress("Escape",27);
+            await wait("mobile drawer escape closes","!document.querySelector('.tracking-vehicle-dialog[open]')");
+          }
+          if(width===390)await screenshot("tracking-mobile-"+type);
+        }
+        await view(1366,641);
+      }
+      if(!process.env.STEP435_TRACKING_BASELINE){
+        profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+        tenantBrand=null;
+        mapFixtureCount=27;
+        await seed("tenant");
+        await go("/dashboard");
+        await go("/tracking");
+        await wait("tracking pagination fixture","!!document.querySelector('nav[aria-label=\"Vehicle Results\"] button:not(:disabled)')");
+        const pageOne=await ev(dimensions);
+        await ev("document.querySelector('.tracking-row[data-vehicle-id=\"100\"] .tracking-row-select').click()");
+        await wait("page-one selection","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        await ev(`document.querySelector('nav[aria-label="Vehicle Results"] button').closest('nav').querySelectorAll('button')[2].click()`);
+        await wait("selected vehicle moves outside current page",
+          "document.querySelector('.tracking-row[data-vehicle-id=\"100\"]')===null && "+has("Selected: Tracking Fixture Van With a Long Display Name"));
+        assert.equal(await ev("document.querySelectorAll('.tracking-row[data-selected=true]').length"),0);
+        assert.equal(await ev("document.querySelectorAll('.tracking-leaflet-marker').length"),25);
+        assert.ok(Math.abs((await ev(dimensions)).height-pageOne.height)<=2,"Pagination must not resize the map");
+        await screenshot("tracking-pagination-selection-outside");
+        await ev(`document.querySelector('nav[aria-label="Vehicle Results"]').querySelectorAll('button')[1].click()`);
+        await wait("selected vehicle restored on previous page",
+          "document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
+        assert.equal(await ev("document.querySelector('.tracking-row[data-selected=true] .tracking-row-expanded')!==null"),true);
+        await screenshot("tracking-pagination-selection-restored");
+      }
+      if(process.env.STEP435_SHELL_SCREENSHOTS){
+        fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"tracking-canvas.json"),JSON.stringify(canvasMetrics,null,2));
+        fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"tracking-drawers.json"),JSON.stringify(drawerMetrics,null,2));
+      }
+      if(process.env.STEP435_TRACKING_BASELINE)return;
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+      tenantBrand=null;
+      const benchmark=[];
+      await cdp("Performance.enable");
+      for(const count of [10,50,100,500,1000]){
+        mapFixtureCount=count;
+        await seed("tenant");
+        const initial=performance.now();
+        await go("/tracking");
+        await wait("benchmark marker render "+count,`document.querySelectorAll('.tracking-leaflet-marker').length===${count-2}`);
+        const rendered=Math.round(performance.now()-initial);
+        const selection=performance.now();
+        await ev("document.querySelector('.tracking-row-select').click()");
+        await wait("benchmark selection","!!document.querySelector('.tracking-row[data-selected=true]')");
+        const selected=Math.round(performance.now()-selection);
+        const searched=performance.now();
+        await ev(`(()=>{const input=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'MAP-${count-1}');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait("benchmark search","document.querySelectorAll('.tracking-row').length===1");
+        const searchMs=Math.round(performance.now()-searched);
+        const mapInteraction=performance.now();
+        await ev(button("Show All Vehicles")+".click()");
+        await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",awaitPromise:true});
+        const fitFrameMs=Math.round(performance.now()-mapInteraction);
+        const refreshStart=performance.now(), timestamp=await ev("document.querySelector('.tracking-refresh time').dateTime");
+        await ev(button("Refresh")+".click()");
+        await wait("benchmark refresh",`document.querySelector('.tracking-refresh time').dateTime!==${JSON.stringify(timestamp)}`);
+        const refreshMs=Math.round(performance.now()-refreshStart);
+        const {metrics}=await cdp("Performance.getMetrics");
+        const heap=metrics.find(metric=>metric.name==="JSHeapUsedSize")?.value;
+        benchmark.push({vehicles:count,markers:count-2,renderedMs:rendered,selectedMs:selected,searchMs,fitFrameMs,refreshMs,
+          heapMiB:heap===undefined?null:Math.round(heap/104857.6)/10});
+      }
+      if(process.env.STEP435_SHELL_SCREENSHOTS)fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"tracking-benchmark.json"),JSON.stringify(benchmark,null,2));
+      await cdp("Fetch.disable");
+      ws.removeEventListener("message",handleTrackingTileRequest);
+      if(process.env.STEP435_TRACKING_ONLY)return;
+      customerVehicleMode="default"; tenantBrand=priorTenantBrand; mapFixtureCount=3;
+      profiles.tenant=priorTenantProfile;
+      await seed("platform");await go("/platform/tenants/9");
+    }
+    if(process.env.STEP435_MAP_VISUAL){
+      mappingVisualActive=true;
+      const {PNG}=require("pngjs");
+      const tile=new PNG({width:256,height:256});
+      for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+        const index=(y*256+x)*4,line=x%64===0||y%64===0;
+        tile.data[index]=line?187:224;tile.data[index+1]=line?199:232;tile.data[index+2]=line?208:238;tile.data[index+3]=255;
+      }
+      const tileBody=PNG.sync.write(tile).toString("base64");
+      let failMapTiles=false;
+      const handleMappingTileRequest=event=>{
+        const msg=JSON.parse(event.data);
+        if(msg.method!=="Fetch.requestPaused")return;
+        const requestId=msg.params.requestId;
+        void (failMapTiles?cdp("Fetch.failRequest",{requestId,errorReason:"Failed"}):
+          cdp("Fetch.fulfillRequest",{requestId,responseCode:200,responseHeaders:[{name:"Content-Type",value:"image/png"}],body:tileBody})).catch(()=>{});
+      };
+      ws.addEventListener("message",handleMappingTileRequest);
+      await cdp("Fetch.enable",{patterns:[{urlPattern:"*tile.openstreetmap.org/*"},{urlPattern:"*server.arcgisonline.com/*"}]});
+      await view(1366,641);
+      customerReportMode="active";
+      profiles.tenant={...profiles.tenant,role:"tenant_admin",resellerSlug:null};
+      const typeScreenshots=[];
+      const mapMetrics=[];
+      const fullscreenAttempts=[];
+      const visibleTileCount=selector=>`(()=>{const box=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return [...document.querySelectorAll(${JSON.stringify(selector.replace(".leaflet-container"," .leaflet-tile-loaded"))})]
+          .filter(tile=>{const rect=tile.getBoundingClientRect();return rect.right>box.left&&rect.left<box.right&&
+            rect.bottom>box.top&&rect.top<box.bottom;}).length;})()`;
+      const selectedBoundary=selector=>`(()=>{const path=[...document.querySelectorAll(${JSON.stringify(selector+" .leaflet-overlay-pane path[stroke]")})]
+        .find(item=>item.getAttribute('stroke')==='#2563eb');if(!path)return null;
+        const rect=path.getBoundingClientRect();return {width:rect.width,height:rect.height};})()`;
+      const containedMap=selector=>`(()=>{const map=document.querySelector(${JSON.stringify(selector+" .leaflet-container")});
+        const view=map.closest('.enterprise-map-view'),toolbar=map.closest('.enterprise-map-frame').querySelector('.enterprise-map-toolbar');
+        const box=map.getBoundingClientRect(),viewBox=view.getBoundingClientRect(),toolbarBox=toolbar.getBoundingClientRect();
+        return getComputedStyle(map).overflow==='hidden'&&box.left>=viewBox.left&&box.right<=viewBox.right&&
+          box.top>=viewBox.top&&box.bottom<=viewBox.bottom&&box.top>=toolbarBox.bottom-1;})()`;
+      for(const type of ["business","personal"]){
+        await view(1366,641);
+        await ev("scrollTo(0,0)");
+        profiles.tenant={...profiles.tenant,customerType:type};
+        await seed("tenant");
+        await go("/alerts");
+        await wait(type+" alert workspace","!!document.querySelector('.customer-page-header h1')");
+        await ev(button("Geofences")+".click()");
+        await wait(type+" geofence map","!!document.querySelector('.geofence-workspace .leaflet-container')");
+        await wait(type+" geofence boundaries","!!document.querySelector('.geofence-map-panel .leaflet-overlay-pane path[stroke]')");
+        await wait(type+" geofence tiles","document.querySelectorAll('.geofence-map-panel .leaflet-tile-loaded').length>=4");
+        assert.equal(await ev(`document.querySelector('.geofence-map-panel .leaflet-tile').src.startsWith('https://tile.openstreetmap.org/')`),
+          true,"Street tiles use the canonical OpenStreetMap tile URL");
+        assert.match(await ev("document.querySelector('.geofence-map-panel .leaflet-control-attribution').textContent"),
+          /OpenStreetMap/,"Street map displays OpenStreetMap attribution");
+        await ev(button("Satellite")+".click()");
+        await wait(type+" satellite tiles","document.querySelector('.geofence-map-panel .leaflet-tile')?.src.includes('/World_Imagery/MapServer/tile/')");
+        assert.match(await ev("document.querySelector('.geofence-map-panel .leaflet-control-attribution').textContent"),
+          /Esri, Vantor, Earthstar Geographics, and the GIS User Community/,"Satellite map displays service attribution");
+        await ev(button("Street")+".click()");
+        await wait(type+" street layer restored","document.querySelector('.geofence-map-panel .leaflet-tile')?.src.startsWith('https://tile.openstreetmap.org/')");
+        await wait(type+" visible geofence tiles",`${visibleTileCount(".geofence-map-panel .leaflet-container")}>=3`);
+        const initialCircle=await ev(selectedBoundary(".geofence-map-panel"));
+        assert.ok(initialCircle&&initialCircle.width>=80&&initialCircle.height>=80,
+          `${type} selected circle is clearly visible at 1366px: ${JSON.stringify(initialCircle)}`);
+        assert.equal(await ev(containedMap(".geofence-map-panel")),true,`${type} desktop geofence tiles are clipped to the map viewport`);
+        if(type==="personal")assert.equal(await ev("!"+has("Synthetic Circle")+" && !"+has("Synthetic Polygon")),true,
+          "Business geofence changes are not exposed in the personal workspace");
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait(type+" geofence "+theme,`document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+          const boundary=await ev(selectedBoundary(".geofence-map-panel"));
+          assert.ok(boundary&&boundary.width>=80&&boundary.height>=80,`${type} ${theme} selected boundary fits the map`);
+          assert.equal(await ev(containedMap(".geofence-map-panel")),true,`${type} ${theme} map tiles stay inside the map viewport`);
+          assert.equal(await ev("document.querySelector('.enterprise-map-toolbar button[aria-pressed=true]')?.textContent==='Street'"),true);
+          if(theme==="light"){
+            assert.equal(await ev("document.querySelector('.geofence-result-count').textContent.trim()==='27 matching records · 27 loaded records'"),true);
+            const pageLayout=await ev(`(()=>{const nav=document.querySelector('nav[aria-label="Geofence Results"]');
+              const buttons=[...nav.querySelectorAll('button')];return {labels:buttons.map(button=>button.textContent.trim()),
+                tops:buttons.map(button=>Math.round(button.getBoundingClientRect().top)),text:nav.innerText};})()`);
+            assert.deepEqual(pageLayout.labels,["First","Previous","Next","Last"],`${type} pagination follows logical order`);
+            assert.ok(Math.max(...pageLayout.tops)-Math.min(...pageLayout.tops)<=1,`${type} pagination controls share one aligned row`);
+            assert.match(pageLayout.text,/Records 1–25/);
+            assert.match(pageLayout.text,/27 Matching Records/);
+          }
+          await ev("document.querySelector('.geofence-map-panel').scrollIntoView({block:'center'})");
+          mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect();
+            const tiles=[...document.querySelectorAll('.geofence-map-panel .leaflet-tile-loaded')];
+            return {workspace:${JSON.stringify(type)},surface:'geofence',theme:${JSON.stringify(theme)},
+              viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+              loadedTiles:tiles.length,visibleTiles:${visibleTileCount(".geofence-map-panel .leaflet-container")},
+              selectedBoundary:${selectedBoundary(".geofence-map-panel")},
+              ...(${JSON.stringify(theme)}==='light'?{tileBoxes:tiles.map(tile=>{const rect=tile.getBoundingClientRect();return {
+                url:tile.src.split('/').slice(-3),opacity:getComputedStyle(tile).opacity,
+                left:Math.round(rect.left-box.left),top:Math.round(rect.top-box.top),width:Math.round(rect.width),height:Math.round(rect.height)};}),
+                panes:[...document.querySelectorAll('.geofence-map-panel .leaflet-map-pane,.geofence-map-panel .leaflet-tile-pane,.geofence-map-panel .leaflet-tile-container')]
+                  .map(pane=>{const rect=pane.getBoundingClientRect();return {class:pane.className,left:Math.round(rect.left-box.left),
+                    top:Math.round(rect.top-box.top),width:Math.round(rect.width),height:Math.round(rect.height)};})}: {})};})()`));
+          await screenshot(`${type}-geofence-${theme}-1366x641`);
+          typeScreenshots.push(`${type}-geofence-${theme}-1366x641.png`);
+          await view(390,844);
+          await wait(type+" "+theme+" mobile geofence map","document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect().width>250");
+          await wait(type+" "+theme+" mobile circle fit",`${visibleTileCount(".geofence-map-panel .leaflet-container")}>=3`);
+          const mobileBoundary=await ev(selectedBoundary(".geofence-map-panel"));
+          assert.ok(mobileBoundary&&mobileBoundary.width>=80&&mobileBoundary.height>=80,
+            `${type} ${theme} mobile circle remains visible: ${JSON.stringify(mobileBoundary)}`);
+          assert.equal(await ev(containedMap(".geofence-map-panel")),true,`${type} ${theme} mobile tiles stay in the map viewport`);
+          mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect();
+            const tiles=[...document.querySelectorAll('.geofence-map-panel .leaflet-tile-loaded')];
+            return {workspace:${JSON.stringify(type)},surface:'geofence',theme:${JSON.stringify(theme)},
+              viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+              loadedTiles:tiles.length,visibleTiles:${visibleTileCount(".geofence-map-panel .leaflet-container")},
+              selectedBoundary:${selectedBoundary(".geofence-map-panel")}};})()`));
+          await ev("document.querySelector('.geofence-map-panel').scrollIntoView({block:'center'})");
+          await screenshot(`${type}-geofence-${theme}-390x844`);
+          typeScreenshots.push(`${type}-geofence-${theme}-390x844.png`);
+          await view(1366,641);
+          await wait(type+" desktop geofence restored","document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect().width>500");
+        }
+        await ev("document.querySelector('.geofence-map-panel .enterprise-map-frame').scrollIntoView({block:'center'})");
+        const geofenceScrollBefore=await ev("({x:scrollX,y:scrollY})");
+        const geofenceFullscreenButton=await ev(`(()=>{const rect=document.querySelector('.geofence-map-panel button[aria-label="Fullscreen Map"]').getBoundingClientRect();
+          return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};})()`);
+        await clickPoint(geofenceFullscreenButton);
+        await wait(type+" geofence real fullscreen API attempt",
+          "document.querySelector('.geofence-map-panel .enterprise-map-frame').dataset.fullscreen==='true'");
+        const geofenceNativeFullscreen=await ev(
+          "document.fullscreenElement===document.querySelector('.geofence-map-panel .enterprise-map-frame')");
+        const expandedGeofence=await ev(`(()=>{const frame=document.querySelector('.geofence-map-panel .enterprise-map-frame').getBoundingClientRect();
+          const map=document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect();
+          const path=[...document.querySelectorAll('.geofence-map-panel .leaflet-overlay-pane path[stroke]')]
+            .find(item=>item.getAttribute('stroke')==='#2563eb');
+          const boundary=path?.getBoundingClientRect();
+          return {frame:{left:frame.left,top:frame.top,right:frame.right,bottom:frame.bottom},
+            map:{left:map.left,top:map.top,right:map.right,bottom:map.bottom},
+            boundary:boundary?{left:boundary.left,top:boundary.top,right:boundary.right,bottom:boundary.bottom}:null};})()`);
+        assert.ok(expandedGeofence.boundary&&expandedGeofence.boundary.left>=expandedGeofence.map.left-1&&
+          expandedGeofence.boundary.top>=expandedGeofence.map.top-1&&expandedGeofence.boundary.right<=expandedGeofence.map.right+1&&
+          expandedGeofence.boundary.bottom<=expandedGeofence.map.bottom+1,
+          `${type} expanded circle boundary stays in the map: ${JSON.stringify(expandedGeofence)}`);
+        assert.equal(await ev(containedMap(".geofence-map-panel")),true,
+          `${type} expanded geofence tiles stay inside the map viewport`);
+        fullscreenAttempts.push({workspace:type,surface:"geofence",native:geofenceNativeFullscreen});
+        await screenshot(`${type}-geofence-fullscreen-entry`);
+        await keyPress("Escape",27);
+        await wait(type+" geofence fullscreen Escape exit",
+          "document.querySelector('.geofence-map-panel .enterprise-map-frame').dataset.fullscreen==='false' && !document.fullscreenElement");
+        await wait(type+" geofence fullscreen focus restoration",
+          "document.activeElement?.getAttribute('aria-label')==='Fullscreen Map'");
+        await wait(type+" geofence fullscreen scroll restoration",
+          `scrollY===${geofenceScrollBefore.y}`);
+        assert.deepEqual(await ev("({x:scrollX,y:scrollY})"),geofenceScrollBefore,
+          `${type} geofence fullscreen restores page scroll`);
+        await ev("scrollTo(0,0)");
+
+        assert.equal(await ev("document.querySelectorAll('.geofence-list-item').length"),25);
+        assert.equal(await ev("!!document.querySelector('nav[aria-label=\"Geofence Results\"]')"),true);
+        await ev(`(()=>{const input=document.querySelector('.geofence-filter-bar input[type=search]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Harbor');
+          input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait("geofence search filter",has("Harbor Warehouse")+" && !"+has("Archive Zone 1"));
+        assert.equal(await ev("document.querySelector('.geofence-result-count').textContent.trim()==='1 matching record · 27 loaded records'"),true);
+        await ev(`(()=>{const select=document.querySelector('.geofence-filter-bar select');select.value='false';
+          select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("geofence disabled status filter","document.querySelectorAll('.geofence-list-item').length===1");
+        await ev(`(()=>{const input=document.querySelector('.geofence-filter-bar input[type=search]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');
+          input.dispatchEvent(new Event('input',{bubbles:true}));
+          const select=document.querySelector('.geofence-filter-bar select');select.value='';
+          select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("geofence filters reset","document.querySelectorAll('.geofence-list-item').length===25");
+        await ev(button("Next")+".click()");
+        await wait("geofence next page","document.querySelectorAll('.geofence-list-item').length===2");
+        await ev(button("Previous")+".click()");
+        await wait("geofence first page restored","document.querySelectorAll('.geofence-list-item').length===25");
+        assert.equal(await ev("document.querySelector('.geofence-limit-notice')===null"),true);
+
+        for(const editorTheme of ["light","dark"]){
+          await setTheme(editorTheme);
+          await wait(type+" "+editorTheme+" editor theme",`document.documentElement.dataset.theme===${JSON.stringify(editorTheme)}`);
+          const circleName=`Synthetic ${type} ${editorTheme} Circle`;
+          await ev(button("Create Geofence")+".click()");
+          await wait(type+" "+editorTheme+" circle editor","!!document.querySelector('.geofence-editor')");
+          await ev("document.querySelector('.geofence-editor').scrollIntoView({block:'start'});window.scrollBy(0,-64)");
+          await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:10,y:10});
+          const editorViewport=await ev(`(()=>{const editor=document.querySelector('.geofence-editor').getBoundingClientRect();
+            const heading=document.querySelector('.geofence-editor-heading').getBoundingClientRect();
+            const map=document.querySelector('.geofence-editor-map .leaflet-container').getBoundingClientRect();
+            return {editor:{left:editor.left,right:editor.right,width:editor.width},heading:{top:heading.top,bottom:heading.bottom},
+              map:{left:map.left,right:map.right,top:map.top,bottom:map.bottom,width:map.width},
+              viewport:{width:innerWidth,height:innerHeight},scrollWidth:document.documentElement.scrollWidth};})()`);
+          assert.ok(editorViewport.map.width>250&&editorViewport.scrollWidth<=editorViewport.viewport.width,
+            `${type} ${editorTheme} circle editor fits desktop viewport ${JSON.stringify(editorViewport)}`);
+          assert.ok(editorViewport.heading.top>=0&&editorViewport.heading.bottom<=editorViewport.viewport.height&&
+            editorViewport.map.top>=0&&editorViewport.map.bottom<=editorViewport.viewport.height,
+            `${type} ${editorTheme} circle editor heading and map are visible in the capture ${JSON.stringify(editorViewport)}`);
+          await screenshot(`${type}-${editorTheme}-circle-editor-1366x641`);
+          await view(390,844);
+          await ev("document.querySelector('.geofence-editor').scrollIntoView({block:'start'});window.scrollBy(0,-64)");
+          await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:10,y:10});
+          const mobileEditor=await ev(`(()=>{const editor=document.querySelector('.geofence-editor').getBoundingClientRect();
+            const heading=document.querySelector('.geofence-editor-heading').getBoundingClientRect();
+            const map=document.querySelector('.geofence-editor-map .leaflet-container').getBoundingClientRect();
+            return {editor:{left:editor.left,right:editor.right},heading:{top:heading.top,bottom:heading.bottom},
+              map:{left:map.left,right:map.right,top:map.top,bottom:map.bottom,width:map.width},
+              viewport:{width:innerWidth,height:innerHeight},scrollWidth:document.documentElement.scrollWidth};})()`);
+          assert.ok(mobileEditor.map.width>250&&mobileEditor.scrollWidth<=mobileEditor.viewport.width,
+            `${type} ${editorTheme} circle editor fits mobile viewport ${JSON.stringify(mobileEditor)}`);
+          assert.ok(mobileEditor.heading.top>=0&&mobileEditor.heading.bottom<=mobileEditor.viewport.height&&
+            mobileEditor.map.top>=0&&mobileEditor.map.bottom<=mobileEditor.viewport.height,
+            `${type} ${editorTheme} circle editor heading and map are visible in the mobile capture ${JSON.stringify(mobileEditor)}`);
+          await screenshot(`${type}-${editorTheme}-circle-editor-390x844`);
+          await view(1366,641);
+          await ev("document.querySelector('.geofence-editor-map').scrollIntoView({block:'center'})");
+          const circleInputs='document.querySelectorAll(".geofence-editor input[type=number]")';
+          await ev(`(()=>{const inputs=${circleInputs};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inputs[2],'9');
+            inputs[2].dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await wait(type+" "+editorTheme+" circle radius validation",has("Radius must be an integer"));
+          assert.equal(await ev(button("Save Geofence")+".disabled"),true);
+          await ev(`(()=>{const inputs=${circleInputs};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(inputs[2],'350');
+            inputs[2].dispatchEvent(new Event('input',{bubbles:true}));
+            const select=document.querySelector('.geofence-vehicle-select');select.options[0].selected=true;
+            select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await wait(type+" "+editorTheme+" circle geometry valid","!"+has("Radius must be an integer"));
+          const circleMap=await ev(`(()=>{const r=document.querySelector('.geofence-editor-map .leaflet-container').getBoundingClientRect();
+            return {x:r.left+r.width*.68,y:r.top+r.height*.56};})()`);
+          await clickPoint(circleMap);
+          const circleCenterBefore=await ev(`(()=>[...document.querySelectorAll('.geofence-editor input[type=number]')].slice(0,2).map(input=>input.value))()`);
+          const circleHandle=await ev(`(()=>{const r=document.querySelector('.geofence-editor-map .leaflet-marker-icon.geofence-vertex').getBoundingClientRect();
+            return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+          await dragPoint(circleHandle,{x:circleHandle.x+14,y:circleHandle.y+12});
+          await wait(type+" "+editorTheme+" circle center drag",
+            `JSON.stringify([...document.querySelectorAll('.geofence-editor input[type=number]')].slice(0,2).map(input=>input.value))!==${JSON.stringify(JSON.stringify(circleCenterBefore))}`);
+          await ev(`(()=>{const input=document.querySelector('.geofence-editor input[required]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(circleName)});
+            input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await wait(type+" "+editorTheme+" circle ready",`!${button("Save Geofence")}.disabled`);
+          await ev(button("Save Geofence")+".click()");
+          await wait(type+" "+editorTheme+" circle saved",has(circleName)+" && !document.querySelector('.geofence-editor')");
+          const circleRow=`[...document.querySelectorAll('.geofence-list-item')].find(item=>item.innerText.includes(${JSON.stringify(circleName)}))`;
+          assert.equal(await ev(`${circleRow}?.querySelector('.geofence-list-assignment')?.textContent.includes('Courier Van')`),true,
+            `${type} ${editorTheme} circle assignment remains visible`);
+          await ev(`(()=>{const row=${circleRow};[...row.querySelectorAll('button')].find(control=>control.textContent.trim()==='Disable').click();})()`);
+          await wait(type+" "+editorTheme+" geofence disable",`${circleRow}?.innerText.includes('Disabled')`);
+          await ev(`(()=>{const row=${circleRow};[...row.querySelectorAll('button')].find(control=>control.textContent.trim()==='Enable').click();})()`);
+          await wait(type+" "+editorTheme+" geofence enable",`${circleRow}?.innerText.includes('Enabled')`);
+          await ev(`(()=>{const row=${circleRow};[...row.querySelectorAll('button')].find(control=>control.textContent.trim()==='Edit').click();})()`);
+          await wait(type+" "+editorTheme+" edit existing circle","!!document.querySelector('.geofence-editor input[type=number]')");
+          assert.equal(await ev(`document.querySelectorAll('.geofence-editor input[type=number]')[2].value`),"350",
+            `${type} ${editorTheme} edit preserves circle radius`);
+          await ev(`(()=>{const input=document.querySelector('.geofence-editor textarea');
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,${JSON.stringify(type+" "+editorTheme+" edited")});
+            input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await ev(button("Save Geofence")+".click()");
+          await wait(type+" "+editorTheme+" circle edit saved","!document.querySelector('.geofence-editor')");
+          await ev("window.__geofenceConfirmMessages=[];window.__originalConfirm=window.confirm;window.confirm=message=>{window.__geofenceConfirmMessages.push(message);return true;}");
+          await ev(`(()=>{const row=${circleRow};row.querySelector('button[aria-label^="Delete"]').click();})()`);
+          await wait(type+" "+editorTheme+" circle deletion",`![...document.querySelectorAll('.geofence-list-item')].some(item=>item.innerText.includes(${JSON.stringify(circleName)}))`);
+          assert.equal(await ev("window.__geofenceConfirmMessages.length"),1,`${type} ${editorTheme} deletion requests confirmation`);
+          await ev(button("Create Geofence")+".click()");
+          await ev(`(()=>{const input=document.querySelector('.geofence-editor input[required]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Discard this draft');
+            input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await ev(button("Cancel")+".click()");
+          await wait(type+" "+editorTheme+" unsaved draft cancellation","!document.querySelector('.geofence-editor')");
+          assert.match(await ev("window.__geofenceConfirmMessages.at(-1)"),/Discard unsaved geofence changes/);
+
+          await ev(button("Create Geofence")+".click()");
+          await wait(type+" "+editorTheme+" polygon editor","!!document.querySelector('.geofence-editor')");
+          const polygonName=`Synthetic ${type} ${editorTheme} Polygon`;
+          await ev(`(()=>{const input=document.querySelector('.geofence-editor input[maxlength="100"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(polygonName)});
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+            const shape=document.querySelector('.geofence-editor select:not([multiple])');shape.value='polygon';
+            shape.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await wait(type+" "+editorTheme+" polygon drawing",has("Drawing polygon"));
+          await ev("document.querySelector('.geofence-editor-map').scrollIntoView({block:'center'})");
+          const drawingMap=await ev(`(()=>{const r=document.querySelector('.geofence-editor-map .leaflet-container').getBoundingClientRect();
+            return {left:r.left,top:r.top,width:r.width,height:r.height};})()`);
+          for(const [x,y] of [[.28,.32],[.68,.37],[.49,.72]]){
+            await clickPoint({x:drawingMap.left+drawingMap.width*x,y:drawingMap.top+drawingMap.height*y});
+          }
+          await wait(type+" "+editorTheme+" polygon vertices","document.querySelectorAll('.geofence-vertex-list li').length===3");
+          assert.equal(await ev(button("Save Geofence")+".disabled"),true,"An unfinished polygon cannot be saved");
+          await ev(button("Add Vertex at Map Center")+".click()");
+          await wait(type+" "+editorTheme+" vertex addition","document.querySelectorAll('.geofence-vertex-list li').length===4");
+          await ev(button("Undo")+".click()");
+          await wait(type+" "+editorTheme+" vertex undo","document.querySelectorAll('.geofence-vertex-list li').length===3");
+          const vertexBefore=await ev(`document.querySelector('[aria-label="Vertex 2 Latitude"]').value`);
+          const editedLatitude=String(Number(vertexBefore)+0.00005);
+          await ev(`(()=>{const input=document.querySelector('[aria-label="Vertex 2 Latitude"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(editedLatitude)});
+            input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await wait(type+" "+editorTheme+" vertex coordinate edit",
+            `document.querySelector('[aria-label="Vertex 2 Latitude"]').value===${JSON.stringify(editedLatitude)}`);
+          const vertexHandle=await ev(`(()=>{const r=document.querySelectorAll('.geofence-editor-map .leaflet-marker-icon.geofence-vertex')[1].getBoundingClientRect();
+            return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+          const draggedVertex=await ev(`document.querySelector('[aria-label="Vertex 2 Latitude"]').value`);
+          await dragPoint(vertexHandle,{x:vertexHandle.x+12,y:vertexHandle.y+9});
+          await wait(type+" "+editorTheme+" vertex drag",
+            `document.querySelector('[aria-label="Vertex 2 Latitude"]').value!==${JSON.stringify(draggedVertex)}`);
+          await ev(button("Undo")+".click()");
+          await wait(type+" "+editorTheme+" vertex drag undo",
+            `document.querySelector('[aria-label="Vertex 2 Latitude"]').value===${JSON.stringify(draggedVertex)}`);
+          await ev(`document.querySelector('button[aria-label="Remove vertex 2"]').click()`);
+          await wait(type+" "+editorTheme+" vertex removal","document.querySelectorAll('.geofence-vertex-list li').length===2");
+          assert.equal(await ev(button("Finish Polygon")+".disabled"),true,"A polygon with fewer than three vertices cannot be completed");
+          await ev(button("Undo")+".click()");
+          await wait(type+" "+editorTheme+" vertex removal undo","document.querySelectorAll('.geofence-vertex-list li').length===3");
+          await ev(button("Finish Polygon")+".click()");
+          await wait(type+" "+editorTheme+" polygon completion",has("Polygon complete"));
+          await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:10,y:10});
+          await screenshot(`${type}-${editorTheme}-polygon-editor-1366x641`);
+          await ev(`document.querySelector('button[aria-label="Remove vertex 2"]').click()`);
+          await wait(type+" "+editorTheme+" remove completed vertex","document.querySelectorAll('.geofence-vertex-list li').length===2");
+          await ev(button("Undo")+".click()");
+          await wait(type+" "+editorTheme+" undo restores polygon completion",
+            "document.querySelectorAll('.geofence-vertex-list li').length===3 && "+has("Polygon complete"));
+          await ev(button("Continue Editing")+".click()");
+          await wait(type+" "+editorTheme+" polygon continuation",has("Drawing polygon"));
+          await ev(button("Add Vertex at Map Center")+".click()");
+          await wait(type+" "+editorTheme+" continued vertex","document.querySelectorAll('.geofence-vertex-list li').length===4");
+          await ev(button("Undo")+".click()");
+          await wait(type+" "+editorTheme+" continued vertex undo","document.querySelectorAll('.geofence-vertex-list li').length===3");
+          await ev(button("Clear and Restart")+".click()");
+          await wait(type+" "+editorTheme+" polygon clear","document.querySelectorAll('.geofence-vertex-list li').length===0");
+          assert.equal(await ev(button("Save Geofence")+".disabled"),true,"Cleared polygon cannot be saved");
+          const restartedMap=await ev(`(()=>{const r=document.querySelector('.geofence-editor-map .leaflet-container').getBoundingClientRect();
+            return {left:r.left,top:r.top,width:r.width,height:r.height};})()`);
+          for(const [x,y] of [[.31,.3],[.7,.35],[.52,.72]]){
+            await clickPoint({x:restartedMap.left+restartedMap.width*x,y:restartedMap.top+restartedMap.height*y});
+          }
+          await wait(type+" "+editorTheme+" restarted polygon","document.querySelectorAll('.geofence-vertex-list li').length===3");
+          await ev(button("Finish Polygon")+".click()");
+          await wait(type+" "+editorTheme+" restarted polygon complete",has("Polygon complete"));
+          await ev(button("Save Geofence")+".click()");
+          await wait(type+" "+editorTheme+" polygon saved",has(polygonName)+" && !document.querySelector('.geofence-editor')");
+          await screenshot(`${type}-${editorTheme}-polygon-saved-1366x641`);
+          await ev("window.confirm=window.__originalConfirm;delete window.__originalConfirm;delete window.__geofenceConfirmMessages");
+        }
+
+        for(const role of ["tenant_admin","manager","viewer"]){
+          profiles.tenant={...profiles.tenant,role};
+          await seed("tenant");
+          await go("/alerts");
+          await wait(type+" geofence permission "+role,"!!document.querySelector('.customer-page-header h1')");
+          await ev(button("Geofences")+".click()");
+          await wait(type+" geofence editor permission "+role,"!!document.querySelector('.geofence-workspace')");
+          assert.equal(await ev(`Boolean(${button("Create Geofence")})`),role!=="viewer",
+            `${type} ${role} create permission matches the workspace role`);
+        }
+        profiles.tenant={...profiles.tenant,role:"tenant_admin"};
+
+        for(const width of [390,768,1024,1280,1366,1440,1920]){
+          await view(width,width===390?844:width===768?1024:641);
+          assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`${type} geofences at ${width}px`);
+          if(width===390){
+            await wait(type+" mobile geofence tiles","document.querySelectorAll('.geofence-map-panel .leaflet-tile-loaded').length>=4");
+            await wait(type+" visible mobile geofence tiles",`${visibleTileCount(".geofence-map-panel .leaflet-container")}>=1`);
+            await ev("document.querySelector('.geofence-map-panel').scrollIntoView({block:'center'})");
+            mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.geofence-map-panel .leaflet-container').getBoundingClientRect();
+              const tiles=[...document.querySelectorAll('.geofence-map-panel .leaflet-tile-loaded')];
+              return {workspace:${JSON.stringify(type)},surface:'geofence',theme:document.documentElement.dataset.theme,
+                viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+                loadedTiles:tiles.length,visibleTiles:tiles.filter(tile=>{const rect=tile.getBoundingClientRect();
+                  return rect.right>box.left&&rect.left<box.right&&rect.bottom>box.top&&rect.top<box.bottom;}).length,
+                selectedBoundary:${selectedBoundary(".geofence-map-panel")}};})()`));
+            await screenshot(`${type}-geofence-mobile-390`);
+          }
+        }
+
+        await view(1366,641);
+        await go("/reports");
+        await wait(type+" report workspace",`Boolean(${button("Apply Filters")})`);
+        await ev(`(()=>{const dates=document.querySelectorAll('input[type="date"]');
+          const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+          for(const input of dates){setter.call(input,'2026-11-01');input.dispatchEvent(new Event('input',{bubbles:true}));
+            input.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
+        const browserTimezone=await ev("Intl.DateTimeFormat().resolvedOptions().timeZone");
+        await wait(type+" local report dates",`document.querySelector('input[type="date"]')?.value==='2026-11-01' && `+
+          has(`Dates use ${browserTimezone}`));
+        const expectedReportRange=await ev(`(()=>{const from=new Date('2026-11-01T00:00:00'),to=new Date('2026-11-01T00:00:00');
+          to.setDate(to.getDate()+1);return [from.toISOString(),to.toISOString()];})()`);
+        await ev(button("Apply Filters")+".click()");
+        await wait(type+" report results",`Boolean(${button("View route")})`);
+        const reportRequest=reportRequests.at(-1);
+        assert.equal(reportRequest.query.timezone,browserTimezone,`${type} report request identifies the configured browser timezone`);
+        assert.deepEqual([reportRequest.query.from,reportRequest.query.to],expectedReportRange,
+          `${type} report date bounds represent local midnight across the DST transition`);
+        assert.equal(Date.parse(reportRequest.query.to)-Date.parse(reportRequest.query.from),
+          Date.parse(expectedReportRange[1])-Date.parse(expectedReportRange[0]),
+          `${type} report day respects the browser timezone's local calendar boundaries`);
+        await ev(button("View route")+".click()");
+        await wait(type+" trip route","!!document.querySelector('.trip-playback-controls') && document.querySelectorAll('.leaflet-overlay-pane path[stroke=\"#2563eb\"]').length===2");
+        const reportZoneName=await ev(`new Intl.DateTimeFormat(undefined,{timeZone:${JSON.stringify(browserTimezone)},
+          timeZoneName:"short"}).formatToParts(new Date("2026-01-01T10:00:00Z")).find(part=>part.type==="timeZoneName").value`);
+        assert.equal(await ev(has(reportZoneName)),true,`${type} recorded timestamps identify the rendered timezone`);
+        const routeMarkers=await ev(`(()=>[...document.querySelectorAll('.trip-route-marker')].map(marker=>({
+          role:marker.getAttribute('role'),tabIndex:marker.getAttribute('tabindex'),label:marker.getAttribute('aria-label'),
+        })))()`);
+        assert.equal(routeMarkers.length,3,`${type} start, end and playback markers remain visible`);
+        assert.ok(routeMarkers.every(marker=>marker.role==="img"&&marker.tabIndex==="0"&&marker.label),
+          `${type} route markers have keyboard-accessible descriptions ${JSON.stringify(routeMarkers)}`);
+        assert.equal(await ev("document.querySelectorAll('.trip-marker-legend li').length"),3,
+          `${type} route legend identifies start, end and playback markers`);
+        await wait(type+" route tiles","document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded').length>=4");
+        await wait(type+" visible route tiles",`${visibleTileCount(".trip-route-workspace .leaflet-container")}>=4`);
+        const routeGeometry=`(()=>{const paths=[...document.querySelectorAll('.trip-route-workspace .leaflet-overlay-pane path[stroke="#2563eb"]')];
+          const rects=paths.map(path=>path.getBoundingClientRect());return {width:Math.max(...rects.map(rect=>rect.right))-Math.min(...rects.map(rect=>rect.left)),
+            height:Math.max(...rects.map(rect=>rect.bottom))-Math.min(...rects.map(rect=>rect.top))};})()`;
+        let routeBounds=await ev(routeGeometry);
+        assert.ok(routeBounds.width>=250&&routeBounds.height>=120,
+          `${type} historical route is fitted across the map: ${JSON.stringify(routeBounds)}`);
+        assert.equal(await ev(containedMap(".trip-route-workspace")),true,`${type} route tiles are clipped to the map viewport`);
+        assert.equal(await ev("document.querySelectorAll('.leaflet-overlay-pane path[stroke=\"#2563eb\"]').length"),2,"Known GPS gaps remain separate paths");
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait(type+" trip route "+theme,`document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+          await ev("document.querySelector('.trip-route-workspace .leaflet-container').scrollIntoView({block:'center'})");
+          mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect();
+            const tiles=[...document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded')];
+            return {workspace:${JSON.stringify(type)},surface:'trip-route',theme:${JSON.stringify(theme)},
+              viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+              loadedTiles:tiles.length,visibleTiles:tiles.filter(tile=>{const rect=tile.getBoundingClientRect();
+                return rect.right>box.left&&rect.left<box.right&&rect.bottom>box.top&&rect.top<box.bottom;}).length,
+              geometry:${routeGeometry}};})()`));
+          await screenshot(`${type}-route-${theme}-1366x641`);
+          typeScreenshots.push(`${type}-route-${theme}-1366x641.png`);
+        }
+        {
+          await ev(button("Close route")+".click()");
+          mapFixtureTripMode="single";
+          await ev(button("View route")+".click()");
+          await wait(type+" single-position history",has("Playback unavailable — only one recorded position."));
+          assert.equal(await ev(`(()=>{const controls=document.querySelector('.trip-playback-controls');
+            return controls.querySelector('button[aria-label="Play trip playback"]').disabled&&
+              controls.querySelector('button[aria-label="Restart trip playback"]').disabled&&
+              controls.querySelector('select[aria-label="Playback speed"]').disabled&&
+              controls.querySelector('input[aria-label="Playback timeline"]').disabled&&
+              controls.querySelector('.trip-playback-state').textContent==='Playback unavailable — only one recorded position.';})()`),true);
+          assert.equal(await ev(`(()=>{const times=[...document.querySelectorAll('.trip-playback-readout time')].map(time=>time.dateTime);
+            return times[0]==='2026-01-01T10:00:00.000Z'&&times[1]==='2026-01-01T10:00:00.000Z';})()`),true,
+            "Single-position route retains distinct playback and recorded timestamps");
+          for(const theme of ["light","dark"]){
+            await setTheme(theme);
+            await wait(type+" single-position "+theme+" theme",`document.documentElement.dataset.theme===${JSON.stringify(theme)}`);
+            await screenshot(`${type}-route-single-position-${theme}`);
+          }
+          await ev(button("Close route")+".click()");
+          mapFixtureTripMode="normal";
+          await ev(button("View route")+".click()");
+          await wait(type+" multi-position route restored","document.querySelectorAll('.leaflet-overlay-pane path[stroke=\"#2563eb\"]').length===2");
+        }
+        await ev(button("Close route")+".click()");
+        mapFixtureTripMode="same-endpoints";
+        await ev(button("View route")+".click()");
+        await wait(type+" coincident route markers","document.querySelectorAll('.trip-route-marker').length===3");
+        assert.equal(await ev(has("Start and end markers share the same recorded coordinates.")),true,
+          `${type} coincident endpoints are called out without moving either marker`);
+        assert.ok(await ev("document.querySelector('.trip-route-marker-start').getAttribute('aria-label').includes('coordinates 24.86000, 67.00000')&&"+
+          "document.querySelector('.trip-route-marker-end').getAttribute('aria-label').includes('coordinates 24.86000, 67.00000')"),
+          `${type} endpoint marker descriptions preserve exact overlapping coordinates`);
+        await screenshot(`${type}-route-coincident-markers`);
+        const markerShape="document.querySelector('.trip-route-marker-playback')?.getAttribute('d')";
+        const markerLocation="document.querySelector('.trip-route-marker-playback')?.getAttribute('aria-label')";
+        const clock="Date.parse(document.querySelector('.trip-playback-readout time').dateTime)";
+        const recorded="document.querySelectorAll('.trip-playback-readout time')[1]?.dateTime";
+        const seekTo=iso=>ev(`(()=>{const slider=document.querySelector('input[aria-label="Playback timeline"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,String(Date.parse(${JSON.stringify(iso)})));
+          slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        const changeSpeed=value=>ev(`(()=>{const control=document.querySelector('select[aria-label="Playback speed"]');
+          control.value='${value}';control.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        const advance=ms=>cdp("Runtime.evaluate",{expression:`new Promise(resolve=>setTimeout(resolve,${ms}))`,awaitPromise:true});
+        await ev(button("Close route")+".click()");
+        mapFixtureTripMode="close-samples";
+        await ev(button("View route")+".click()");
+        await wait(type+" close samples",has("1 of 5")+" && !!"+markerShape);
+        const firstShape=await ev(markerShape);
+        await ev(button("Play")+".click()");
+        await wait(type+" repeated fix is explained",has("The next fix has the same coordinates."));
+        await wait(type+" clock starts promptly",`${clock}>Date.parse('2026-01-01T10:00:00Z')+150`);
+        const beforePause=await ev(clock);
+        await ev(button("Pause")+".click()");
+        const pausedAt=await ev(clock);
+        await advance(250);
+        assert.equal(await ev(clock),pausedAt);
+        assert.ok(pausedAt>=beforePause);
+        await changeSpeed(4);
+        await ev(button("Play")+".click()");
+        await wait(type+" clock and repeated fix advance",`${recorded}==='2026-01-01T10:00:02.000Z'`);
+        assert.equal(await ev(markerShape),firstShape,"Identical fixes retain the same rendered marker geometry");
+        await wait(type+" actual marker moves",`${recorded}==='2026-01-01T10:00:05.000Z' &&
+          ${markerShape}!==${JSON.stringify(firstShape)} && ${markerLocation}?.includes('coordinates 24.86100, 67.00200')`);
+        assert.equal(await ev(`Number(document.querySelector('input[aria-label="Playback timeline"]').value)===${clock}`),true);
+        for(const speed of [1,8]){
+          await seekTo("2026-01-01T10:00:05Z");
+          await changeSpeed(speed);
+          const elapsed=await ev(clock);
+          await ev(button("Play")+".click()");
+          await advance(500);
+          const delta=await ev(clock)-elapsed;
+          assert.ok(delta>=speed*250&&delta<=speed*1300,`${type} ${speed}x advanced ${delta} ms in the 500 ms window`);
+          assert.match(await ev(markerLocation),/coordinates 24.86100, 67.00200/,"Known gap does not synthesize movement");
+          await ev(button("Pause")+".click()");
+        }
+        await ev(button("Close route")+".click()");
+        mapFixtureTripMode="normal";
+        await ev(button("View route")+".click()");
+        await wait(type+" regular route restored","document.querySelectorAll('.leaflet-overlay-pane path[stroke=\"#2563eb\"]').length===2");
+        await ev(`(()=>{const slider=document.querySelector('input[aria-label="Playback timeline"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,String(Date.parse('2026-01-01T10:05:00Z')));
+          slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait(type+" scrubbing holds the last recorded fix",has("2 of 4")+" && "+has("No GPS position was recorded"));
+        assert.equal(await ev(`(()=>{const times=[...document.querySelectorAll('.trip-playback-readout time')].map(time=>time.dateTime);
+          return times[0]==='2026-01-01T10:05:00.000Z'&&times[1]==='2026-01-01T10:01:00.000Z';})()`),true,
+          "Playback time differs from the last recorded fix while the timeline is inside a GPS gap");
+        await ev(`(()=>{const slider=document.querySelector('input[aria-label="Playback timeline"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,String(Date.parse('2026-01-01T10:10:00Z')));
+          slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait(type+" gap boundary has a recorded fix",has("3 of 4")+" && !"+has("No GPS position was recorded"));
+        await ev(`(()=>{const slider=document.querySelector('input[aria-label="Playback timeline"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,String(Date.parse('2026-01-01T10:05:00Z')));
+          slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await wait(type+" reverse scrub reenters GPS gap",has("2 of 4")+" && "+has("No GPS position was recorded"));
+        await ev("document.querySelector('button[aria-label=\"Restart trip playback\"]').click()");
+        await wait(type+" restart returns to first recorded fix",has("1 of 4")+" && !"+has("No GPS position was recorded"));
+        assert.equal(await ev(`document.querySelector('.trip-playback-readout time')?.dateTime==='2026-01-01T10:00:00.000Z'`),true);
+        const wideStartShape=await ev(markerShape);
+        await ev(button("Play")+".click()");
+        await wait(type+" playback active before route switch",has("Playing recorded positions"));
+        await wait(type+" wide interval advances the clock while holding the fix",
+          `${clock}>Date.parse('2026-01-01T10:00:00Z')+150 && ${recorded}==='2026-01-01T10:00:00.000Z'`);
+        assert.equal(await ev(markerShape),wideStartShape);
+        assert.equal(await ev(has("Holding the last recorded fix until")),true);
+        await ev(button("Mileage")+".click()");
+        await wait(type+" route playback unmounted","!document.querySelector('.trip-route-workspace') && "+`document.querySelector('button[aria-pressed="true"]')?.textContent.trim()==='Mileage'`);
+        await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>setTimeout(resolve,150))",awaitPromise:true});
+        assert.equal(await ev("!document.querySelector('.trip-route-workspace')"),true,
+          `${type} route switch cleans up the active animation timer`);
+        await ev(button("Trip history")+".click()");
+        await wait(type+" trip history restored",`Boolean(${button("View route")})`);
+        await ev(button("View route")+".click()");
+        await wait(type+" route remounted","!!document.querySelector('.trip-playback-controls') && "+has("Paused"));
+        await ev(`(()=>{const slider=document.querySelector('input[aria-label="Playback timeline"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(slider,String(Date.parse('2026-01-01T10:05:00Z')));
+          slider.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+        await ev(button("Play")+".click()");
+        await wait("playback active",has("Playing recorded positions"));
+        await screenshot(`${type}-playback-active`);
+        await ev("window.scrollTo(0,Math.max(0,document.querySelector('.enterprise-map-frame').getBoundingClientRect().top+scrollY-80))");
+        const fullscreenButtonBounds=await ev(`(()=>{const rect=document.querySelector('button[aria-label="Fullscreen Map"]').getBoundingClientRect();
+          return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};})()`);
+        await clickPoint(fullscreenButtonBounds);
+        await wait(type+" real fullscreen API attempt","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='true'");
+        const nativeFullscreenUsed=await ev("document.fullscreenElement===document.querySelector('.enterprise-map-frame')");
+        fullscreenAttempts.push({workspace:type,native:nativeFullscreenUsed,playbackState:await ev(
+          "document.querySelector('.trip-playback-state').textContent.trim()")});
+        assert.match(await ev("document.querySelector('.trip-playback-state').textContent"),/Playing|Paused/);
+        await wait(type+" playback advances across fullscreen entry",`${clock}>Date.parse('2026-01-01T10:05:00Z')+150`);
+        await seekTo("2026-01-01T10:09:58Z");
+        const gapShape=await ev(markerShape);
+        await ev(button("Play")+".click()");
+        await wait(type+" rendered marker advances inside expanded map",`${recorded}==='2026-01-01T10:10:00.000Z' &&
+          ${markerShape}!==${JSON.stringify(gapShape)} && ${markerLocation}?.includes('coordinates 24.86400, 67.00700')`);
+        const expandedAt=await ev(clock);
+        if(nativeFullscreenUsed){
+          await ev(`document.querySelector('button[aria-label="Exit Fullscreen Map"]').click()`);
+          await wait(type+" real fullscreen API exit","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false'");
+        }else{
+          await keyPress("Escape",27);
+          await wait(type+" real fullscreen fallback exit","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false'");
+        }
+        await wait(type+" playback advances across fullscreen exit",`${clock}>${expandedAt} && ${recorded}==='2026-01-01T10:10:00.000Z'`);
+        const nativeScrollBefore=await ev("({x:scrollX,y:scrollY})");
+        const routeWidthBeforeFullscreen=routeBounds.width;
+        const installNativeFullscreenShim=`(()=>{const frame=document.querySelector('.enterprise-map-frame');
+          const state={frame,active:false,documentDescriptor:Object.getOwnPropertyDescriptor(document,'fullscreenElement'),
+            exitDescriptor:Object.getOwnPropertyDescriptor(document,'exitFullscreen'),
+            requestDescriptor:Object.getOwnPropertyDescriptor(frame,'requestFullscreen')};
+          window.__mapFullscreenFixture=state;
+          Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>state.active?frame:null});
+          document.exitFullscreen=()=>{state.active=false;frame.classList.remove('is-expanded');
+            document.dispatchEvent(new Event('fullscreenchange'));return Promise.resolve();};
+          frame.requestFullscreen=()=>{state.active=true;frame.classList.add('is-expanded');
+            document.dispatchEvent(new Event('fullscreenchange'));return Promise.resolve();};})()`;
+        await seekTo("2026-01-01T10:00:58Z");
+        await ev(button("Play")+".click()");
+        await ev(installNativeFullscreenShim);
+        await ev(`document.querySelector('button[aria-label="Fullscreen Map"]').click()`);
+        await wait("native fullscreen playback continuity","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='true' && "+has("Playing recorded positions"));
+        assert.equal(await ev("document.documentElement.style.overflow"),"hidden","Native fullscreen locks background scrolling");
+        await wait(type+" native fullscreen tile coverage",`${visibleTileCount(".trip-route-workspace .leaflet-container")}>=4`);
+        await wait(type+" recorded marker advances through simulated native fullscreen",
+          `${recorded}==='2026-01-01T10:01:00.000Z' && ${markerLocation}?.includes('coordinates 24.86100, 67.00200')`);
+        assert.equal(await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame');
+          return frame.querySelectorAll('.trip-playback-controls').length===1&&
+            frame.querySelector('button[aria-label="Pause trip playback"]')&&frame.querySelector('input[aria-label="Playback timeline"]')&&
+            frame.querySelector('select[aria-label="Playback speed"]')&&frame.innerText.includes('Follow playback marker');})()`),true,
+          "Expanded native map keeps the same playback controls accessible");
+        routeBounds=await ev(routeGeometry);
+        await screenshot(`${type}-route-native-fullscreen-active`);
+        assert.ok(routeBounds.width>=300,`${type} route refits for expanded dimensions: ${JSON.stringify({before:routeWidthBeforeFullscreen,after:routeBounds})}`);
+        await ev(`document.querySelector('button[aria-label="Exit Fullscreen Map"]').click()`);
+        await wait("native fullscreen exit preserves playback","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false' && "+has("Playing recorded positions"));
+        await wait("native fullscreen scroll restoration",`scrollY===${nativeScrollBefore.y}`);
+        const nativeScrollAfter=await ev(`({position:{x:scrollX,y:scrollY},documentHeight:document.documentElement.scrollHeight,
+          bodyHeight:document.body.scrollHeight,overflow:document.documentElement.style.overflow,
+          expanded:document.querySelector('.enterprise-map-frame').classList.contains('is-expanded')})`);
+        assert.deepEqual(nativeScrollAfter.position,nativeScrollBefore,
+          `${type} native fullscreen restores page scroll position: ${JSON.stringify(nativeScrollAfter)}`);
+        assert.equal(await ev("document.activeElement?.getAttribute('aria-label')"),"Fullscreen Map",
+          `${type} native fullscreen restores focus to its entry control`);
+        await ev(`(()=>{const state=window.__mapFullscreenFixture,frame=state.frame;
+          state.documentDescriptor?Object.defineProperty(document,'fullscreenElement',state.documentDescriptor):delete document.fullscreenElement;
+          state.exitDescriptor?Object.defineProperty(document,'exitFullscreen',state.exitDescriptor):delete document.exitFullscreen;
+          state.requestDescriptor?Object.defineProperty(frame,'requestFullscreen',state.requestDescriptor):delete frame.requestFullscreen;
+          delete window.__mapFullscreenFixture;frame.requestFullscreen=()=>Promise.reject(new Error('Fixture fallback'));})()`);
+        await ev(`document.querySelector('button[aria-label="Pause trip playback"]').click()`);
+        await wait("playback paused",has("Paused"));
+        await seekTo("2026-01-01T10:09:57Z");
+        await ev(button("Play")+".click()");
+        await ev(`document.querySelector('button[aria-label="Fullscreen Map"]').click()`);
+        await wait(type+" active fallback fullscreen","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='true' && !document.fullscreenElement");
+        const fallbackAt=await ev(clock);
+        await changeSpeed(4);
+        const fallbackShape=await ev(markerShape);
+        await wait(type+" marker advances in forced fallback",`${clock}>${fallbackAt} &&
+          ${recorded}==='2026-01-01T10:10:00.000Z' && ${markerShape}!==${JSON.stringify(fallbackShape)} &&
+          ${markerLocation}?.includes('coordinates 24.86400, 67.00700')`);
+        await keyPress("Escape",27);
+        await wait(type+" active fallback exits","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false' && "+has("Playing recorded positions"));
+        await ev(button("Pause")+".click()");
+        for(const playbackSpeed of [1,2,4,8]){
+          await ev(`(()=>{const select=document.querySelector('select[aria-label="Playback speed"]');select.value=${JSON.stringify(String(playbackSpeed))};
+            select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          assert.equal(await ev("document.querySelector('select[aria-label=\"Playback speed\"]').value"),
+            String(playbackSpeed),`${type} playback speed ${playbackSpeed}× is selectable`);
+        }
+        await screenshot(`${type}-playback-paused`);
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await ev("window.scrollTo(0,Math.max(0,document.querySelector('.enterprise-map-frame').getBoundingClientRect().top+scrollY-80))");
+          const fallbackScrollBefore=await ev("({x:scrollX,y:scrollY})");
+          await ev(`document.querySelector('button[aria-label="Fullscreen Map"]').click()`);
+          await wait(type+" "+theme+" fallback fullscreen","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='true' && !document.fullscreenElement");
+          assert.equal(await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame');
+            return frame.querySelectorAll('.trip-playback-controls').length===1&&
+              frame.querySelector('.trip-playback-state').textContent==='Paused'&&
+              frame.querySelector('select[aria-label="Playback speed"]').value==='8';})()`),true,
+            `${type} ${theme} fallback fullscreen preserves paused playback state`);
+          assert.equal(await ev("document.documentElement.style.overflow"),"hidden",
+            `${type} ${theme} fallback fullscreen locks background scrolling`);
+          await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame'),items=[...frame.querySelectorAll(
+            'button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex="0"]')].filter(item=>item.getClientRects().length);
+            window.__mapFocusCycle={first:items[0],last:items.at(-1)};window.__mapFocusCycle.last.focus();})()`);
+          await keyPress("Tab",9);
+          assert.equal(await ev("document.activeElement===window.__mapFocusCycle.first"),true,
+            `${type} ${theme} fullscreen Tab wraps from the last map control`);
+          await keyPress("Tab",9,8);
+          assert.equal(await ev("document.activeElement===window.__mapFocusCycle.last"),true,
+            `${type} ${theme} fullscreen Shift+Tab wraps from the first map control`);
+          const fullscreenBounds=await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame').getBoundingClientRect();
+            const map=document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect();
+            const toolbar=document.querySelector('.enterprise-map-toolbar').getBoundingClientRect();
+            const zoom=document.querySelector('.leaflet-control-zoom').getBoundingClientRect();
+            const attribution=document.querySelector('.leaflet-control-attribution').getBoundingClientRect();
+            return {frame:{left:frame.left,top:frame.top,right:frame.right,bottom:frame.bottom},
+              map:{left:map.left,top:map.top,right:map.right,bottom:map.bottom},
+              toolbar:{bottom:toolbar.bottom},zoom:{right:zoom.right,bottom:zoom.bottom},
+              attribution:{left:attribution.left,top:attribution.top},viewport:{width:innerWidth,height:innerHeight},
+              scrollHeight:document.querySelector('.enterprise-map-frame').scrollHeight,
+              clientHeight:document.querySelector('.enterprise-map-frame').clientHeight,
+              overflow:getComputedStyle(document.querySelector('.enterprise-map-frame')).overflowY};})()`);
+          await screenshot(`${type}-route-fallback-${theme}-1366x641`);
+          assert.ok(fullscreenBounds.frame.left>=0&&fullscreenBounds.frame.top>=0&&
+            fullscreenBounds.frame.right<=fullscreenBounds.viewport.width+1&&fullscreenBounds.frame.bottom<=fullscreenBounds.viewport.height+1);
+          assert.ok(fullscreenBounds.map.top>=fullscreenBounds.toolbar.bottom-1&&
+            fullscreenBounds.map.bottom<=fullscreenBounds.frame.bottom+1,
+            `${type} expanded map remains inside its controls and viewport ${JSON.stringify(fullscreenBounds)}`);
+          assert.ok(fullscreenBounds.scrollHeight<=fullscreenBounds.clientHeight+1,
+            `${type} ${theme} desktop fallback keeps the route map and controls within the viewport ${JSON.stringify(fullscreenBounds)}`);
+          assert.equal(fullscreenBounds.overflow,"auto","Expanded map keeps internal scrolling available when content requires it");
+          assert.equal(await ev(containedMap(".trip-route-workspace")),true,`${type} expanded tiles remain clipped to the map viewport`);
+          typeScreenshots.push(`${type}-route-fallback-${theme}-1366x641.png`);
+          await ev(`document.querySelector('button[aria-label="Exit Fullscreen Map"]').click()`);
+          await wait(type+" "+theme+" fallback exit preserves state","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false' && "+has("Paused"));
+          await wait(type+" "+theme+" fallback scroll restoration",`scrollY===${fallbackScrollBefore.y}`);
+          await ev("delete window.__mapFocusCycle");
+          assert.deepEqual(await ev("({x:scrollX,y:scrollY})"),fallbackScrollBefore,
+            `${type} ${theme} fallback fullscreen restores page scroll position`);
+          assert.equal(await ev("document.activeElement?.getAttribute('aria-label')"),"Fullscreen Map",
+            `${type} ${theme} fallback fullscreen restores entry focus`);
+          assert.equal(await ev("document.querySelector('select[aria-label=\"Playback speed\"]').value"),"8");
+          await screenshot(`${type}-route-after-fullscreen-${theme}-1366x641`);
+          typeScreenshots.push(`${type}-route-after-fullscreen-${theme}-1366x641.png`);
+        }
+        await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame');delete frame.requestFullscreen;})()`);
+        const satelliteActive=await ev(`document.querySelector('[aria-label="Map layer"] button[aria-pressed="true"]')?.textContent.trim()==='Satellite'`);
+        if(satelliteActive){
+          await ev(button("Street")+".click()");
+          await wait("historical street layer reset",`document.querySelector('[aria-label="Map layer"] button[aria-pressed="true"]')?.textContent.trim()==='Street' &&
+            document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded').length>=4`);
+        }
+        failMapTiles=true;
+        await ev(button("Satellite")+".click()");
+        await wait("historical tile error independent","!!document.querySelector('.enterprise-map-tile-warning') && !!document.querySelector('.trip-playback-controls')");
+        failMapTiles=false;
+        await ev(button("Retry Tiles")+".click()");
+        await wait("historical map tile retry","!!document.querySelector('.leaflet-tile-loaded') && !document.querySelector('.enterprise-map-tile-warning')");
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await view(390,844);
+          await wait(type+" "+theme+" responsive route map","document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect().width>290");
+          const mobileRoute=await ev(routeGeometry);
+          assert.ok(mobileRoute.width>=180&&mobileRoute.height>=90,
+            `${type} ${theme} route fits the 390px viewport: ${JSON.stringify(mobileRoute)}`);
+          const routeSegmentsContained=`(()=>{const map=document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect();
+            return [...document.querySelectorAll('.trip-route-workspace .leaflet-overlay-pane path[stroke="#2563eb"]')]
+              .every(path=>{const route=path.getBoundingClientRect();return route.left>=map.left&&route.right<=map.right&&
+                route.top>=map.top&&route.bottom<=map.bottom;});})()`;
+          await wait(type+" "+theme+" responsive route fit",routeSegmentsContained);
+          assert.equal(await ev(routeSegmentsContained),true,
+            `${type} ${theme} mobile resize keeps every recorded route segment inside the map`);
+          assert.equal(await ev(containedMap(".trip-route-workspace")),true,`${type} ${theme} mobile route tiles stay contained`);
+          mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect();
+            const tiles=[...document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded')];
+            return {workspace:${JSON.stringify(type)},surface:'trip-route',theme:${JSON.stringify(theme)},
+              viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+              loadedTiles:tiles.length,visibleTiles:tiles.filter(tile=>{const rect=tile.getBoundingClientRect();
+                return rect.right>box.left&&rect.left<box.right&&rect.bottom>box.top&&rect.top<box.bottom;}).length,
+              geometry:${routeGeometry}};})()`));
+          await ev("document.querySelector('.trip-route-workspace .leaflet-container').scrollIntoView({block:'center'})");
+          await screenshot(`${type}-route-${theme}-390x844`);
+          typeScreenshots.push(`${type}-route-${theme}-390x844.png`);
+          await ev("window.scrollTo(0,Math.max(0,document.querySelector('.enterprise-map-frame').getBoundingClientRect().top+scrollY-80))");
+          const mobileScrollBefore=await ev("({x:scrollX,y:scrollY})");
+          await ev(`document.querySelector('button[aria-label="Fullscreen Map"]').click()`);
+          await wait(type+" "+theme+" mobile map expanded","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='true'");
+          const mobileFullscreen=await ev(`(()=>{const frame=document.querySelector('.enterprise-map-frame'),map=document.querySelector('.trip-route-workspace .leaflet-container');
+            const box=frame.getBoundingClientRect(),mapBox=map.getBoundingClientRect();
+            return {frame:{left:box.left,right:box.right,top:box.top,bottom:box.bottom},map:{left:mapBox.left,right:mapBox.right,
+              top:mapBox.top,bottom:mapBox.bottom},scrollHeight:frame.scrollHeight,clientHeight:frame.clientHeight,
+              overflowY:getComputedStyle(frame).overflowY};})()`);
+          assert.ok(mobileFullscreen.frame.left>=0&&mobileFullscreen.frame.right<=390&&
+            mobileFullscreen.frame.top>=0&&mobileFullscreen.frame.bottom<=844,`${type} ${theme} mobile fullscreen stays in viewport`);
+          assert.ok(mobileFullscreen.map.left>=0&&mobileFullscreen.map.right<=390&&
+            mobileFullscreen.map.top>=0&&mobileFullscreen.map.bottom<=844,`${type} ${theme} mobile fullscreen map stays visible`);
+          assert.equal(mobileFullscreen.overflowY,"auto","Mobile expanded map preserves internal scroll access");
+          assert.equal(await ev("document.documentElement.style.overflow"),"hidden");
+          await screenshot(`${type}-route-mobile-fullscreen-${theme}-390x844`);
+          await keyPress("Escape",27);
+          await wait(type+" "+theme+" mobile Escape closes fullscreen","document.querySelector('.enterprise-map-frame').dataset.fullscreen==='false'");
+          await wait(type+" "+theme+" mobile fullscreen scroll restoration",`scrollY===${mobileScrollBefore.y}`);
+          assert.deepEqual(await ev("({x:scrollX,y:scrollY})"),mobileScrollBefore,
+            `${type} ${theme} mobile fullscreen restores page scroll`);
+          assert.equal(await ev("document.activeElement?.getAttribute('aria-label')"),"Fullscreen Map",
+            `${type} ${theme} mobile Escape restores fullscreen control focus`);
+        }
+        await view(1366,641);
+        await wait(type+" desktop route restored","document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect().width>1000");
+        for(const width of [390,768,1024,1280,1366,1440,1920]){
+          await view(width,width===390?844:width===768?1024:641);
+          assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`${type} report at ${width}px`);
+          if(width===390){
+            await wait(type+" mobile route tiles","document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded').length>=4");
+            await wait(type+" visible mobile route tiles",`${visibleTileCount(".trip-route-workspace .leaflet-container")}>=2`);
+            assert.equal(await ev(containedMap(".trip-route-workspace")),true,`${type} mobile route tiles remain inside the map`);
+            await ev("document.querySelector('.trip-route-workspace .leaflet-container').scrollIntoView({block:'center'})");
+            mapMetrics.push(await ev(`(()=>{const box=document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect();
+              const tiles=[...document.querySelectorAll('.trip-route-workspace .leaflet-tile-loaded')];
+              return {workspace:${JSON.stringify(type)},surface:'trip-route',theme:document.documentElement.dataset.theme,
+                viewport:{width:innerWidth,height:innerHeight},map:{width:Math.round(box.width),height:Math.round(box.height)},
+                loadedTiles:tiles.length,visibleTiles:tiles.filter(tile=>{const rect=tile.getBoundingClientRect();
+                  return rect.right>box.left&&rect.left<box.right&&rect.bottom>box.top&&rect.top<box.bottom;}).length};})()`));
+            await screenshot(`${type}-route-mobile-390`);
+          }
+        }
+        await view(1366,641);
+        await wait(type+" desktop route restored for explicit Fit","document.querySelector('.trip-route-workspace .leaflet-container').getBoundingClientRect().width>1000");
+        await ev(`document.querySelector('.trip-route-workspace button[aria-label="Fit map to features"]').click()`);
+        await wait(type+" explicit route fit",`(${routeGeometry}).width>=250 && (${routeGeometry}).height>=120`);
+        routeBounds=await ev(routeGeometry);
+        assert.ok(routeBounds.width>=250&&routeBounds.height>=120,`${type} explicit Fit restores full route bounds`);
+        if(type==="business"){
+          customerReportMode="no-history";
+          await go("/alerts");
+          await wait("leave report route before empty history",`!!document.querySelector('.customer-page-header h1')`);
+          await go("/reports");
+          await wait("fresh no-history report form",`!!document.querySelector('input[type="date"]') && !!${button("Apply Filters")}`);
+          await ev(button("Apply Filters")+".click()");
+          await wait("unauthorized history empty state",has("No authorized historical positions are available"));
+          customerReportMode="error";
+          await ev(button("Refresh")+".click()");
+          await wait("historical data request error",has("Historical telemetry is temporarily unavailable."));
+          customerReportMode="active";
+          await ev(button("Refresh")+".click()");
+          await wait("historical data retry recovers",`Boolean(${button("View route")})`);
+        }
+      }
+      for(const type of ["business","personal"]){
+        profiles.tenant={...profiles.tenant,customerType:type,role:"viewer",resellerSlug:null};
+        await seed("tenant");
+        await go("/alerts");
+        await wait(type+" viewer alerts","!!document.querySelector('.customer-page-header h1')");
+        await ev(button("Geofences")+".click()");
+        await wait(type+" viewer geofence map","!!document.querySelector('.geofence-workspace .leaflet-container')");
+        assert.equal(await ev(`!${button("Create Geofence")}`),true);
+        assert.equal(await ev("document.querySelectorAll('.geofence-row-actions').length===0"),true,
+          `${type} viewers cannot see geofence mutations`);
+      }
+      await cdp("Fetch.disable");
+      ws.removeEventListener("message",handleMappingTileRequest);
+      if(process.env.STEP435_SHELL_SCREENSHOTS){
+        fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"map-visual-screenshots.json"),JSON.stringify(typeScreenshots,null,2));
+        fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"map-visual-metrics.json"),JSON.stringify({maps:mapMetrics,fullscreenAttempts},null,2));
+      }
+      return;
+    }
+    if(process.env.SNA_VISUAL_PHASE){
+      await go("/platform/dashboard");
+      const phase=process.env.SNA_VISUAL_PHASE;
+      await wait("platform summary ready",has(phase==="before"?"Summary generated":"Summary Generated"));
+      const viewports=phase==="before"?[[1366,641]]:[[390,800],[768,900],[1024,768],[1280,720],[1366,641],
+        [1366,768],[1440,900],[1648,928],[1920,1080]];
+      for(const [width,height] of viewports){
+        await view(width,height);
+        for(const theme of ["light","dark"]){
+          await ev("scrollTo(0,0)");
+          await setTheme(theme);
+          await wait("theme ready",`document.documentElement.dataset.theme==='${theme}'`);
+          if(phase==="after") {
+            await wait("dashboard charts rendered",`document.querySelectorAll('[data-platform-chart] svg.recharts-surface').length===3 &&
+              [...document.querySelectorAll('[data-platform-chart] svg.recharts-surface')].every(surface=>surface.getBoundingClientRect().width>0)`);
+            assert.equal(await ev(has("85.7%")+" && "+has("70%")+" && "+has("Unverified Legacy Mapping")),true);
+            await wait("decorative WebP artwork loaded",`[...document.querySelectorAll('.ds-metric-artwork,.dashboard-network-art,.workspace-fleet-art')]
+              .filter(image=>image.getClientRects().length>0)
+              .every(image=>image.complete&&image.naturalWidth>0&&image.currentSrc.endsWith('.webp')&&image.alt==="")`);
+            await cdp("Runtime.evaluate",{expression:"document.fonts.load('650 16px Inter Platform')",awaitPromise:true});
+            assert.equal(await ev("[...document.fonts].some(font=>font.family.includes('Inter Platform')&&font.status==='loaded')"),true);
+          }
+          const capture=`${phase}-dashboard-${theme}-${width}x${height}`;
+          await screenshot(capture);
+          const overflow=await ev(`document.documentElement.scrollWidth > innerWidth &&
+            [...document.querySelectorAll('body *')].filter(node=>node.getBoundingClientRect().right > innerWidth)
+              .slice(0,15).map(node=>[node.tagName,node.getAttribute('class'),Math.round(node.getBoundingClientRect().right)])`);
+          assert.equal(overflow,false,`Dashboard overflow at ${width} / ${theme}: ${JSON.stringify(overflow)}`);
+          if(phase==="after" && width===1648 && theme==="light" && process.env.STEP435_SHELL_SCREENSHOTS){
+            const artwork=await ev(`Array.from(document.querySelectorAll('.ds-metric-artwork,.dashboard-network-art,.workspace-fleet-art'), image=>{
+              const canvas=document.createElement('canvas');
+              canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+              const context=canvas.getContext('2d',{willReadFrequently:true});
+              context.drawImage(image,0,0);
+              const pixels=context.getImageData(0,0,canvas.width,canvas.height).data;
+              let transparent=false,partial=false,opaque=false;
+              for(let index=3;index<pixels.length;index+=4){
+                transparent ||= pixels[index]===0;
+                partial ||= pixels[index]>0&&pixels[index]<255;
+                opaque ||= pixels[index]===255;
+                if(transparent&&partial&&opaque) break;
+              }
+              return {file:image.currentSrc.split('/').at(-1),width:canvas.width,height:canvas.height,transparent,partial,opaque};
+            })`);
+            assert.equal(artwork.length,5);
+            fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,"artwork-audit.json"),JSON.stringify(artwork,null,2));
+            assert.ok(artwork.every(image=>image.transparent||image.partial),JSON.stringify(artwork));
+          }
+          if(process.env.STEP435_SHELL_SCREENSHOTS){
+            const {cssContentSize}=await cdp("Page.getLayoutMetrics");
+            const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+              clip:{x:0,y:0,width,height:Math.ceil(cssContentSize.height),scale:1}});
+            fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,`${capture}-full.png`),Buffer.from(data,"base64"));
+          }
+          if(phase==="before"){
+            await wait("baseline donut","!!document.querySelector('[data-platform-chart=donut] path.recharts-sector')");
+            const point=await ev(`(()=>{
+              const shape=document.querySelector('[data-platform-chart=donut] path.recharts-sector');
+              const r=shape.getBoundingClientRect();
+              for(let y=r.top+3;y<r.bottom;y+=3) for(let x=r.left+3;x<r.right;x+=3)
+                if(document.elementFromPoint(x,y)===shape) return {x,y};
+            })()`);
+            if(point){
+              await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+              await wait("baseline Business tooltip","document.querySelector('.analysis-customers .analysis-tooltip')?.innerText.includes('Business')");
+              await screenshot(`${capture}-hover-business`);
+              await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+            }
+          }
+          if(width===1366 && height===641 && phase==="after"){
+            const sidebar=await ev(`(()=>{
+              const nav=document.querySelector('.workspace-sidebar nav'), sidebar=nav.closest('aside');
+              const geometry=sidebar.getBoundingClientRect();
+              const bg=getComputedStyle(sidebar,'::before');
+              nav.scrollTop=nav.scrollHeight;
+              return [bg.backgroundImage.includes('.webp'),bg.position,bg.pointerEvents,nav.scrollTop>0,
+                sidebar.getBoundingClientRect().y===geometry.y, !sidebar.querySelector('.workspace-fleet-scene')];
+            })()`);
+            assert.deepEqual(sidebar,[true,"absolute","none",true,true,true]);
+            const groups=await ev(`[...document.querySelectorAll('.workspace-sidebar nav > div')].map(group=>
+              [group.querySelector('p').textContent.trim(),[...group.querySelectorAll('a')].map(link=>link.textContent.trim())])`);
+            assert.deepEqual(groups,[
+              ["Platform",["Platform Dashboard","Customers","Create Customer","Resellers","Vehicles"]],
+              ["Operations",["GPS Device Inventory","SIM & Connectivity","Operations Center","System Health","Alert Diagnostics"]],
+              ["Finance",["Subscriptions & Billing"]],
+              ["Compliance",["Audit Logs"]],
+            ]);
+            await screenshot(`${capture}-sidebar-scrolled`);
+            await ev("document.querySelector('.workspace-sidebar nav').scrollTop=0");
+            const badges=await ev(`[...document.querySelectorAll('.analysis-primary-grid .ds-metric')].map(card=>{
+              const badge=card.querySelector('.ds-metric-description'), artwork=card.querySelector('img');
+              const text=badge.textContent;
+              const clearance=()=>artwork.getBoundingClientRect().left-badge.getBoundingClientRect().right;
+              const normal=clearance();
+              const normalHeight=badge.getBoundingClientRect().height;
+              badge.textContent=text.split(':')[0]+': 1,234,567,890';
+              const expanded=clearance();
+              const containsText=badge.scrollWidth<=badge.clientWidth && badge.scrollHeight<=badge.clientHeight;
+              badge.textContent=text;
+              return {normal,normalHeight,expanded,containsText};
+            })`);
+            assert.equal(badges.length,4);
+            assert.ok(badges.every(badge=>badge.normal>=8 && badge.normalHeight<=22 &&
+              badge.expanded>=8 && badge.containsText),JSON.stringify(badges));
+            const refreshPoint=await ev(`(()=>{
+              const r=document.querySelector('.dashboard-refresh').getBoundingClientRect();
+              return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+            })()`);
+            await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...refreshPoint});
+            await wait("refresh hover illumination","getComputedStyle(document.querySelector('.dashboard-refresh')).filter==='brightness(1.06)'");
+            await screenshot(`${capture}-refresh-hover`);
+            await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+            const heights=await ev(`Array.from(document.querySelectorAll('.analysis-lifecycle,.analysis-customers,.analysis-fleet'),
+              e=>Math.round(e.getBoundingClientRect().height))`);
+            assert.equal(new Set(heights).size,1);
+            await wait("summary timestamp includes UTC",`document.querySelector('.analysis-freshness time').innerText.includes('UTC')`);
+            const charts=[["Business","Personal"],["Direct SNA","Reseller-Owned"]];
+            const amounts=[["7 (70%)","3 (30%)"],["8 (80%)","2 (20%)"]];
+            for(const [chart,labels] of charts.entries()){
+              for(const [index,label] of labels.entries()){
+                const point=await ev(`(()=>{
+                  const path=document.querySelectorAll('[data-platform-chart=donut]')[${chart}]
+                    .querySelectorAll('path.recharts-sector')[${index}];
+                  const r=path.getBoundingClientRect();
+                  for(let y=r.top+3;y<r.bottom;y+=3) for(let x=r.left+3;x<r.right;x+=3)
+                    if(document.elementFromPoint(x,y)===path) return {x,y};
+                })()`);
+                assert.ok(point,label);
+                await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+                const tooltip=`document.querySelectorAll('.analysis-donut-tooltip-slot')[${chart}]?.querySelector('.analysis-tooltip')`;
+                await wait(label+" hover",`${tooltip}?.innerText.includes(${JSON.stringify(amounts[chart][index])}) &&
+                  ${tooltip}.innerText.includes(${JSON.stringify(label)})`);
+                assert.equal(await ev(`(()=>{
+                  const t=${tooltip}.getBoundingClientRect(),p=document.querySelector('.analysis-customers').getBoundingClientRect();
+                  return t.left>=p.left && t.right<=p.right && [...document.querySelectorAll('.analysis-donut-total')]
+                    .every(node=>t.top>=node.getBoundingClientRect().bottom);
+                })()`),true);
+                await screenshot(`${capture}-hover-${chart}-${index}`);
+                await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+                await wait(label+" tooltip dismissed",`!${tooltip}`);
+              }
+            }
+            const bar=await ev(`(()=>{
+              const r=document.querySelector('.recharts-bar-rectangle path').getBoundingClientRect();
+              return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};
+            })()`);
+            await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...bar});
+            await wait("inventory bar tooltip","!!document.querySelector('.analysis-lifecycle .analysis-tooltip')");
+            await screenshot(`${capture}-inventory-hover`);
+            await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+            await ev("scrollTo(0,document.documentElement.scrollHeight/3)");
+            await screenshot(`${capture}-middle`);
+            await ev("scrollTo(0,document.documentElement.scrollHeight)");
+            await screenshot(`${capture}-lower`);
+          }
+        }
+      }
+      if(phase==="before") return;
+      await ev("document.querySelector('.workspace-sidebar a[href=\"/platform/audit\"]').click()");
+      await verifyPage("Audit Logs","/platform/audit");
+      await go("/platform/dashboard");
+      await wait("dashboard restored for refresh",has("Summary Generated"));
+      summaryTime="2026-11-28T03:10:00Z";
+      summaryDelay=850;
+      await ev(button("Refresh Summary")+".focus()");
+      await keyPress("Tab",9,8);
+      await keyPress("Tab",9);
+      await wait("refresh focus visible",button("Refresh Summary")+".matches(':focus:focus-visible')");
+      for(const type of ["keyDown","keyUp"]) await cdp("Input.dispatchKeyEvent",{
+        type,key:" ",code:"Space",windowsVirtualKeyCode:32,
+      });
+      await wait("refresh disabled while loading",button("Refresh Summary")+".disabled");
+      await wait("refreshed metadata",`document.querySelector('.analysis-freshness time')?.getAttribute('datetime')==='2026-11-28T03:10:00Z'`);
+      summaryDelay=0;
+      await wait("refresh enabled after loading","!"+button("Refresh Summary")+".disabled");
+      await view(1366,641);
+      for(const theme of ["light","dark"]){
+        await setTheme(theme);
+        await wait("refreshed screenshot theme",`document.documentElement.dataset.theme==='${theme}'`);
+        await screenshot(`summary-refreshed-${theme}-1366x641`);
+      }
+      await setTheme("system");
+      for(const theme of ["light","dark"]){
+        await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:theme}]});
+        await wait("dashboard system theme",`document.documentElement.dataset.theme==='${theme}' && !!document.querySelector('[data-platform-chart=columns] svg')`);
+      }
+      await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+      assert.equal(await ev("matchMedia('(prefers-reduced-motion: reduce)').matches"),true);
+      dashboardState="empty";
+      await ev(button("Refresh Summary")+".click()");
+      await wait("empty distribution uses visible fallback",has("No records in this distribution."));
+      assert.equal(await ev("document.querySelectorAll('[data-platform-chart=donut]').length"),0);
+      dashboardState="unavailable";
+      await ev(button("Refresh Summary")+".click()");
+      await wait("summary error",has("Summary temporarily unavailable."));
+      assert.equal(await ev(has("Unavailable")+" && "+has("SIM Expiry and Lifecycle")+" && "+has("Billing Overview")),true);
+      dashboardState="ready";
+      await ev(button("Refresh Summary")+".click()");
+      await wait("dashboard recovers",has("Summary Generated"));
+      assert.deepEqual(chartWarnings,[]);
+      await cdp("Emulation.setEmulatedMedia",{features:[]});
+      await go("/platform/tenants/9");
+    }
+    await verifyPage("Customer Details","/platform/customers");
+    assert.equal(await ev(breadcrumb+".querySelector('a[href=\"/platform/customers\"]').textContent"),"Customers");
+    await ev(breadcrumb+".querySelector('a[href=\"/platform/customers\"]').click()");
+    await verifyPage("Customers","/platform/customers");
+    await go("/platform/resellers/8");
+    await verifyPage("Reseller Details","/platform/resellers");
+    for(const width of [390,768,1024,1280,1920]){
+      await view(width);
+      assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`Platform width ${width}`);
+      const mobile=width<1024;
+      assert.equal(await ev("!!document.querySelector('aside.workspace-sidebar').getClientRects().length"),!mobile);
+    }
+    await view(1280);
+    await setTheme("light");
+    await go("/platform/vehicles?gps=installed");
+    await verifyPage("Vehicle Directory","/platform/vehicles");
+    await wait("vehicle rows for screenshot",has("Vehicle fixture"));
+    await screenshot("shell-platform-light-1280");
+    await view(390);
+    const drawer = "document.querySelector('#workspace-navigation-drawer')";
+    const openSidebar = "document.querySelector('[aria-label=\"Open sidebar\"]')";
+    await wait("mobile sidebar trigger",`${openSidebar}.getClientRects().length>0`);
+    await ev(openSidebar+".focus()");
+    assert.equal(await ev(`document.activeElement===${openSidebar}`),true);
+    await ev(openSidebar+".click()");
+    await wait("drawer modal and initial focus",`${drawer}.matches(':modal') && document.activeElement.getAttribute('aria-label')==='Close navigation'`);
+    assert.equal(await ev("getComputedStyle(document.documentElement).overflow"),"hidden");
+    await ev(accountMenu+".focus()");
+    assert.equal(await ev(`${drawer}.contains(document.activeElement)`),true);
+    await screenshot("shell-platform-drawer-light-390");
+    await keyPress("Escape",27);
+    await wait("drawer Escape and focus restoration",`!${drawer}.open && document.activeElement===${openSidebar}`);
+    await ev(openSidebar+".click()");
+    await view(1024);
+    await wait("drawer resize clears modal and scroll lock",`!${drawer}.open && getComputedStyle(document.documentElement).overflow!=='hidden'`);
+    await view(768);
+    await ev(openSidebar+".click()");
+    await ev(drawer+".querySelector('a[href=\"/platform/customers\"]').click()");
+    await verifyPage("Customers","/platform/customers");
+    await wait("navigation closes drawer",`!${drawer}.open`);
+    await view(1280);
+    await ev(accountMenu+".focus()");
+    await ev(accountMenu+".click()");
+    await wait("keyboard account disclosure",accountMenu+".parentElement.open");
+    await keyPress("Escape",27);
+    await wait("account focus restoration",`!${accountMenu}.parentElement.open && document.activeElement===${accountMenu}`);
+    await ev(accountMenu+".click()");
+    await ev("document.querySelector('header').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))");
+    await wait("outside dismisses account",`!${accountMenu}.parentElement.open`);
+    await ev("document.querySelector('a[href=\"#workspace-content\"]').focus()");
+    await ev("document.querySelector('a[href=\"#workspace-content\"]').click()");
+    await wait("skip focuses content","document.activeElement.id==='workspace-content'");
+
+    for(const slug of ["tracknova","fleetorbit"]){
+      profiles.reseller = {...profiles.reseller,slug};
+      await seed("reseller");
+      await go("/reseller/customers?status=active");
+      await verifyPage("Customers","/reseller/customers");
+      assert.equal(await ev("!!document.querySelector('.platform-search-trigger')"),false);
+      await ev("document.querySelector('aside a[href=\"/reseller/customers/new\"]').click()");
+      await verifyPage("Create Customer","/reseller/customers/new");
+      assert.equal(await ev(breadcrumb+".querySelector('a[href=\"/reseller/customers\"]').textContent"),"Customers");
+      await cdp("Page.reload");
+      await verifyPage("Create Customer","/reseller/customers/new");
+      await ev("history.back()");
+      await wait("reseller Back restores query","location.search==='?status=active'");
+      await verifyPage("Customers","/reseller/customers");
+      await ev("history.forward()");
+      await verifyPage("Create Customer","/reseller/customers/new");
+      await go("/reseller/customers/8");
+      await verifyPage("Customer Details","/reseller/customers");
+      await wait("authenticated reseller logo",`document.querySelector('aside img[src*="/${slug}/assets/logo"]')?.naturalWidth>0`);
+      await setTheme("dark");
+      await wait("dark reseller logo",`document.querySelector('aside .brand-logo-dark')?.getClientRects().length>0`);
+      await screenshot(`shell-reseller-${slug}-dark-1280`);
+    }
+
+    if(process.env.STEP435_SHELL_SCREENSHOTS){
+      await go("/reseller/dashboard");
+      await wait("reseller dashboard analytics",has("Ready and Available GPS Devices")+" && "+has("Customer Type"));
+      assert.equal(await ev("document.querySelector('.reseller-kpis .ds-metric-value').textContent"),"3");
+      assert.equal(await ev("document.querySelector('.reseller-kpis a[href=\"/reseller/inventory?lifecycle=available&readiness=ready\"]')!==null"),true);
+      for(const [width,height] of [[390,800],[768,900],[1024,768],[1280,720],[1366,641],[1440,900],[1920,1080]]){
+        await view(width,height);
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait("reseller capture theme",`document.documentElement.dataset.theme==='${theme}'`);
+          assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`Reseller dashboard overflow at ${width}`);
+          await screenshot(`reseller-dashboard-${theme}-${width}x${height}`);
+          if(width===1366){
+            const {cssContentSize}=await cdp("Page.getLayoutMetrics");
+            const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+              clip:{x:0,y:0,width,height:Math.ceil(cssContentSize.height),scale:1}});
+            fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,`reseller-dashboard-${theme}-full.png`),Buffer.from(data,"base64"));
+            console.log("Reseller dashboard height",theme,cssContentSize.height);
+            assert.deepEqual(await ev(`(()=>{
+              const row=[...document.querySelectorAll('.reseller-analytics .analysis-panel')].map(e=>Math.round(e.getBoundingClientRect().height));
+              const art=[...document.querySelectorAll('.reseller-kpis img')];
+              const sidebar=getComputedStyle(document.querySelector('.workspace-sidebar'),'::before');
+              const clearance=art.every(img=>{
+                const bounds=new Range();bounds.selectNodeContents(img.parentElement.querySelector('.ds-metric-value'));
+                const r=bounds.getBoundingClientRect(), artwork=img.getBoundingClientRect();
+                return r.right<=artwork.left+.5 && r.bottom<=img.parentElement.getBoundingClientRect().bottom;
+              });
+              return [new Set(row).size,art.length,art.every(img=>img.naturalWidth>0),
+                sidebar.backgroundImage.includes('fleet-highway'),sidebar.pointerEvents,document.querySelectorAll('.reseller-stock-track').length,clearance];
+            })()`),[1,4,true,true,"none",4,true]);
+          }
+        }
+      }
+      await view(1366,641);
+      await wait("reseller donut visible","!!document.querySelector('path.recharts-sector')");
+      const point=await ev(`(()=>{
+        const path=document.querySelector('path.recharts-sector'), r=path.getBoundingClientRect();
+        for(let y=r.top+3;y<r.bottom;y+=3) for(let x=r.left+3;x<r.right;x+=3)
+          if(document.elementFromPoint(x,y)===path) return {x,y};
+      })()`);
+      assert.ok(point);
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...point});
+      await wait("reseller donut tooltip",`document.querySelector('.analysis-donut-tooltip-slot .analysis-tooltip')?.innerText.includes('Business')`);
+      assert.equal(await ev("document.querySelector('.analysis-tooltip').getBoundingClientRect().top>=document.querySelector('.analysis-donut-total').getBoundingClientRect().bottom"),true);
+      await screenshot("reseller-chart-hover-dark");
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+      for(const theme of ["light","dark"]){
+        await setTheme(theme);
+        for(const [index,label] of ["Business","Active"].entries()){
+          const target=await ev(`(()=>{
+            const shape=document.querySelectorAll('[data-platform-chart=donut]')[${index}].querySelector('path.recharts-sector');
+            const r=shape.getBoundingClientRect();
+            for(let y=r.top+3;y<r.bottom;y+=3) for(let x=r.left+3;x<r.right;x+=3)
+              if(document.elementFromPoint(x,y)===shape) return {x,y};
+          })()`);
+          assert.ok(target,label);
+          await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...target});
+          const tooltip=`document.querySelectorAll('.analysis-donut-tooltip-slot')[${index}]?.querySelector('.analysis-tooltip')`;
+          await wait(label+" reseller tooltip",`${tooltip}?.innerText.includes(${JSON.stringify(label)}) &&
+            ${tooltip}.innerText.includes('2 (66.7%)')`);
+          assert.equal(await ev(`${tooltip}.getBoundingClientRect().top >= document.querySelectorAll('.analysis-donut-total')[${index}].getBoundingClientRect().bottom`),true);
+          await screenshot(`reseller-donut-${index}-hover-${theme}`);
+          await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
+        }
+      }
+      assert.equal(await ev("document.querySelectorAll('[aria-label=\"Recent Activity\"] li').length"),5);
+      const dashboardActivity=await ev("document.querySelector('[aria-label=\"Recent Activity\"] ul').innerText");
+      await ev("document.querySelector('[aria-label=\"Recent Activity\"]').scrollIntoView({block:'end'})");
+      await screenshot("reseller-activity-preview");
+      await ev(button("View All Activity")+".click()");
+      await wait("reseller activity page one","document.querySelectorAll('dialog[open] li').length===25");
+      await screenshot("reseller-activity-drawer");
+      await ev("[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Next').click()");
+      await wait("reseller activity page two","document.querySelectorAll('dialog[open] li').length===3");
+      await keyPress("Escape",27);
+      await wait("reseller activity drawer closes","!document.querySelector('dialog[open]')");
+      emptyResellerDashboard=true;
+      await go("/reseller/dashboard");
+      await wait("reseller zero stock",has("No GPS devices in reseller stock."));
+      assert.equal(await ev("document.querySelectorAll('[data-platform-chart=donut], .reseller-stock-track').length"),0);
+      await screenshot("reseller-dashboard-zero");
+      emptyResellerDashboard=false;
+      largeResellerDashboard=true;
+      await go("/reseller/dashboard");
+      await wait("reseller larger counts","document.querySelectorAll('.reseller-large-metric').length===4");
+      assert.equal(await ev(`[...document.querySelectorAll('.reseller-large-metric')].every(value=>{
+        const bounds=new Range();bounds.selectNodeContents(value);
+        const r=bounds.getBoundingClientRect(), card=value.closest('.ds-metric');
+        return r.right<=card.querySelector('img').getBoundingClientRect().left+.5 && r.bottom<=card.getBoundingClientRect().bottom;
+      })`),true);
+      await screenshot("reseller-dashboard-large-counts");
+      largeResellerDashboard=false;
+      for(const [name,route,text] of [
+        ["customers","customers","Reseller customer fixture"],["onboarding","customers/new","Customer Type"],
+        ["customer-detail","customers/8","Customer Overview"],["inventory","inventory","Search Devices"],
+        ["settings","settings","Brand Identity"],["customers-empty","customers?q=missing","No customers match your filters."],
+        ["customers-error","customers?q=failure","Customer directory temporarily unavailable."],
+      ]){
+        await go("/reseller/"+route);
+        await wait("reseller "+name,has(text));
+        for(const theme of ["light","dark"]){
+          await setTheme(theme);
+          await wait("reseller capture theme",`document.documentElement.dataset.theme==='${theme}'`);
+          assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,name);
+          await screenshot(`reseller-${name}-${theme}-1366x641`);
+        }
+        if(name==="inventory"){
+          await wait("history button",`!!${button("History")}`);
+          await ev(button("History")+".click()");
+          await wait("history drawer data",has("Customer Allocation History")+" && "+has("UTC"));
+          await screenshot("reseller-inventory-history-dark");
+          await keyPress("Escape",27);
+        }
+        if(name==="settings"){
+          const activity='document.querySelector(\'[aria-label="Recent Activity"]\')';
+          const drawer="document.querySelector('dialog[open]')";
+          const historyNext="[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Next')";
+          assert.equal(await ev(activity+".querySelectorAll('li').length"),5);
+          assert.equal(await ev(activity+".querySelector('ul').innerText"),dashboardActivity);
+          assert.deepEqual(await ev(`[...${activity}.querySelectorAll('time')].map(time=>[time.dateTime,time.textContent.includes('UTC')])`),
+            Array.from({length:5},()=>["2026-01-01T00:00:00Z",true]));
+          for(const theme of ["light","dark"]){
+            await setTheme(theme);
+            await ev(activity+".scrollIntoView({block:'end'})");
+            assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true);
+            await screenshot("reseller-settings-activity-"+theme);
+          }
+          const requestCount=resellerActivityRequests.length;
+          await ev(button("View All Activity")+".focus()");
+          await ev(button("View All Activity")+".click()");
+          await wait("settings first activity page",drawer+"?.querySelectorAll('li').length===25");
+          assert.equal(resellerActivityRequests.length,requestCount);
+          await screenshot("reseller-settings-activity-drawer");
+          resellerActivityMode="error";
+          await ev(historyNext+".click()");
+          await wait("settings activity error",has("Activity temporarily unavailable."));
+          resellerActivityMode="normal";
+          await ev(button("Retry")+".click()");
+          await wait("settings second activity page",drawer+"?.querySelectorAll('li').length===3");
+          await keyPress("Escape",27);
+          await wait("settings history closed and focus restored",`!${drawer} && document.activeElement===${button("View All Activity")}`);
+          resellerActivityMode="empty";
+          await go("/reseller/settings");
+          await wait("settings empty activity",has("No activity recorded."));
+          await ev(button("View All Activity")+".click()");
+          await wait("settings empty history",drawer+"?.innerText.includes('No activity recorded.')");
+          await keyPress("Escape",27);
+          resellerActivityMode="normal";
+          await go("/reseller/settings");
+          await wait("settings activity restored",activity+"?.querySelectorAll('li').length===5");
+          await cdp("Page.enable");
+          await cdp("Page.setInterceptFileChooserDialog",{enabled:true});
+          const hit=async expression=>{
+            const point=await ev(`(()=>{
+              const element=${expression};element.scrollIntoView({block:'center'});
+              const rect=element.getBoundingClientRect();
+              return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)};
+            })()`);
+            await clickPoint(point);
+          };
+          const expectPicker=async(label,activate)=>{
+            const before=fileChoosers.length;
+            await activate();
+            for(let attempt=0;attempt<20&&fileChoosers.length===before;attempt++) await new Promise(resolve=>setTimeout(resolve,20));
+            assert.equal(fileChoosers.length,before+1,label);
+          };
+          for(const theme of ["light","dark"]){
+            await setTheme(theme);
+            await ev("document.querySelector('.reseller-file-row').parentElement.scrollIntoView({block:'center'})");
+            assert.equal(await ev("document.querySelectorAll('.reseller-file-row input[type=file]').length"),3);
+            assert.equal(await ev("document.querySelectorAll('.reseller-file-row [aria-live=polite]').length"),3);
+            await screenshot(`reseller-brand-images-${theme}`);
+            if(theme==="light"){
+              for(let index=0;index<3;index++){
+                const row=`document.querySelectorAll('.reseller-file-row')[${index}]`;
+                const before=fileChoosers.length;
+                await hit(row+".querySelector(':scope > span')");
+                await hit(row+".querySelector('[aria-live=polite]')");
+                assert.equal(fileChoosers.length,before,"Light theme field heading and placeholder");
+                await expectPicker("Light theme Choose File",()=>hit(row+".querySelector('.reseller-file-trigger')"));
+              }
+            }
+          }
+          for(const [index,kind] of ["logo","dark-logo","favicon"].entries()){
+            await wait("brand file controls available","document.querySelectorAll('.reseller-file-row input[type=file]').length===3");
+            const row=`document.querySelectorAll('.reseller-file-row')[${index}]`;
+            const choose=row+".querySelector('.reseller-file-trigger')";
+            const before=fileChoosers.length;
+            await hit(row+".querySelector(':scope > span')");
+            await hit(row+".querySelector('[aria-live=polite]')");
+            const blank=await ev(`(()=>{
+              const form=${row}, rect=form.getBoundingClientRect();
+              const point={x:Math.round(rect.x+2),y:Math.round(rect.y+2)};
+              return document.elementFromPoint(point.x,point.y)===form?point:null;
+            })()`);
+            assert.ok(blank,"Blank point belongs to the form padding");
+            await clickPoint(blank);
+            assert.equal(fileChoosers.length,before,kind+" heading, placeholder and padding");
+            await expectPicker(kind+" pointer activation",()=>hit(choose));
+            assert.equal(await ev(row+".querySelector('[aria-live=polite]').textContent"),"No file chosen");
+            await ev(choose+".focus()");
+            await keyPress("Tab",9,8);
+            await keyPress("Tab",9);
+            await wait("brand file keyboard focus",choose+".matches(':focus:focus-visible')");
+            for(const [key,code,keyCode,text] of [["Enter","Enter",13,"\r"],[" ","Space",32," "]]){
+              await expectPicker(kind+" "+code,async()=>{
+                await cdp("Input.dispatchKeyEvent",{type:"keyDown",key,code,windowsVirtualKeyCode:keyCode,text});
+                await cdp("Input.dispatchKeyEvent",{type:"keyUp",key,code,windowsVirtualKeyCode:keyCode});
+              });
+            }
+            await ev(`(()=>{
+              const input=document.querySelectorAll('.reseller-file-row input[type=file]')[${index}];
+              const files=new DataTransfer();
+              files.items.add(new File([new Uint8Array([137,80,78,71])], 'fixture-${kind}.png', {type:'image/png'}));
+              input.files=files.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+            })()`);
+            await wait("selected filename "+kind,has("fixture-"+kind+".png"));
+            if(index===0) await screenshot("reseller-brand-images-selected");
+            const afterSelection=fileChoosers.length;
+            await hit(row+".querySelector('[aria-live=polite]')");
+            await hit(row+".querySelector('button[type=submit]')");
+            await wait("brand upload feedback",has("Brand asset uploaded successfully."));
+            assert.equal(resellerAssets.has(kind),true);
+            const remove=`[...${row}.querySelectorAll('button')].find(button=>button.textContent==='Remove')`;
+            await wait("remove brand asset control","!!"+remove);
+            await ev("window.confirm=()=>true");
+            await hit(remove);
+            await wait("brand removal feedback",has("Brand asset removed successfully."));
+            assert.equal(resellerAssets.has(kind),false);
+            assert.equal(fileChoosers.length,afterSelection,kind+" filename, Upload and Remove");
+          }
+          await cdp("Page.setInterceptFileChooserDialog",{enabled:false});
+        }
+        await view(390,800);
+        assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`Reseller mobile overflow on ${name}`);
+        await view(1366,641);
+      }
+      await go("/reseller/dashboard");
+      await wait("reseller dashboard returned",has("Ready and Available GPS Devices"));
+      await ev("document.querySelector('[aria-label=\"Collapse sidebar\"]').click()");
+      await screenshot("reseller-sidebar-collapsed");
+      await ev("document.querySelector('[aria-label=\"Expand sidebar\"]').click()");
+      await view(390,800);
+      await ev("document.querySelector('[aria-label=\"Open sidebar\"]').click()");
+      await wait("reseller mobile drawer","document.querySelector('#workspace-navigation-drawer').open");
+      await screenshot("reseller-mobile-navigation");
+      await keyPress("Escape",27);
+      await view(1280);
+      for(const type of ["business","personal"]){
+        await go("/reseller/customers/new");
+        await wait("reseller onboarding form",has("Customer Type"));
+        if(type==="personal") await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.textContent.trim().startsWith('Personal')).click()");
+        for(const [name,value] of Object.entries({name:"Browser "+type,adminFullName:"Browser Fixture Admin",
+          adminEmail:`browser-${type}@example.test`})){
+          await ev(`(()=>{
+            const input=document.querySelector('input[name=${JSON.stringify(name)}]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+          })()`);
+        }
+        await ev(button("Create Customer")+".click()");
+        await wait("reseller "+type+" onboarding completion",has(type==="personal"?"Personal Customer Created":"Business Customer Created"));
+        await wait("reseller manual invitation fallback",has("Copy Invitation Token"));
+        await screenshot(`reseller-onboarding-${type}-complete`);
+        await ev(button("View Customer")+".click()");
+        await verifyPage("Customer Details","/reseller/customers");
+      }
+      resellerContrastFixture=true;
+      await go("/reseller/dashboard");
+      await wait("bright reseller fixture uploaded","getComputedStyle(document.querySelector('.reseller-branded')).getPropertyValue('--brand-highlight').trim()==='#f8fa00'");
+      await wait("bright reseller dashboard loaded",has("Ready and Available GPS Devices"));
+      await view(1366,641);
+      await setTheme("light");
+      await wait("reseller light theme","document.documentElement.dataset.theme==='light'");
+      assert.equal(await ev("getComputedStyle(document.querySelector('.workspace-brand-row')).backgroundColor"),"rgba(0, 0, 0, 0)");
+      const contrast=await ev(`(()=>{
+        const sidebar=document.querySelector('.workspace-sidebar'), active=sidebar.querySelector('[aria-current=page]');
+        const context=document.createElement('canvas').getContext('2d');
+        const swatch=sidebar.appendChild(document.createElement('span'));
+        const lum=color=>{
+          context.fillStyle=color;context.fillRect(0,0,1,1);
+          const [r,g,b]=[...context.getImageData(0,0,1,1).data].slice(0,3).map(byte=>{
+            const c=byte/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+          });
+          return .2126*r+.7152*g+.0722*b;
+        };
+        const foreground=lum(getComputedStyle(active).color);
+        const ratios=['--reseller-nav-active','--reseller-nav-base'].map(token=>{
+          swatch.style.backgroundColor='var('+token+')';
+          return (foreground+.05)/(lum(getComputedStyle(swatch).backgroundColor)+.05);
+        });
+        swatch.remove();return Math.min(...ratios);
+      })()`);
+      assert.ok(contrast>=4.5,`Reseller bright-brand navigation contrast: ${contrast}`);
+      await screenshot("reseller-light-sidebar-bright-brand");
+      await view(390,800);
+      await ev("document.querySelector('[aria-label=\"Open sidebar\"]').click()");
+      await wait("light reseller navigation drawer","document.querySelector('#workspace-navigation-drawer').open");
+      assert.equal(await ev("getComputedStyle(document.querySelector('#workspace-navigation-drawer > div')).backgroundColor"),"rgba(0, 0, 0, 0)");
+      await screenshot("reseller-light-sidebar-mobile");
+      await keyPress("Escape",27);
+      resellerContrastFixture=false;
+      await view(1280);
+    }
+
+    unreadCount=3;
+    if(process.env.STEP435_CUSTOMER_VISUAL){
+      const baseline=process.env.STEP435_CUSTOMER_VISUAL==="before";
+      for(const type of ["business","personal"]){
+        const personal=type==="personal";
+        for(const slug of [null,personal?"fleetorbit":"tracknova"]){
+          tenantBrand=slug?fixtureBrand(slug):null;
+          profiles.tenant={...profiles.tenant,customerType:type,role:"tenant_admin",resellerSlug:slug};
+          await seed("tenant");
+          const routes=["dashboard","vehicles","devices","reports","alerts","notifications","account","billing",...(!personal?["fleet","users"]:[])];
+          await view(1366,641);
+          for(const route of slug?["dashboard"]:routes){
+            await go("/"+route);
+            await wait("customer page "+route,"!!document.querySelector('main h1')");
+            for(const theme of ["light","dark"]){
+              await setTheme(theme);
+              await wait("customer theme "+theme,`document.documentElement.dataset.theme==='${theme}'`);
+              if(route==="vehicles")await wait("fixture vehicle",has("Courier Van"));
+              if(route==="devices")await wait("fixture device",has("Courier GPS"));
+              if(!baseline){
+                assert.equal(await ev("!!document.querySelector('.customer-page-header h1')"),true);
+                assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,route);
+              }
+              await screenshot(`${type}-${slug??"sna"}-${route}-${theme}-1366x641`);
+            }
+          }
+          if(!baseline&&!slug){
+            const fill=(selector,value)=>ev(`(()=>{const field=document.querySelector(${JSON.stringify(selector)});
+              Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(field,${JSON.stringify(value)});
+              field.dispatchEvent(new Event("input",{bubbles:true}));})()`);
+            await go("/dashboard");
+            const gpsMetric="document.querySelector('.customer-dashboard-kpis > :last-child .ds-metric-value')";
+            const freshness="document.querySelector('.customer-dashboard-actions time')";
+            const refresh=button("Refresh");
+            await wait("completed dashboard refresh",`Boolean(${freshness}) && ${gpsMetric}?.textContent==='1'`);
+            const successfulAt=await ev(freshness+".dateTime");
+            customerVehicleMode="error";
+            const beforeRefresh=vehicleRequests;
+            await ev(`(()=>{const button=${refresh};button.click();button.click();})()`);
+            await wait("failed dashboard refresh",has("Vehicle data temporarily unavailable."));
+            assert.equal(vehicleRequests-beforeRefresh,1);
+            assert.equal(await ev(freshness+".dateTime"),successfulAt);
+            for(const theme of ["light","dark"]){
+              await setTheme(theme);
+              await wait("dashboard error theme",`document.documentElement.dataset.theme==='${theme}'`);
+              assert.equal(await ev(`${gpsMetric}.textContent==='Unavailable' && ${gpsMetric}.dataset.valueKind==='text'`),true);
+              const fits=await ev(`(()=>{const value=${gpsMetric};const range=new Range();range.selectNodeContents(value);
+                return range.getBoundingClientRect().right < value.parentElement.querySelector('img').getBoundingClientRect().left;})()`);
+              assert.equal(fits,true);
+              await screenshot(type+"-gps-unavailable-"+theme);
+            }
+            for(const [mode,label] of [["unknown","Unknown"],["mixed","Unknown"],["offline","0"],["no-gps","No GPS"],["empty","0"],["large","12345"],["uploaded","2"]]){
+              customerVehicleMode=mode;
+              await ev(refresh+".click()");
+              await wait("dashboard connectivity "+mode,`${gpsMetric}?.textContent===${JSON.stringify(label)} && ${freshness}?.dateTime!==${JSON.stringify(successfulAt)}`);
+              if(mode==="large"){
+                await screenshot(type+"-large-kpi");
+                const panel="document.querySelector('[aria-label=\"Vehicle shortcuts\"]').parentElement.parentElement";
+                const pageSize=personal?3:5;
+                assert.equal(await ev(panel+".querySelectorAll('li').length"),pageSize);
+                await ev(`${panel}.querySelector('[aria-label="Dashboard Vehicles Pagination"] button:last-child').click()`);
+                await wait("last dashboard record",`${panel}.innerText.includes('Vehicle ID #12354')`);
+                const search='input[type="search"]';
+                for(const query of ["SNA-101","hiace","12354"]){
+                  await fill(search,query);
+                  await wait("dashboard search "+query,`${panel}.innerText.includes(${JSON.stringify(query==="hiace"?"Courier Van":query)})`);
+                }
+                assert.equal(await ev(panel+".querySelectorAll('li').length"),1);
+                assert.match(await ev(panel+".innerText"),/Showing 1 of 12,345 vehicles/);
+                await fill(search,"missing fixture");
+                await wait("dashboard search no results",has("No vehicles match your search."));
+                await fill(search,"");
+                await wait("dashboard search reset",`${panel}.innerText.includes('Vehicle ID #10')`);
+              }
+              if(mode==="uploaded"){
+                await wait("dashboard authenticated image","document.querySelector('.customer-vehicle-photo')?.naturalWidth===32");
+                await screenshot(type+"-dashboard-imagery");
+                await go("/vehicles");
+                await wait("directory authenticated image","document.querySelector('.customer-vehicle-photo')?.naturalWidth===32");
+                await screenshot(type+"-directory-imagery");
+              }
+            }
+            customerVehicleMode="default";
+            customerReportMode="error";
+            await go("/reports");
+            await wait("report filters",`Boolean(${button("Apply Filters")})`);
+            await ev(button("Apply Filters")+".click()");
+            await wait("report error",has("Historical telemetry is temporarily unavailable."));
+            customerReportMode="active";
+            await ev(button("Refresh")+".click()");
+            await wait("report retry populated",has("Fixture Report Vehicle"));
+            for(const label of ["Stops","Mileage","Fleet activity"]){
+              await ev(button(label)+".click()");
+              await wait("report populated "+label,has("Fixture Report Vehicle"));
+            }
+            customerReportMode="empty";
+            await ev(button("Refresh")+".click()");
+            await wait("empty report",has("No records for the selected vehicles and dates."));
+            customerBillingMode="error";
+            await go("/billing");
+            await wait("billing failure",has("Customer billing fixture unavailable."));
+            customerBillingMode="active";
+            await ev(button("Retry Subscription")+".click()");
+            await ev(button("Retry Invoices")+".click()");
+            await wait("billing retries recover",has("Fixture Active Plan")+" && "+has("USD 100.00"));
+            await ev(button("FIXTURE-001")+".click()");
+            await wait("customer invoice detail",has("Fixture service"));
+            await screenshot(type+"-populated-billing");
+            customerBillingMode="empty";
+            await go("/alerts/events/1");
+            await wait("alert detail data",has("Fixture Alert")+" && "+has("UTC"));
+            await screenshot(type+"-alert-details");
+            await go("/billing/invoices/1/print");
+            await wait("canonical customer invoice",has("FIXTURE-001")+" && "+has("Print Invoice"));
+            await screenshot(type+"-invoice-print");
+            await go("/account");
+            const profileField='input[autocomplete="name"]';
+            await wait("profile form ready",`Boolean(document.querySelector(${JSON.stringify(profileField)}))`);
+            await fill(profileField,"Rejected Profile");
+            await ev(button("Save Profile")+".click()");
+            await wait("profile validation feedback",has("Profile validation fixture."));
+            await fill(profileField,"Updated Fixture Customer");
+            await ev(button("Save Profile")+".click()");
+            await wait("profile saved",has("Profile saved."));
+            await go("/account");
+            await wait("profile value survived refresh",`document.querySelector(${JSON.stringify(profileField)})?.value==='Updated Fixture Customer'`);
+            if(!personal){
+              await go("/fleet");
+              await wait("fleet directory loaded",has("Deliveries")+" && "+has("Fixture Driver"));
+              await ev(button("Create Group")+".click()");
+              await wait("group form open","!!document.querySelector('dialog[open] input[name=name]')");
+              await fill('dialog[open] input[name=name]',"Airport Routes");
+              await ev("document.querySelector('dialog[open] form').requestSubmit()");
+              await wait("group creation feedback",has("Vehicle group created.")+" && "+has("Airport Routes"));
+              await ev(button("Add Driver")+".click()");
+              await wait("driver form open","!!document.querySelector('dialog[open] input[name=fullName]')");
+              await fill("dialog[open] input[name=fullName]","Fixture Relief Driver");
+              await ev("document.querySelector('dialog[open] form').requestSubmit()");
+              await wait("driver creation feedback",has("Driver added.")+" && "+has("Fixture Relief Driver"));
+              await go("/users");
+              await wait("user directory loaded",has("Company Users"));
+              await ev(button("Add User")+".click()");
+              await wait("user form open","!!document.querySelector('dialog[open] input[type=email]')");
+              await fill("dialog[open] input[name=fullName]","Fixture New Viewer");
+              await fill("dialog[open] input[name=email]","taken@example.test");
+              await fill("dialog[open] input[name=password]","disposable-browser-only");
+              await ev("document.querySelector('dialog[open] form').requestSubmit()");
+              await wait("duplicate user validation",has("Email already exists."));
+              await fill("dialog[open] input[name=email]","new-viewer@example.test");
+              await ev("document.querySelector('dialog[open] form').requestSubmit()");
+              await wait("user creation feedback",has("Fixture New Viewer was added."));
+            }
+            await go("/vehicles");
+            await wait("vehicle directory",has("Courier Van"));
+            assert.equal(await ev("!!document.querySelector('main ul img, main table') || document.querySelectorAll('main li').length===2"),true);
+            await ev(button("Add Vehicle")+".click()");
+            await wait("vehicle editor","!!document.querySelector('dialog[open] input[type=file]')");
+            assert.equal(await ev("document.querySelector('dialog[open] input[type=file]').hidden"),true);
+            await cdp("Page.enable");
+            await cdp("Page.setInterceptFileChooserDialog",{enabled:true});
+            const chooserCount=fileChoosers.length;
+            await ev("[...document.querySelectorAll('dialog[open] p')].find(p=>p.textContent==='Upload Image').click()");
+            assert.equal(fileChoosers.length,chooserCount);
+            await clickPoint(await ev(`(()=>{const target=${button("Choose File")};target.scrollIntoView({block:"center"});
+              const {x,y,width,height}=target.getBoundingClientRect();return {x:x+width/2,y:y+height/2};})()`));
+            for(let attempt=0;attempt<20&&fileChoosers.length===chooserCount;attempt++) await new Promise(resolve=>setTimeout(resolve,20));
+            assert.equal(fileChoosers.length,chooserCount+1);
+            await cdp("Page.setInterceptFileChooserDialog",{enabled:false});
+            await keyPress("Escape",27);
+            await wait("vehicle editor dismissed","!document.querySelector('dialog[open]')");
+            for(const [width,height] of [[390,844],[768,900],[1024,768],[1280,720],[1366,768],[1440,900],[1648,928],[1920,1080]]){
+              await view(width,height);
+              await go(width<=768?"/vehicles":"/dashboard");
+              await wait("customer responsive page","!!document.querySelector('.customer-page-header h1')");
+              assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,type+" "+width);
+              await screenshot(`${type}-${width}x${height}-responsive`);
+            }
+          }
+        }
+      }
+      await view(1280);
+    }
+    for(const [type,role,slug] of [
+      ["business","tenant_admin","tracknova"],["business","manager","fleetorbit"],
+      ["business","viewer",null],["personal","tenant_admin","tracknova"],
+    ]){
+      const personal=type==="personal";
+      tenantBrand=slug?fixtureBrand(slug):null;
+      profiles.tenant={...profiles.tenant,customerType:type,role,resellerSlug:slug,tenantName:personal?"Fixture Personal":"Fixture Logistics"};
+      await seed("tenant");
+      await go("/dashboard");
+      await verifyPage(personal?"My Dashboard":"Fleet Dashboard","/dashboard");
+      assert.equal(await ev("!!document.querySelector('.platform-search-trigger')"),false);
+      const destinations=await ev("[...document.querySelectorAll('aside nav a')].map(a=>a.pathname)");
+      assert.equal(destinations.includes("/fleet"),!personal);
+      assert.equal(destinations.includes("/users"),!personal&&role==="tenant_admin");
+      assert.equal(destinations.includes("/billing"),role==="tenant_admin");
+      for(const href of ["/vehicles","/tracking","/devices","/reports","/alerts","/notifications","/account"]) assert.ok(destinations.includes(href),href);
+      await wait("tenant unread count",`!!document.querySelector('summary[aria-label="Notifications, 3 unread"]')`);
+      await ev("document.querySelector('summary[aria-label=\"Notifications, 3 unread\"]').focus()");
+      await ev("document.querySelector('summary[aria-label=\"Notifications, 3 unread\"]').click()");
+      await wait("notification history opens",has("No notifications yet."));
+      await keyPress("Escape",27);
+      await wait("notification escape closes panel",`!document.querySelector('summary[aria-label="Notifications, 3 unread"]').parentElement.open`);
+      if(slug) await wait("authenticated tenant brand",`document.querySelector('aside img[src*="/${slug}/assets/logo"]')?.naturalWidth>0`);
+      await go("/tracking");
+      await verifyPage(personal?"My Tracking":"Live Fleet Tracking","/tracking");
+      assert.equal(await ev("document.querySelector('#workspace-content').dataset.layout"),"map");
+      assert.equal(await ev("document.querySelectorAll('main').length"),1);
+      if(role==="tenant_admin") await screenshot(`shell-${type}-tracking-1280`);
+      if(process.env.STEP435_CUSTOMER_VISUAL==="after"){
+        await go("/dashboard");
+        await wait("dashboard shortcuts ready",has("View All Vehicles"));
+        const shortcuts="[...document.querySelectorAll('[aria-label=\"Vehicle shortcuts\"] a')].map(a=>a.pathname)";
+        assert.deepEqual(await ev(shortcuts),["/tracking","/vehicles","/devices",...(role==="tenant_admin"?["/billing"]:[])]);
+        await go("/vehicles");
+        await wait("role vehicle directory loaded",has("Courier Van"));
+        assert.equal(await ev(`Boolean(${button("Add Vehicle")})`),role!=="viewer");
+      }
+    }
+    await go("/platform/vehicles");
+    await wait("tenant cannot open platform vehicle directory",at("/platform/login"));
+    assert.equal(await ev("!!document.querySelector('.platform-search-trigger')"),false);
+    await seed("platform");
+    await view(1280);
+    await go("/platform/dashboard");
+    const searchTrigger="document.querySelector('.platform-search-trigger')";
+    const searchDialog="document.querySelector('.platform-search-dialog')";
+    const searchField=searchDialog+"?.querySelector('input')";
+    const typeSearch=async query=>{
+      await ev(`${searchField}.focus(); ${searchField}.select();`);
+      await cdp("Input.insertText",{text:query});
+    };
+    await wait("platform search header","!!"+searchTrigger);
+    for(const theme of ["light","dark"]){
+      await setTheme(theme);
+      await ev(searchTrigger+".click()");
+      await wait("search modal focus",`${searchDialog}.matches(':modal') && document.activeElement===${searchField}`);
+      await wait("empty query guidance",has("Enter at least two characters"));
+      await screenshot(`search-${theme}-empty`);
+      await typeSearch("fixture");
+      await wait("search is loading",has("Searching records"));
+      await wait("grouped results",has("Search fixture vehicle")+" && "+has("Search fixture SIM"));
+      await screenshot(`search-${theme}-results`);
+      await keyPress("Escape",27);
+      await wait("focus restored to search trigger",`!${searchDialog}.open && document.activeElement===${searchTrigger}`);
+    }
+    await keyPress("k",75,2);
+    await wait("shortcut opens search",searchDialog+".open");
+    const before=searchRequests.length;
+    await typeSearch("slow");
+    await wait("waiting for slow search",has("Searching records"));
+    await new Promise(resolve=>setTimeout(resolve,390));
+    await typeSearch("fi");
+    await typeSearch("fixture");
+    await wait("new search wins",has("Search fixture vehicle"));
+    await new Promise(resolve=>setTimeout(resolve,450));
+    assert.deepEqual(searchRequests.slice(before),["slow","fixture"]);
+    assert.equal(await ev(has("Stale search result")),false);
+    await keyPress("ArrowDown",40);
+    await wait("keyboard selects first result",`!!${searchField}.getAttribute('aria-activedescendant')`);
+    await keyPress("Enter",13);
+    await wait("vehicle search opens exact record filter",`location.pathname==='/platform/vehicles' && location.search==='?vehicleId=12'`);
+    await keyPress("k",75,4);
+    await wait("Meta shortcut opens search",searchDialog+".open");
+    await typeSearch("error");
+    await wait("search error",has("Search is temporarily unavailable"));
+    await screenshot("search-dark-error");
+    await ev(button("Retry")+".click()");
+    await wait("no result after retry",has("No matching records."));
+    await ev(searchDialog+".click()");
+    await wait("outside click closes search","!"+searchDialog+".open");
+    await view(390);
+    await setTheme("light");
+    await ev(searchTrigger+".click()");
+    await typeSearch("fixture");
+    await wait("mobile search results",has("Search fixture SIM"));
+    await screenshot("search-light-mobile-390");
+    await ev(`${searchDialog}.querySelector('[aria-label="Clear search"]').click()`);
+    await wait("clear restores search guidance",has("Enter at least two characters"));
+    await typeSearch("fixture");
+    await wait("mobile search repopulates",has("Search fixture SIM"));
+    await ev(`${searchDialog}.querySelector('a[href="/platform/connectivity?simId=11"]').click()`);
+    await wait("SIM search opens the exact SIM",`location.pathname==='/platform/connectivity' && location.search==='?simId=11'`);
+    await wait("selected SIM details loaded",has("SIM 11 Detail"));
+    await view(1280);
+    if(process.env.SNA_VISUAL_PHASE==="after"&&process.env.STEP435_SHELL_SCREENSHOTS){
+      await go("/platform/dashboard");
+      await wait("dashboard for collapsed sidebar capture",has("Current Provisioning Distribution"));
+      await setTheme("dark");
+      await ev("document.querySelector('[aria-label=\"Collapse sidebar\"]').click()");
+      await wait("collapsed sidebar for capture","!!document.querySelector('[aria-label=\"Expand sidebar\"]')");
+      await screenshot("shell-platform-collapsed-dark-1280");
+      await ev("document.querySelector('[aria-label=\"Expand sidebar\"]').click()");
+    }
+    const platformViews = [
+      ["dashboard","Current Provisioning Distribution"],["customers","Directory fixture"],["tenants/9","Ownership and Fleet"],
+      ["vehicles?gps=installed","Vehicle fixture"],["resellers","Fixture Reseller"],["resellers/8?section=inventory","GPS Inventory Assignment"],
+      ["devices","000-browser-fixture"],["devices?deviceId=10","Device Details"],["connectivity","Fixture SIM"],["operations","Unverified Legacy Mapping"],
+      ["health","GPS Provisioning Worker"],["audit","Event Time (UTC)"],["billing","PKR 900.00"],
+      ["alerts","Geofence Synchronization"],["tenants/new","Customer Type"],
+    ];
+    for(const [route,marker] of platformViews) {
+      await go("/platform/"+route);
+      await wait("redesigned platform "+route,has(marker));
+      const name=route.replace(/[^a-z0-9]+/gi,"-");
+      for(const [width,theme] of [[390,"light"],[768,"system"],[1024,"light"],[1280,"light"],[1280,"dark"],[1920,"dark"]]){
+        await view(width);
+        await setTheme(theme);
+        assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true,`${route} at ${width}`);
+        if(width===1280 || (width===390&&["dashboard","customers","operations"].includes(route))) {
+          await screenshot(`platform-${name}-${theme}-${width}`);
+        }
+      }
+    }
+    await go("/platform/customers?resellerId=8");
+    const mainCombobox="document.querySelector('main [role=combobox]')";
+    await wait("reseller name restored",`${mainCombobox}.value==='Fixture Reseller'`);
+    await ev(`${mainCombobox}.focus(); ${mainCombobox}.click()`);
+    await wait("reseller search results","!!document.querySelector('main [role=listbox] [role=option]')");
+    await screenshot("platform-searchable-reseller-selector");
+    await keyPress("ArrowDown",40);
+    await keyPress("Enter",13);
+    await wait("reseller filter value preserved","new URLSearchParams(location.search).get('resellerId')==='8'");
+    await go("/platform/audit");
+    const typeCombobox=async(index,value)=>ev(`(()=>{const el=document.querySelectorAll('main [role=combobox]')[${index}];
+      el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});
+      el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait("audit directory filters","document.querySelectorAll('main [role=combobox]').length===2");
+    await typeCombobox(0,"9087");
+    await wait("exact historical customer lookup",has("Customer ID #9087"));
+    await keyPress("ArrowDown",40);
+    await keyPress("Enter",13);
+    await wait("exact audit customer selected","document.querySelector('input[name=tenantId]').value==='9087'");
+    await typeCombobox(1,"903");
+    await wait("exact historical reseller lookup",has("Reseller ID #903"));
+    await keyPress("ArrowDown",40);
+    await keyPress("Enter",13);
+    await wait("exact audit reseller selected","document.querySelector('input[name=resellerId]').value==='903'");
+    await ev(button("Apply Filters")+".click()");
+    for(let attempt=0;attempt<30&&auditFilters?.tenantId!=="9087";attempt++) await new Promise(resolve=>setTimeout(resolve,20));
+    assert.equal(auditFilters?.tenantId,"9087");
+    assert.equal(auditFilters?.resellerId,"903");
+    for(const theme of ["light","dark"]){
+      await view(1366,641);
+      await setTheme(theme);
+      await wait("audit rendered theme",`document.documentElement.dataset.theme==='${theme}'`);
+      await screenshot("feature-preservation-audit-"+theme);
+    }
+    await go("/platform/devices?deviceId=10");
+    const allocationLookup=`${button("Allocate to Customer")}?.closest("section").querySelector("[role=combobox]")`;
+    await wait("allocation selector ready",`Boolean(${allocationLookup} && !${allocationLookup}.disabled)`);
+    await ev(`(()=>{const el=${allocationLookup};el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'legacy-target');
+      el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await wait("allocation lookup returns slug and type",has("Allocation Fixture (Business, legacy-target)"));
+    await keyPress("ArrowDown",40);
+    await keyPress("Enter",13);
+    await wait("eligible customer enables allocation",`Boolean(${button("Allocate to Customer")} && !${button("Allocate to Customer")}.disabled)`);
+    for(const theme of ["light","dark"]){
+      await setTheme(theme);
+      await wait("device allocation theme",`document.documentElement.dataset.theme==='${theme}'`);
+      await ev(button("Allocate to Customer")+".scrollIntoView({block:'center'})");
+      await screenshot("feature-preservation-allocation-"+theme);
+    }
+    await go("/platform/connectivity");
+    const operatorLookup="document.querySelector('main form input[role=combobox]')";
+    await wait("operator filter ready",`Boolean(${operatorLookup})`);
+    await ev(`${operatorLookup}.focus();${operatorLookup}.click()`);
+    await wait("operator results opened",`${operatorLookup}.getAttribute('aria-expanded')==='true'`);
+    await wait("first lookup page",has("First Page Operator"));
+    await ev(button("Next Results")+".click()");
+    await wait("second lookup page",has("Second Page Operator"));
+    for(const theme of ["light","dark"]){
+      await setTheme(theme);
+      await wait("lookup rendered theme",`document.documentElement.dataset.theme==='${theme}'`);
+      await screenshot("feature-preservation-lookup-"+theme);
+    }
+    await ev(button("Previous Results")+".click()");
+    await wait("previous lookup page",has("First Page Operator"));
+    await ev(button("Next Results")+".click()");
+    await wait("return to second lookup page",has("Second Page Operator"));
+    await typeCombobox(0,"first");
+    await wait("query resets lookup offset",has("First Page Operator")+" && !"+has("Second Page Operator"));
+    await view(1280);
+    if(process.env.SNA_VISUAL_PHASE==="after"){
+      await go("/platform/tenants/9");
+      await wait("customer lifecycle action",`!!${button("Suspend Customer")}`);
+      await ev(button("Suspend Customer")+".click()");
+      await wait("customer lifecycle dialog","!!document.querySelector('dialog[open] textarea')");
+      await screenshot("platform-customer-lifecycle-dialog");
+      await keyPress("Escape",27);
+      await wait("customer dialog closed","!document.querySelector('dialog[open]')");
+    }
+    await go("/platform/resellers/8?section=branding");
+    await wait("branding direct link",has("Brand images"));
+    const sectionLink=section=>`[...document.querySelectorAll('nav[aria-label="Reseller Details Sections"] a')]
+      .find(link=>new URL(link.href).searchParams.get('section')===${JSON.stringify(section)})`;
+    await ev(sectionLink("domains")+".click()");
+    await wait("domain section",has("Custom Domain")+" && !"+has("Brand images"));
+    await ev("history.back()");
+    await wait("back restores branding",has("Brand images"));
+    await cdp("Page.reload");
+    await wait("refresh preserves branding",has("Brand images"));
+    await screenshot("platform-reseller-branding-1280");
+    for(const type of ["business","personal"]){
+      await go("/platform/tenants/new");
+      await wait("onboarding form",has("Customer Type"));
+      if(type==="personal") await ev("[...document.querySelectorAll('button[aria-pressed]')].find(b=>b.textContent.trim().startsWith('Personal')).click()");
+      for(const [name,value] of Object.entries({name:"Browser "+type,adminFullName:"Browser Fixture Admin",
+        adminEmail:`browser-${type}@example.test`})){
+        await ev(`(()=>{const input=document.querySelector('input[name="${name}"]');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});
+          input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      }
+      await ev(button("Create Customer")+".click()");
+      await wait(type+" onboarding completion",has(type==="personal"?"Personal Customer Created":"Business Customer Created"));
+      await wait("SMTP disabled invitation fallback",has("SMTP is disabled")+" && "+has("Copy Invitation Token"));
+      await screenshot(`platform-onboarding-${type}-complete`);
+      await ev(button("View Customer")+".click()");
+      await verifyPage("Customer Details","/platform/customers");
+    }
+    await go("/platform/billing/invoices/1/print");
+    await wait("print route uses issued invoice and exact amounts",has("FIXTURE-001")+" && "+has("USD 30.00"));
+    await cdp("Emulation.setEmulatedMedia",{media:"print"});
+    assert.equal(await ev("[...document.querySelectorAll('.invoice-print div')].find(e=>e.classList.contains('print:hidden')).getClientRects().length===0"),true);
+    await cdp("Emulation.setEmulatedMedia",{media:""});
+    if (process.env.STEP435_FIXTURE_DIST) {
+      await go("/__design-system/test/design-system.html");
+      await wait("design system fixture", has("Unverified Legacy Mapping"));
+      const click = label => ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+      const key = async (key, windowsVirtualKeyCode) => {
+        for (const type of ["keyDown","keyUp"]) await cdp("Input.dispatchKeyEvent",{type,key,windowsVirtualKeyCode});
+      };
+      for (const [width,theme] of [[390,"light"],[768,"dark"],[1280,"light"],[1920,"dark"]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height:1000,deviceScaleFactor:1,mobile:false});
+        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+          select.value=${JSON.stringify(theme)};select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("fixture theme "+width,`document.documentElement.dataset.theme==='${theme}'`);
+        assert.equal(await ev("document.documentElement.scrollWidth <= innerWidth"),true);
+        assert.equal(await ev(has("Unavailable")+" && "+has("Loading Provisioning Requests")),true);
+        if (width===1920) await click("Switch Brand");
+        if (process.env.STEP435_SCREENSHOTS && width!==768) {
+          const shot=await cdp("Page.captureScreenshot",{format:"png"});
+          fs.writeFileSync(path.join(process.env.STEP435_SCREENSHOTS,`design-system-${theme}-${width}.png`),Buffer.from(shot.data,"base64"));
+        }
+      }
+      await wait("reseller demo branding",has("TrackNova"));
+      await ev(`document.querySelector('select[aria-label="Color theme"]').value='system';
+        document.querySelector('select[aria-label="Color theme"]').dispatchEvent(new Event('change',{bubbles:true}))`);
+      for (const theme of ["light","dark"]) {
+        await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:theme}]});
+        await wait("fixture system "+theme,`document.documentElement.dataset.theme==='${theme}'`);
+        const contrast = await ev(`(() => {
+          const context = document.createElement('canvas').getContext('2d');
+          const luminance = color => {
+            context.fillStyle = color;
+            context.fillRect(0,0,1,1);
+            const rgb = [...context.getImageData(0,0,1,1).data].slice(0,3).map(value => {
+              const channel = value/255;
+              return channel <= .04045 ? channel/12.92 : ((channel+.055)/1.055)**2.4;
+            });
+            return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+          };
+          return [...document.querySelectorAll('main [data-variant="primary"], main .bg-positive-soft, main .bg-negative-soft')].map(element => {
+            const style = getComputedStyle(element);
+            const foreground = luminance(style.color), background = luminance(style.backgroundColor);
+            return (Math.max(foreground,background)+.05)/(Math.min(foreground,background)+.05);
+          });
+        })()`);
+        assert.ok(contrast.length >= 3 && contrast.every(ratio=>ratio >= 4.5),`Fixture text contrast in ${theme}: ${contrast}`);
+      }
+      for (const label of ["Counted Results","Bounded Results","Cursor Results"]) {
+        const nav=`document.querySelector('nav[aria-label="${label}"]')`;
+        await ev(`[...${nav}.querySelectorAll('button')].find(b=>b.textContent==='Next').click()`);
+        if (label==="Cursor Results") assert.equal(await ev(`${nav}.textContent.trim()`),"PreviousNext");
+        else await wait(label,`${nav}.textContent.includes('Page 2')`);
+      }
+      await ev("document.querySelector('[role=combobox]').focus(); document.querySelector('[role=combobox]').click()");
+      await wait("async options","document.querySelector('[role=listbox]')?.querySelectorAll('[role=option]').length===2");
+      await key("ArrowDown",40);
+      await key("Enter",13);
+      await wait("combobox keyboard selection",`document.querySelector('[role=combobox]').value==='TrackNova Logistics'`);
+      await ev(`(() => {
+        const input = document.querySelector('[role=combobox]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'error');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      })()`);
+      await wait("combobox error",has("Search is unavailable. Try again."));
+      await key("Escape",27);
+      await wait("selection restored after escape",`!document.querySelector('[role=listbox]') &&
+        document.querySelector('[role=combobox]').value==='TrackNova Logistics'`);
+      await ev("document.querySelector('[role=tab]').focus()");
+      await key("ArrowRight",39);
+      await wait("keyboard tabs",has("Unable to load history."));
+      await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Open Confirmation').focus()`);
+      await click("Open Confirmation");
+      await wait("dialog initial focus",`document.querySelector('dialog[open]') && document.activeElement.textContent==='Cancel'`);
+      await key("Escape",27);
+      await wait("dialog restored focus",`!document.querySelector('dialog') && document.activeElement.textContent==='Open Confirmation'`);
+      await click("Open Confirmation");
+      await wait("dialog reopened","!!document.querySelector('dialog[open]')");
+      await click("Confirm");
+      await wait("action feedback",has("GPS device installed successfully."));
+      await ev(`document.querySelector('[aria-label="Dismiss Feedback"]').click()`);
+      await wait("feedback dismissed",`!document.querySelector('[aria-label="Dismiss Feedback"]') && document.activeElement.textContent==='Open Confirmation'`);
     }
   } finally {
     ws?.close();

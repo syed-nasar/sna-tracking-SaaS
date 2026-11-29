@@ -1,5 +1,9 @@
+import { date } from "../platform-operations-data";
+import { auditActionLabel } from "../audit-action-label";
 import { useRef, useState } from "react";
 import { platformApi } from "../../../services/api";
+import { ActionFeedback } from "../../../components/EnterpriseUi";
+import { ConfirmDialog } from "../../../components/WorkspaceUi";
 import SimForm from "./SimForm";
 import {
   buttonClass, Input, Lookup, Notes, Pagination, panelClass, primaryClass, ReadState, Select,
@@ -32,9 +36,9 @@ function AssignmentForm({ sim, submit, busy }) {
       }, selected.assignmentId ? `Replace ${selected.simLabel} on ${selected.name}?` :
         sim.deviceId ? `Move this SIM to ${selected.name}?` : null);
     }}>
-      {canPlace && <Lookup path="/device-options" label="Destination GPS device" onChange={setDevice} disabled={busy} />}
+      {canPlace && <Lookup path="/device-options" label="Destination GPS Device" onChange={setDevice} disabled={busy} />}
       {(canPlace || sim.deviceId) && (
-        <Input name="reason" label="Assignment reason" maxLength={500} required disabled={busy} />
+        <Input name="reason" label="Assignment Reason" maxLength={500} required disabled={busy} />
       )}
       <div className="flex flex-wrap gap-2">
         {canPlace && <button className={primaryClass} disabled={busy || !selected}>{label}</button>}
@@ -46,7 +50,7 @@ function AssignmentForm({ sim, submit, busy }) {
               action: "remove", deviceId: sim.deviceId, expectedAssignmentId: sim.assignmentId,
               reason: new FormData(form).get("reason"),
             }, "Remove this SIM from its GPS device?");
-          }}>Remove assignment</button>
+          }}>Remove Assignment</button>
         )}
       </div>
       {!canPlace && !sim.deviceId && <p className="text-sm text-muted">This lifecycle does not allow a new assignment.</p>}
@@ -71,18 +75,18 @@ function PeriodForm({ sim, submit, busy }) {
       }, null);
     }}>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={buttonClass} aria-pressed={kind === "plan"} onClick={() => setKind("plan")}>Assign or change plan</button>
+        <button type="button" className={buttonClass} aria-pressed={kind === "plan"} onClick={() => setKind("plan")}>Assign or Change Plan</button>
         <button type="button" className={buttonClass} aria-pressed={kind === "renewal"} disabled={!sim.latestPeriodId}
-          onClick={() => setKind("renewal")}>Manual renewal</button>
+          onClick={() => setKind("renewal")}>Manual Renewal</button>
       </div>
       {kind === "plan" ? (
         <>
           <Lookup path="/plans" params={{ operatorId: sim.operatorId, active: "true" }} name="planId" label="Plan" required disabled={busy} />
-          <Input name="startDate" label="Start date (UTC)" type="date" value={new Date().toISOString().slice(0, 10)} required />
+          <Input name="startDate" label="Start Date (UTC)" type="date" value={new Date().toISOString().slice(0, 10)} required />
         </>
       ) : <p className="text-sm text-muted">The renewal starts at the last recorded expiry, or today if that period expired.</p>}
-      <Input name="providerReference" label="Provider reference" maxLength={150} />
-      <Notes label="Period notes" maxLength={1000} />
+      <Input name="providerReference" label="Provider Reference" maxLength={150} />
+      <Notes label="Period Notes" maxLength={1000} />
       <button className={primaryClass} disabled={busy}>{kind === "plan" ? "Save plan period" : "Record renewal"}</button>
     </form>
   );
@@ -107,9 +111,9 @@ function History({ simId, revision }) {
           <li key={record.id} className="space-y-1 break-words py-2">
             {kind === "assignments" && <>
               <p className="font-medium">{record.deviceName}</p>
-              <p className="text-muted">{new Date(record.startedAt).toLocaleString()} · {record.startedByName} · {record.startReason}</p>
+              <p className="text-muted">{date(record.startedAt)} · {record.startedByName} · {record.startReason}</p>
               <p className="text-muted">{record.endedAt
-                ? `${new Date(record.endedAt).toLocaleString()} · ${record.endedByName} · ${record.endReason}` : "Current assignment"}</p>
+                ? `${date(record.endedAt)} · ${record.endedByName} · ${record.endReason}` : "Current assignment"}</p>
             </>}
             {kind === "periods" && <>
               <p className="font-medium">{record.terms.name} · {record.kind === "renewal" ? "Renewal" : "Plan period"}</p>
@@ -124,8 +128,8 @@ function History({ simId, revision }) {
               {record.notes && <p>{record.notes}</p>}
             </>}
             {kind === "audit" && <>
-              <p className="font-medium capitalize">{record.action.replaceAll("_", " ")}</p>
-              <p className="text-muted">{new Date(record.createdAt).toLocaleString()} · {record.actorName}</p>
+              <p className="font-medium">{auditActionLabel(record.action,"sim")}</p>
+              <p className="text-muted">{date(record.createdAt)} · {record.actorName}</p>
               {record.reason && <p>{record.reason}</p>}
               <p className="text-muted">{Object.entries(record.details).filter(([, value]) => value != null)
                 .map(([key, value]) => `${key.replace(/([A-Z])/g, " $1")}: ${Array.isArray(value) ? value.join(", ") : value}`).join(" · ")}</p>
@@ -148,6 +152,7 @@ export default function SimDetails({ id, onClose, onChanged }) {
   const { data: sim, error: readError } = useConnectivityGet(`/sims/${id}`, undefined, revision);
 
   async function run(method, suffix, data) {
+    if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -156,7 +161,11 @@ export default function SimDetails({ id, onClose, onChanged }) {
       setRevision((version) => version + 1);
       onChanged();
       if (suffix === "") setEditing(false);
-      setNotice(result.data.replayed ? "This period was already recorded." : "SIM updated.");
+      const assignments = { assign:"SIM assigned successfully.", move:"SIM moved successfully.",
+        replace:"SIM replacement recorded.", remove:"SIM assignment removed." };
+      const notices = { "/assignment":assignments[data?.action], "/lifecycle":"SIM lifecycle updated.",
+        "/periods":"Connectivity plan recorded.", "/renewals":"SIM renewal recorded." };
+      setNotice(result.data.replayed ? "This period was already recorded." : notices[suffix]??"SIM details updated.");
     } catch (error) {
       setError(message(error, "Could not update the SIM."));
     } finally {
@@ -181,19 +190,17 @@ export default function SimDetails({ id, onClose, onChanged }) {
             setError("");
             setNotice("");
             setRevision((version) => version + 1);
-          }}>Reload details</button>
-          <button className={buttonClass} onClick={onClose}>Close details</button>
+          }}>Reload Details</button>
+          <button className={buttonClass} onClick={onClose}>Close Details</button>
         </div>
       </header>
-      {notice && <p role="status" className="text-positive">{notice}</p>}
+      <ActionFeedback messages={notice?[{id:"sim-detail",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
       {error && <p role="alert" className="break-words text-negative">{error}</p>}
-      {pending && <div className="space-y-2 rounded-lg border border-caution-line p-3">
-        <p className="break-words">{pending.confirmation}</p>
-        <div className="flex gap-2">
-          <button className={primaryClass} onClick={() => { setPending(null); void run(pending.method, pending.suffix, pending.data); }}>Confirm</button>
-          <button className={buttonClass} onClick={() => setPending(null)}>Cancel</button>
-        </div>
-      </div>}
+      {pending && <ConfirmDialog title="Confirm SIM Change" description={pending.confirmation}
+        onClose={()=>setPending(null)} onConfirm={()=>{
+          setPending(null);
+          void run(pending.method,pending.suffix,pending.data);
+        }}/>}
       <ReadState data={sim} error={readError} />
       {sim && <>
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -219,16 +226,16 @@ export default function SimDetails({ id, onClose, onChanged }) {
                 .filter((state) => !sim.assignmentId || !["retired", "available"].includes(state)))}
                 blank="Select lifecycle" required />
               <Input name="reason" label="Lifecycle reason" maxLength={500} required />
-              <button className={buttonClass} disabled={busy || Boolean(pending)}>Save lifecycle</button>
+              <button className={buttonClass} disabled={busy || Boolean(pending)}>Save Lifecycle</button>
             </form>
           </section>
         )}
         <section className="space-y-3 border-t border-line pt-4">
-          <h3 className="font-semibold">GPS assignment</h3>
+          <h3 className="font-semibold">GPS Assignment</h3>
           <AssignmentForm sim={sim} submit={submit} busy={busy || Boolean(pending)} />
         </section>
         <section className="space-y-3 border-t border-line pt-4">
-          <h3 className="font-semibold">Connectivity period</h3>
+          <h3 className="font-semibold">Connectivity Period</h3>
           <PeriodForm sim={sim} submit={submit} busy={busy || Boolean(pending)} />
         </section>
         <History simId={sim.id} revision={revision} />

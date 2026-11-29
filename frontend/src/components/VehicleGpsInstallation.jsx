@@ -31,7 +31,7 @@ export default function VehicleGpsInstallation({ vehicle, onClose, onSaved }) {
         expectedDeviceId: attached,
         ...(!remove && chosen.vehicleId && { fromVehicleId: chosen.vehicleId }),
       });
-      onSaved();
+      onSaved(remove);
       onClose();
     } catch (error) {
       setError(error.response?.data?.message || "Could not change the GPS installation.");

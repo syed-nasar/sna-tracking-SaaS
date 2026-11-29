@@ -1,8 +1,12 @@
-import { useState } from "react";
-import { useConnectivityGet } from "./connectivity-data";
+import { useCallback, useState } from "react";
+import { Pagination as SharedPagination } from "../../../components/EnterpriseUi";
+import AsyncCombobox from "../../../components/AsyncCombobox";
+import { Button } from "../../../components/WorkspaceUi";
+import { platformApi } from "../../../services/api";
+import { root } from "./connectivity-data";
 
 export const fieldClass = "field-control";
-export const panelClass = "min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
+export const panelClass = "platform-surface min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
 export const buttonClass = "control";
 export const primaryClass = "inline-flex min-h-10 items-center justify-center rounded-lg bg-action px-4 py-2 text-sm font-semibold hover:bg-action-hover disabled:opacity-50";
 
@@ -14,15 +18,10 @@ export function ReadState({ data, error, empty = false, emptyText = "No records 
   return null;
 }
 
-export function Pagination({ result, offset, onChange }) {
+export function Pagination({ result, offset, onChange, onPageSizeChange }) {
   if (!result) return null;
-  const { limit, hasMore } = result.pagination;
-  return (
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className={buttonClass} disabled={!offset} onClick={() => onChange(Math.max(0, offset - limit))}>Previous</button>
-      <button type="button" className={buttonClass} disabled={!hasMore} onClick={() => onChange(offset + limit)}>Next</button>
-    </div>
-  );
+  return <SharedPagination pageData={{ ...result.pagination, offset, returned:result.data?.length }}
+    onOffsetChange={onChange} onPageSizeChange={onPageSizeChange}/>;
 }
 
 export function Input({ name, label, value, type = "text", ...props }) {
@@ -52,36 +51,30 @@ export function Notes({ name = "notes", label = "Internal notes", value, maxLeng
   );
 }
 
-export function Lookup({ path, params, name, label, value, currentLabel, onChange, disabled, required, blank = "Select a record", apiRoot, formatOption }) {
-  const [query, setQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState(value ? { id: value, name: currentLabel || `#${value}` } : null);
-  const { data, error } = useConnectivityGet(path, { ...params, q: query, offset }, 0, apiRoot);
-  const rows = data?.data ?? [];
-  const options = selected && !rows.some((row) => row.id === selected.id) ? [selected, ...rows] : rows;
-  return (
-    <div className="min-w-0 space-y-2">
-      <label className="block text-sm">Search {label.toLowerCase()}
-        <input className={fieldClass} value={query} maxLength={150} disabled={disabled}
-          onChange={(event) => { setQuery(event.target.value); setOffset(0); }} />
-      </label>
-      <label className="block text-sm">{label}
-        <select className={fieldClass} name={name} required={required} disabled={disabled} value={selected?.id ?? ""}
-          onChange={(event) => {
-            const next = options.find((row) => row.id === event.target.value);
-            setSelected(next ?? null);
-            onChange?.(next ?? null);
-          }}>
-          <option value="">{blank}</option>
-          {options.map((row) => <option value={row.id} key={row.id}>
-            {formatOption ? formatOption(row) : row.name}{row.tenantName ? ` · ${row.tenantName}` : ""}
-            {row.simLabel ? ` · SIM ${row.simLabel}` : ""}
-          </option>)}
-        </select>
-      </label>
-      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
-      {data && (offset > 0 || data.pagination.hasMore) && <Pagination result={data} offset={offset} onChange={setOffset} />}
-    </div>
-  );
+export function Lookup({ path, params, name, label, value, currentLabel, onChange, disabled, required, blank, apiRoot = root, formatOption }) {
+  const [choice, setSelected] = useState(undefined);
+  const selected = choice === undefined ? (value ? { id: value, label: currentLabel || `#${value}` } : null) : choice;
+  const serialized = JSON.stringify(params ?? {});
+  const search = useCallback(async (query, signal, offset) => {
+    const { data } = await platformApi.get(apiRoot + path, {
+      params: { ...JSON.parse(serialized), q: query, limit: 15, offset }, signal, timeout: 12000,
+    });
+    const options = data.data.map(row => ({
+      ...row,
+      label: [formatOption ? formatOption(row) : row.name, row.tenantName, row.simLabel && `SIM ${row.simLabel}`]
+        .filter(Boolean).join(" · "),
+    }));
+    return { options, pagination:data.pagination };
+  }, [apiRoot, path, serialized, formatOption]);
+  function choose(option) {
+    setSelected(option);
+    onChange?.(option);
+  }
+  return <div className="min-w-0 space-y-2">
+    <AsyncCombobox label={label} value={selected} onChange={choose} search={search} hint={blank}
+      disabled={disabled} required={required}/>
+    {name && <input type="hidden" name={name} value={selected?.id ?? ""} disabled={disabled}/>}
+    {selected && <Button disabled={disabled} onClick={() => choose(null)}>Clear Selection</Button>}
+  </div>;
 }
 

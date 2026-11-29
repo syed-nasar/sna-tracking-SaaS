@@ -29,6 +29,7 @@ async function vehicleDirectory(query) {
       AND ($5::bigint IS NULL OR reseller_id=$5)
       AND ($6='' OR ($6='installed' AND gps_installed) OR ($6='uninstalled' AND NOT gps_installed)
         OR ($6='unverified' AND gps_installed AND NOT trusted_history))
+      AND ($9::bigint IS NULL OR id=$9)
     ), result_page AS (SELECT * FROM matching ORDER BY id LIMIT $7 OFFSET $8)
     SELECT (SELECT count(*)::int FROM matching) AS total,
       COALESCE((SELECT jsonb_agg(to_jsonb(v)||jsonb_build_object(
@@ -36,7 +37,7 @@ async function vehicleDirectory(query) {
         FROM result_page v),'[]'::jsonb) AS data`,[
     text(query.q).toLowerCase(),choice(query.status,["active","inactive"]),
     choice(query.type,["personal","business"]),choice(query.ownership,["direct","reseller"]),
-    optionalId(query.resellerId),choice(query.gps,["installed","uninstalled","unverified"]),limit,offset,
+    optionalId(query.resellerId),choice(query.gps,["installed","uninstalled","unverified"]),limit,offset,optionalId(query.vehicleId),
   ]);
   return {data:result.data,pagination:{limit,offset,total:result.total,hasMore:offset+limit<result.total}};
 }

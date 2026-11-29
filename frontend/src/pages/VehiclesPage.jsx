@@ -1,7 +1,11 @@
+import CustomerVehicleCard from "../components/CustomerVehicleCard";
+import { formatCount } from "../components/design-system-format";
+import CustomerPageHeader from "../components/CustomerPageHeader";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Link } from "react-router-dom";
@@ -23,9 +27,11 @@ import {
 
 import TenantLayout from "../components/TenantLayout";
 import FleetGroupFilter from "../components/FleetGroupFilter";
+import VehicleImage from "../components/VehicleImage";
 import VehicleOperations from "../components/VehicleOperations";
 import VehicleGpsInstallation from "../components/VehicleGpsInstallation";
-import { Modal, PageHeader } from "../components/WorkspaceUi";
+import { Pagination } from "../components/EnterpriseUi";
+import { Button, Modal } from "../components/WorkspaceUi";
 import { useAuth } from "../context/AuthContext";
 import { useBrand } from "../context/brand";
 import { tenantApi } from "../services/api";
@@ -96,76 +102,6 @@ function FormField({
   );
 }
 
-// Images require Bearer authentication.
-// Fetch the image as a Blob instead of using
-// the database imageUrl directly in an img tag.
-function VehicleImage({
-  vehicleId,
-  imageUrl,
-  className = "",
-}) {
-  const [source, setSource] = useState(null);
-
-  useEffect(() => {
-    if (!vehicleId || !imageUrl) {
-      return undefined;
-    }
-
-    let cancelled = false;
-    let objectUrl = null;
-
-    async function loadImage() {
-      try {
-        const response = await tenantApi.get(
-          `/vehicles/${vehicleId}/image`,
-          {
-            responseType: "blob",
-          }
-        );
-
-        if (cancelled) {
-          return;
-        }
-
-        objectUrl = URL.createObjectURL(response.data);
-        setSource(objectUrl);
-      } catch {
-        if (!cancelled) {
-          setSource(null);
-        }
-      }
-    }
-
-    loadImage();
-
-    return () => {
-      cancelled = true;
-
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [vehicleId, imageUrl]);
-
-  if (!imageUrl || !source) {
-    return (
-      <div
-        className={`flex items-center justify-center bg-accent-soft text-accent ${className}`}
-      >
-        <Truck size={24} />
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={source}
-      alt="Vehicle"
-      className={`object-cover ${className}`}
-    />
-  );
-}
-
 export default function VehiclesPage() {
   const brand = useBrand();
   const supportName = brand?.display_name || "SNA Technologies";
@@ -189,7 +125,7 @@ export default function VehiclesPage() {
     : {
         layoutTitle: "Vehicle Management",
         eyebrow: "Fleet Operations",
-        heading: "Company Vehicles",
+        heading: "Fleet Vehicles",
         description: "View vehicles, manage GPS tracker associations, and upload vehicle photos.",
         directoryTitle: "Vehicle Directory",
         searchPlaceholder: "Search fleet vehicles...",
@@ -214,6 +150,7 @@ export default function VehiclesPage() {
 
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
+  const imagePicker = useRef(null);
   const [success, setSuccess] = useState("");
 
   const [search, setSearch] = useState("");
@@ -237,13 +174,10 @@ export default function VehiclesPage() {
   const [previewUrl, setPreviewUrl] =
     useState(null);
 
-  const loadVehicles = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
+  const loadVehicles = useCallback(async (signal) => {
     try {
       const response = await tenantApi.get(
-        "/vehicles"
+        "/vehicles", { signal }
       );
 
       if (!Array.isArray(response.data)) {
@@ -252,8 +186,11 @@ export default function VehiclesPage() {
         );
       }
 
+      if (signal?.aborted) return;
+      setError("");
       setVehicles(response.data);
     } catch (err) {
+      if (signal?.aborted) return;
       setError(
         getErrorMessage(
           err,
@@ -261,32 +198,27 @@ export default function VehiclesPage() {
         )
       );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadVehicles();
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadVehicles(controller.signal);
+    });
+    return () => controller.abort();
   }, [loadVehicles]);
 
-  // Release local image previews when replaced
-  // or when the component unmounts.
+  function refreshVehicles() {
+    setLoading(true);
+    setError("");
+    return loadVehicles();
+  }
+
   useEffect(() => {
-    if (!selectedImage) {
-      setPreviewUrl(null);
-      return undefined;
-    }
-
-    const url = URL.createObjectURL(
-      selectedImage
-    );
-
-    setPreviewUrl(url);
-
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [selectedImage]);
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   const activeGroup = isBusiness && (groupFilter === "ungrouped" ||
     vehicles.some((vehicle) => vehicle.groupId === groupFilter)) ? groupFilter : "";
@@ -317,7 +249,7 @@ export default function VehiclesPage() {
     if (sort === "status") matches.sort((a, b) => (a.gpsStatus ?? "").localeCompare(b.gpsStatus ?? ""));
     return matches;
   }, [vehicles, search, activeGroup, sort]);
-  const pageSize = 15;
+  const [pageSize, setPageSize] = useState(10);
   const currentPage = Math.min(vehiclePage, Math.max(0, Math.ceil(filteredVehicles.length / pageSize) - 1));
   const displayedVehicles = filteredVehicles.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
 
@@ -353,6 +285,7 @@ export default function VehiclesPage() {
 
   const resetImageSelection = () => {
     setSelectedImage(null);
+    setPreviewUrl(null);
     setImageType("photo");
   };
 
@@ -392,6 +325,7 @@ export default function VehiclesPage() {
     );
 
     setSelectedImage(null);
+    setPreviewUrl(null);
     setFormError("");
     setSuccess("");
     setModalOpen(true);
@@ -441,6 +375,7 @@ export default function VehiclesPage() {
     }
 
     setSelectedImage(file);
+    setPreviewUrl(URL.createObjectURL(file));
     setFormError("");
     event.target.value = "";
   };
@@ -527,9 +462,8 @@ export default function VehiclesPage() {
     setFormError("");
     setSuccess("");
 
-    let savedVehicleId = null;
-
     try {
+      let savedVehicleId;
       if (editingVehicle) {
         const response = await tenantApi.patch(
           `/vehicles/${editingVehicle.id}`,
@@ -605,17 +539,25 @@ export default function VehiclesPage() {
     }
   };
 
+  const vehicleActions = vehicle => <div className="flex flex-wrap gap-2">
+    {canManage && <Button onClick={() => setInstallationVehicle(vehicle)} aria-label={`GPS device for ${vehicle.name}`}>GPS Device</Button>}
+    {isBusiness && <Button onClick={() => setOperationsId(vehicle.id)} aria-label={`Operations for ${vehicle.name}`}>Operations</Button>}
+    {canManage ? <Button onClick={() => openEditModal(vehicle)} aria-label={`Edit ${vehicle.name}`}>
+      <Pencil size={14} aria-hidden="true" /> Edit
+    </Button> : !isBusiness && <span className="text-xs text-muted">View Only</span>}
+  </div>;
+
   return (
     <TenantLayout title={labels.layoutTitle}>
       <main className="mx-auto max-w-screen-2xl px-4 py-5 sm:px-7 sm:py-7">
-        <PageHeader title={labels.heading} description={labels.description}>
+        <CustomerPageHeader title={labels.heading} description={labels.description}>
           <div className="flex flex-wrap items-center gap-3">
             <Link to="/devices" className="rounded-xl border border-line bg-panel px-4 py-3 text-sm text-secondary">
-              Device connectivity
+              Device Connectivity
             </Link>
             <button
               type="button"
-              onClick={loadVehicles}
+              onClick={() => void refreshVehicles()}
               disabled={loading}
               className="inline-flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm font-medium text-secondary transition hover:bg-hover disabled:opacity-50"
             >
@@ -632,14 +574,14 @@ export default function VehiclesPage() {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-action px-4 py-3 text-sm font-semibold transition hover:bg-action-hover"
+                className="inline-flex items-center gap-2 rounded-xl bg-action px-4 py-3 text-sm font-semibold text-white transition hover:bg-action-hover"
               >
                 <Plus size={18} />
                 Add Vehicle
               </button>
             )}
           </div>
-        </PageHeader>
+        </CustomerPageHeader>
 
         {success && (
           <div
@@ -669,7 +611,7 @@ export default function VehiclesPage() {
               </h3>
 
               <p className="mt-1 text-sm text-subtle">
-                {vehicles.length} registered vehicles
+                {formatCount(vehicles.length, "registered vehicle")}
               </p>
             </div>
 
@@ -681,9 +623,12 @@ export default function VehiclesPage() {
             <label className="w-full sm:w-40">
               <span className="sr-only">Sort vehicles</span>
               <select className="field-control" value={sort} onChange={(event) => { setSort(event.target.value); setVehiclePage(0); }}>
-                <option value="default">Default order</option><option value="name">Name A–Z</option><option value="status">GPS status</option>
+                <option value="default">Default Order</option><option value="name">Name A–Z</option><option value="status">GPS Status</option>
               </select>
             </label>
+            {(search || activeGroup || sort !== "default") && <Button onClick={() => {
+              setSearch(""); setGroupFilter(""); setSort("default"); setVehiclePage(0);
+            }}>Clear Filters</Button>}
             <div className="relative w-full sm:w-72">
               <Search
                 size={17}
@@ -727,10 +672,16 @@ export default function VehiclesPage() {
                   : search ? "No vehicles match your search." : labels.emptyMessage}
               </p>
             </div>
+          ) : !isBusiness ? (
+            <ul className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+              {displayedVehicles.map(vehicle => <CustomerVehicleCard key={vehicle.id} vehicle={vehicle}>
+                {vehicleActions(vehicle)}
+              </CustomerVehicleCard>)}
+            </ul>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Fleet Vehicles Table">
               <table className="w-full min-w-[900px] text-left">
-                <thead className="bg-hover text-xs uppercase tracking-wider text-subtle">
+                <thead className="bg-hover text-xs text-subtle">
                   <tr>
                     {[
                       "Vehicle",
@@ -754,9 +705,9 @@ export default function VehiclesPage() {
                   {displayedVehicles.map((vehicle) => (
                     <tr
                       key={vehicle.id}
-                      className="border-t border-line transition hover:bg-hover"
+                      className="border-t border-line hover:bg-hover"
                     >
-                      <td className="px-6 py-5">
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <VehicleImage
                             vehicleId={vehicle.id}
@@ -765,7 +716,7 @@ export default function VehiclesPage() {
                           />
 
                           <div>
-                            <p className="font-semibold">
+                            <p className="font-semibold text-ink">
                               {vehicle.name ||
                                 `Vehicle ${vehicle.id}`}
                             </p>
@@ -788,59 +739,30 @@ export default function VehiclesPage() {
                         </div>
                       </td>
 
-                      <td className="px-6 py-5 text-sm text-muted">
+                      <td className="px-4 py-3 text-sm text-muted">
                         {vehicle.registrationNumber ||
                           "—"}
                       </td>
 
-                      <td className="px-6 py-5 text-sm text-muted">
+                      <td className="px-4 py-3 text-sm text-muted">
                         {vehicle.traccarDeviceId ? `#${vehicle.traccarDeviceId}` : "Not installed"}
                       </td>
 
-                      <td className="px-6 py-5">
+                      <td className="px-4 py-3">
                         <StatusBadge
                           value={vehicle.gpsStatus}
                           type="gps"
                         />
                       </td>
 
-                      <td className="px-6 py-5">
+                      <td className="px-4 py-3">
                         <StatusBadge
                           value={vehicle.status}
                         />
                       </td>
 
-                      <td className="px-6 py-5">
-                        {canManage && (
-                          <button type="button" onClick={() => setInstallationVehicle(vehicle)}
-                            aria-label={`GPS device for ${vehicle.name}`}
-                            className="mr-2 rounded-lg border border-line px-3 py-2 text-xs text-secondary hover:bg-hover">
-                            GPS device
-                          </button>
-                        )}
-                        {isBusiness && (
-                          <button type="button" onClick={() => setOperationsId(vehicle.id)}
-                            aria-label={`Operations for ${vehicle.name}`}
-                            className="mr-2 rounded-lg border border-line px-3 py-2 text-xs text-secondary hover:bg-hover">
-                            Operations
-                          </button>
-                        )}
-                        {canManage ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openEditModal(vehicle)
-                            }
-                            className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-xs text-secondary transition hover:bg-hover"
-                          >
-                            <Pencil size={14} />
-                            Edit
-                          </button>
-                        ) : !isBusiness && (
-                          <span className="text-xs text-subtle">
-                            View only
-                          </span>
-                        )}
+                      <td className="px-4 py-3">
+                        {vehicleActions(vehicle)}
                       </td>
                     </tr>
                   ))}
@@ -849,14 +771,12 @@ export default function VehiclesPage() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-subtle">
-            <p>Showing {error ? 0 : displayedVehicles.length} of {error ? 0 : filteredVehicles.length} matching vehicles</p>
-            {filteredVehicles.length > pageSize && <div className="flex flex-wrap gap-2">
-              <button type="button" className="control" disabled={currentPage === 0} onClick={() => setVehiclePage(currentPage - 1)}>Previous</button>
-              <button type="button" className="control" disabled={(currentPage + 1) * pageSize >= filteredVehicles.length}
-                onClick={() => setVehiclePage(currentPage + 1)}>Next</button>
-            </div>}
-          </div>
+          {!loading && !error && <div className="border-t border-line px-4 py-3">
+            <Pagination label="Vehicle Directory Pagination"
+              pageData={{ offset: currentPage * pageSize, limit: pageSize, total: filteredVehicles.length }}
+              onOffsetChange={offset => setVehiclePage(offset / pageSize)}
+              onPageSizeChange={size => { setPageSize(size); setVehiclePage(0); }} />
+          </div>}
         </section>
       </main>
 
@@ -1107,25 +1027,14 @@ export default function VehiclesPage() {
                   </div>
 
                   <div>
-                    <label className="mb-2 block text-xs font-medium text-muted">
-                      Upload Image
-                    </label>
+                    <p className="mb-2 text-xs font-medium text-muted">Upload Image</p>
+                    <Button onClick={() => imagePicker.current?.click()} disabled={saving || removingImage}>
+                      <Upload size={17} aria-hidden="true" /> Choose File
+                    </Button>
+                    <input ref={imagePicker} type="file" hidden aria-label="Vehicle Image"
+                      accept="image/jpeg,image/png,image/webp" disabled={saving || removingImage}
+                      onChange={event => { handleImageSelection(event); event.target.value = ""; }} />
 
-                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-accent-line bg-accent-soft px-4 py-3 text-sm text-accent transition hover:bg-accent-soft">
-                      <Upload size={17} />
-
-                      {selectedImage
-                        ? "Change Image"
-                        : "Choose Image"}
-
-                      <input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        onChange={handleImageSelection}
-                        disabled={saving || removingImage}
-                        className="hidden"
-                      />
-                    </label>
                   </div>
                 </div>
 
@@ -1137,9 +1046,7 @@ export default function VehiclesPage() {
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setSelectedImage(null)
-                      }
+                      onClick={() => { setSelectedImage(null); setPreviewUrl(null); }}
                       disabled={saving}
                       aria-label="Clear selected image"
                       className="text-muted hover:text-ink"
@@ -1219,7 +1126,10 @@ export default function VehiclesPage() {
       )}
       {canManage && installationVehicle && (
         <VehicleGpsInstallation vehicle={installationVehicle}
-          onClose={() => setInstallationVehicle(null)} onSaved={loadVehicles} />
+          onClose={() => setInstallationVehicle(null)} onSaved={removed => {
+            setSuccess(removed ? "GPS device removed successfully." : "GPS device installed successfully.");
+            void loadVehicles();
+          }} />
       )}
     </TenantLayout>
   );

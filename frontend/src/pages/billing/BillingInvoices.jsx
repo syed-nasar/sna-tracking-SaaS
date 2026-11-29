@@ -1,5 +1,6 @@
 import { useRef,useState } from "react";
 import { Link,useParams } from "react-router-dom";
+import { useBrand } from "../../context/brand";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,ReasonForm,Select,TenantLookup } from "./BillingUi";
 import { dataFrom,money,title,useBillingGet,useBillingWrite,useRequestKey,utcDay } from "./billing-data";
 
@@ -22,17 +23,17 @@ function LineEditor({ formValues = [], children, onSave, busy, label, allowEmpty
     <p className="text-sm text-muted">Enter discounts and tax as explicit positive amounts. Discounts are subtracted.</p>
     {rows.map((row,index) => <fieldset className="grid items-end gap-3 rounded-lg border border-line p-3 sm:grid-cols-2" key={row.key}>
       <legend className="px-1 text-sm text-muted">Line {index+1}</legend>
-      <Select name={`${row.key}-kind`} label="Line type" choices={lineKinds.map((kind) => [kind,title(kind)])} value={row.kind ?? lineKinds[0]} />
-      <Input name={`${row.key}-description`} label="Line description" value={row.description} required maxLength={250} />
+      <Select name={`${row.key}-kind`} label="Line Type" choices={lineKinds.map((kind) => [kind,title(kind)])} value={row.kind ?? lineKinds[0]} />
+      <Input name={`${row.key}-description`} label="Line Description" value={row.description} required maxLength={250} />
       <Input name={`${row.key}-quantity`} label="Quantity" type="number" min="1" max="1000000" value={row.quantity ?? 1} required />
-      <Input name={`${row.key}-unitPrice`} label="Unit price" value={row.unit_price} inputMode="decimal" required />
-      <Button type="button" disabled={busy} onClick={() => setRows((list) => list.filter((line) => line.key!==row.key))}>Remove line</Button>
+      <Input name={`${row.key}-unitPrice`} label="Unit Price" value={row.unit_price} inputMode="decimal" required />
+      <Button type="button" disabled={busy} onClick={() => setRows((list) => list.filter((line) => line.key!==row.key))}>Remove Line</Button>
     </fieldset>)}
     <div className="flex flex-wrap gap-2">
       <Button type="button" disabled={busy || rows.length>=50} onClick={() => {
         const key = nextId.current++;
         setRows((list) => [...list,{ key }]);
-      }}>Add line</Button>
+      }}>Add Line</Button>
       <Button primary disabled={busy || (!allowEmpty && !rows.length)}>{label}</Button>
     </div>
   </form>;
@@ -42,14 +43,14 @@ function InvoiceContent({ invoice }) {
   return <div className="space-y-4">
     <DataList values={[
       ["Customer",invoice.tenant_name],["Status",title(invoice.status)],["Currency",invoice.currency],
-      ["Issue date (UTC)",invoice.issued_on],["Due date (UTC)",invoice.due_on],
-      ["Service period",invoice.period_start ? `${invoice.period_start} to ${invoice.period_end} (exclusive)` : null],
-      ["Corrects invoice",invoice.corrects_invoice_id && `#${invoice.corrects_invoice_id}`],
+      ["Issue Date (UTC)",invoice.issued_on],["Due Date (UTC)",invoice.due_on],
+      ["Service Period",invoice.period_start ? `${invoice.period_start} to ${invoice.period_end} (exclusive)` : null],
+      ["Corrects Invoice",invoice.corrects_invoice_id && `#${invoice.corrects_invoice_id}`],
     ]} />
     <div className="overflow-x-auto">
       <table className="w-full min-w-[430px] text-left text-sm">
         <thead className="border-b border-line"><tr>
-          {["Description","Quantity","Unit price","Amount"].map((column) => <th className="p-2 font-semibold" key={column}>{column}</th>)}
+          {["Description","Quantity","Unit Price","Amount"].map((column) => <th className="p-2 font-semibold" key={column}>{column}</th>)}
         </tr></thead>
         <tbody>{invoice.lines.map((line) => <tr className="border-b border-line" key={line.id}>
           <td className="break-words p-2"><p>{line.description}</p><p className="text-xs opacity-70">{title(line.kind)}</p></td>
@@ -59,8 +60,8 @@ function InvoiceContent({ invoice }) {
       </table>
     </div>
     <DataList values={[
-      ["Invoice total",money(invoice.total,invoice.currency)],["Recorded payments",money(invoice.collected,invoice.currency)],
-      ["Outstanding balance",invoice.status==="void" ? "Voided" : money(invoice.balance,invoice.currency)],
+      ["Invoice Total",money(invoice.total,invoice.currency)],["Recorded Payments",money(invoice.collected,invoice.currency)],
+      ["Outstanding Balance",invoice.status==="void" ? "Voided" : money(invoice.balance,invoice.currency)],
     ]} />
   </div>;
 }
@@ -70,7 +71,7 @@ function Payments({ invoice,revision,write,platform }) {
   const path = `/invoices/${invoice.id}/payments`;
   const result = useBillingGet(path,{ offset },revision,platform);
   return <section className="space-y-3 border-t border-line pt-4">
-    <h3 className="font-semibold">Payment history</h3>
+    <h3 className="font-semibold">Payment History</h3>
     <ReadState {...result} empty={result.data?.data.length===0} emptyText="No payments recorded." />
     <ul className="divide-y divide-line text-sm">
       {result.data?.data.map((payment) => <li key={payment.id} className="space-y-2 break-words py-2">
@@ -122,7 +123,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
           <form className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
             event.preventDefault(); void write.submit("post",path+"/finalize",dataFrom(event));
           }}>
-            <Input name="issuedOn" label="Issue date (UTC)" type="date" value={utcDay()} required />
+            <Input name="issuedOn" label="Issue Date (UTC)" type="date" value={utcDay()} required />
             <Input name="dueOn" label="Due date (UTC, optional)" type="date" />
             <Button primary disabled={write.busy}>Finalize invoice</Button>
           </form>
@@ -154,14 +155,15 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
 
 export function PrintableInvoice({ platform }) {
   const { id } = useParams();
+  const brand = useBrand();
   const { data:invoice,error } = useBillingGet(`/invoices/${id}`,undefined,0,platform);
   return <main className="invoice-print min-h-screen bg-canvas p-5 text-ink print:bg-white print:text-black">
     <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <Link to={platform ? "/platform/billing" : "/billing"} className="text-accent">Back to billing</Link>
-        {invoice?.issued_on && <Button onClick={() => window.print()}>Print invoice</Button>}
+        <Link to={platform ? "/platform/billing" : "/billing"} className="text-accent">Back to Billing</Link>
+        {invoice?.issued_on && <Button onClick={() => window.print()}>Print Invoice</Button>}
       </div>
-      <header><p>SNA Technologies</p><h1 className="text-2xl font-bold">{invoice?.invoice_number || "Invoice"}</h1></header>
+      <header><p>{(!platform && brand?.display_name) || "SNA Technologies"}</p><h1 className="text-2xl font-bold">{invoice?.invoice_number || "Invoice"}</h1></header>
       <ReadState data={invoice} error={error} />
       {invoice?.issued_on && <InvoiceContent invoice={invoice} />}
       {invoice && !invoice.issued_on && <p>This draft has no issued document.</p>}
@@ -182,10 +184,10 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Invoices</h2>
-        <Button primary onClick={() => setCreating((value) => !value)}>New one-time invoice</Button>
+        <Button primary onClick={() => setCreating((value) => !value)}>New One-Time Invoice</Button>
       </div>
       <Feedback {...write} />
-      {creating && <LineEditor busy={write.busy} label="Save one-time draft" onSave={(values,lines) => {
+      {creating && <LineEditor busy={write.busy} label="Save One-Time Draft" onSave={(values,lines) => {
         const payload = invoiceKey.prepare({ tenantId:values.tenantId,currency:values.currency,correctsInvoiceId:values.correctsInvoiceId,lines });
         void write.submit("post","/invoices",payload,(invoice) => { invoiceKey.reset();setCreating(false);setSelected(invoice.id); });
       }}>
@@ -193,10 +195,10 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
         <Input name="currency" label="Currency code" maxLength={3} value="PKR" required />
         <Input name="correctsInvoiceId" label="Voided invoice ID to correct (optional)" inputMode="numeric" />
       </LineEditor>}
-      <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),offset:0 }); }}>
+      <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
         <TenantLookup value={initialTenant?.id} currentLabel={initialTenant?.name} blank="All customers" />
-        <Select name="status" label="Invoice status" choices={statusChoices} blank="All statuses" />
-        <Button>Filter invoices</Button>
+        <Select name="status" label="Invoice Status" choices={statusChoices} blank="All statuses" />
+        <Button>Filter Invoices</Button>
       </form>
       <ReadState {...result} empty={result.data?.data.length===0} />
       <ul className="divide-y divide-line">
@@ -207,7 +209,8 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
           <p className="text-sm text-muted">{title(row.status)} · {money(row.total,row.currency)}</p>
         </li>)}
       </ul>
-      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })} />
+      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}
+        onPageSizeChange={limit=>setQuery({...query,limit,offset:0})} />
     </Panel>
     {selected && <InvoiceDetails key={selected} id={selected} onChanged={refresh} />}
   </div>;

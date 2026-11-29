@@ -78,7 +78,7 @@ export default function BillingPlans() {
       <div className="flex flex-wrap justify-between gap-3"><h2 className="text-lg font-semibold">Subscription plans</h2>
         <Button primary onClick={() => setCreating(true)}>New plan</Button></div>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-        event.preventDefault(); setQuery({ ...dataFrom(event),offset:0 });
+        event.preventDefault(); setQuery({ ...dataFrom(event),limit:query.limit,offset:0 });
       }}>
         <Input name="q" label="Search plans" maxLength={150} />
         <Select name="archived" label="Plan status" choices={[["false","Active"],["true","Archived"]]} blank="All statuses" />
@@ -106,7 +106,8 @@ export default function BillingPlans() {
           <p className="text-sm text-muted">{record.code} · {record.audience}{record.archived_at ? " · Archived" : ""}</p>
         </li>)}
       </ul>
-      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })} />
+      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}
+        onPageSizeChange={limit=>setQuery({...query,limit,offset:0})} />
     </Panel>
     {plan && <PlanDetails key={plan.id} plan={plan} onChanged={refresh} />}
   </div>;

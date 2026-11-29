@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ActionFeedback } from "../../../components/EnterpriseUi";
 import { platformApi } from "../../../services/api";
 import {
   buttonClass, Input, Lookup, Notes, Pagination, panelClass, primaryClass, ReadState, Select,
@@ -18,6 +19,7 @@ export default function ConnectivityCatalog({ type, onChanged }) {
 
   async function save(event) {
     event.preventDefault();
+    if (busy) return;
     const form = new FormData(event.currentTarget);
     const values = Object.fromEntries(form);
     values.isActive = form.has("isActive");
@@ -33,7 +35,8 @@ export default function ConnectivityCatalog({ type, onChanged }) {
       else await platformApi.post(`${root}/${type}`, values);
       setRevision((current) => current + 1);
       setEditing(undefined);
-      setNotice(operators ? "Operator saved." : "Plan saved.");
+      setNotice(operators ? (editing?"Mobile operator updated.":"Mobile operator created.") :
+        (editing?"Connectivity plan updated.":"Connectivity plan created."));
       onChanged();
     } catch (error) {
       setError(message(error, "Could not save the catalog record."));
@@ -57,7 +60,8 @@ export default function ConnectivityCatalog({ type, onChanged }) {
         <Input name="q" label={`Search ${title.toLowerCase()}`} maxLength={150} />
         <button className={buttonClass}>Search</button>
       </form>
-      {notice && <p role="status" className="text-positive">{notice}</p>}
+      <ActionFeedback messages={notice?[{id:"catalog-action",tone:"success",text:notice}]:[]}
+        onDismiss={()=>setNotice("")}/>
       <ReadState data={data} error={listError} empty={data?.data.length === 0} />
       <ul className="divide-y divide-line">
         {data?.data.map((entry) => (
@@ -67,7 +71,8 @@ export default function ConnectivityCatalog({ type, onChanged }) {
           </li>
         ))}
       </ul>
-      <Pagination result={data} offset={filter.offset} onChange={(offset) => setFilter({ ...filter, offset })} />
+      <Pagination result={data} offset={filter.offset} onChange={(offset) => setFilter({ ...filter, offset })}
+        onPageSizeChange={limit=>setFilter({...filter,limit,offset:0})}/>
       {editing !== undefined && (
         <form key={editing?.id ?? "new"} className="space-y-3 border-t border-line pt-4" onSubmit={save}>
           <h3 className="font-semibold">{editing ? "Edit" : "Add"} {operators ? "operator" : "plan"}</h3>
@@ -96,7 +101,7 @@ export default function ConnectivityCatalog({ type, onChanged }) {
           {!operators && <Notes value={editing?.notes} />}
           {error && <p role="alert" className="text-negative">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <button className={primaryClass} disabled={busy}>{operators ? "Save operator" : "Save plan"}</button>
+            <button className={primaryClass} disabled={busy}>{operators ? "Save Operator" : "Save Plan"}</button>
             <button type="button" className={buttonClass} disabled={busy} onClick={() => { setEditing(undefined); setError(""); }}>Cancel</button>
           </div>
         </form>

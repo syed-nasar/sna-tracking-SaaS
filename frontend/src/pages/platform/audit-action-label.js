@@ -1,0 +1,111 @@
+const labels = {
+  "tenant.created": "Customer Created",
+  "tenant.updated": "Customer Details Updated",
+  "tenant.onboarded": "Customer Onboarded",
+  "tenant.active": "Customer Activated",
+  "tenant.suspended": "Customer Suspended",
+  "customer.onboarded": "Customer Onboarded",
+  "customer.active": "Customer Activated",
+  "customer.suspended": "Customer Suspended",
+  "tenant.invitation_reissued": "Customer Invitation Reissued",
+  "customer.invitation_reissued": "Customer Invitation Reissued",
+  "tenant.invitation_email_queued": "Invitation Email Queued",
+  "tenant.invitation_email_attempt": "Invitation Email Attempt",
+  "customer.invitation_email_attempt": "Invitation Email Attempt",
+  "reseller.created": "Reseller Created",
+  "reseller.edited": "Reseller Details Updated",
+  "reseller.active": "Reseller Activated",
+  "reseller.suspended": "Reseller Suspended",
+  "admin.invited": "Administrator Invited",
+  "admin.enabled": "Administrator Enabled",
+  "admin.disabled": "Administrator Disabled",
+  "admin.invitation_reissued": "Administrator Invitation Reissued",
+  "admin.invitation_sent": "Administrator Invitation Sent",
+  "admin.invitation_pending": "Administrator Invitation Pending",
+  "admin.invitation_uncertain": "Administrator Invitation Delivery Uncertain",
+  "admin.invitation_failed": "Administrator Invitation Delivery Failed",
+  "admin.invitation_cancelled": "Administrator Invitation Cancelled",
+  "branding.edited": "Branding Updated",
+  "branding.asset_saved": "Brand Asset Saved",
+  "branding.asset_removed": "Brand Asset Removed",
+  "domain.challenge_created": "DNS Verification Challenge Created",
+  "domain.verified": "Domain Verified",
+  "domain.removed": "Domain Removed",
+  "domain.revoked": "Domain Verification Revoked",
+  "inventory.assigned": "GPS Device Assigned to Reseller",
+  "inventory.returned": "GPS Device Returned to Platform",
+  "inventory.customer_allocated": "GPS Device Allocated to Customer",
+  baseline: "GPS Inventory Baseline Recorded",
+  registered: "GPS Device Registered",
+  edited: "GPS Device Details Updated",
+  linked: "GPS Provider Mapping Linked",
+  allocated: "GPS Device Allocated",
+  transferred: "GPS Device Transferred",
+  released: "GPS Allocation Released",
+  installed: "GPS Device Installed",
+  reassigned: "GPS Installation Reassigned",
+  removed: "GPS Installation Removed",
+  provisioning_requested: "Provisioning Requested",
+  processing: "Provisioning Processing Started",
+  provider_create_started: "Provider Device Creation Started",
+  provider_device_created: "Provider Device Created",
+  provider_device_reused: "Provider Device Reused",
+  provider_identity_verified: "Provider Identity Verified",
+  provider_mapping_linked: "Provider Mapping Linked",
+  manual_recovery_completed: "Manual Recovery Completed",
+  manual_recovery_requested: "Manual Recovery Requested",
+  manual_retry_requested: "Manual Retry Requested",
+  reconciliation_requested: "Provider Reconciliation Requested",
+  provisioning_succeeded: "Provisioning Succeeded",
+  provisioning_failed: "Provisioning Failed",
+  provisioning_conflict: "Provisioning Conflict",
+  retry_scheduled: "Retry Scheduled",
+  assigned: "SIM Assigned",
+  unassigned: "SIM Unassigned",
+  moved: "SIM Moved",
+  renewed: "SIM Renewed",
+  plan_changed: "SIM Plan Changed",
+  plan_created: "Billing Plan Created",
+  plan_updated: "Billing Plan Updated",
+  price_published: "Plan Version Published",
+  license_created: "License Created",
+  license_status_changed: "License Status Changed",
+  manual_draft_created: "Manual Invoice Draft Created",
+  subscription_draft_generated: "Subscription Invoice Draft Generated",
+  draft_lines_changed: "Invoice Draft Lines Changed",
+  invoice_issued: "Invoice Issued",
+  invoice_voided: "Invoice Voided",
+  payment_recorded: "Payment Recorded",
+  payment_reversed: "Payment Reversed",
+  terms_approved: "Subscription Terms Approved",
+  subscription_created: "Subscription Created",
+  subscription_status_changed: "Subscription Status Changed",
+  schedule_updated: "Subscription Schedule Updated",
+};
+
+const resources = {
+  sim: { created: "SIM Registered", updated: "SIM Details Updated", lifecycle_changed: "SIM Lifecycle Changed", replaced: "SIM Replaced" },
+  gps_device: { lifecycle_changed: "GPS Inventory Lifecycle Changed", replaced: "GPS Installation Replaced" },
+  operator: { created: "Mobile Operator Created", updated: "Mobile Operator Updated" },
+  connectivity_operator: { created: "Mobile Operator Created", updated: "Mobile Operator Updated" },
+  connectivity_plan: { created: "Connectivity Plan Created", updated: "Connectivity Plan Updated" },
+  plan: { created: "Connectivity Plan Created", updated: "Connectivity Plan Updated" },
+  connectivity_settings: { updated: "Connectivity Settings Updated" },
+};
+
+export function auditActionLabel(action, resource) {
+  const specific = Object.hasOwn(resources, resource) ? resources[resource] : null;
+  if (specific && Object.hasOwn(specific, action)) return specific[action];
+  if (Object.hasOwn(labels, action)) return labels[action];
+  if (typeof action !== "string" || !/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/i.test(action) || action.length > 100) return "Unrecognized Action";
+  const acronyms = new Set(["gps", "sim", "api", "imei", "id", "utc", "smtp", "sms", "dns", "url"]);
+  return action.split(/[._-]/).map(word => acronyms.has(word.toLowerCase()) ? word.toUpperCase() :
+    word[0].toUpperCase() + word.slice(1)).join(" ");
+}
+
+export const auditActionOptions = [...new Set([
+  ...Object.keys(labels), ...Object.values(resources).flatMap(mapping=>Object.keys(mapping)),
+])].sort().map(key=>{
+  const matches=Object.values(resources).filter(mapping=>Object.hasOwn(mapping,key)).map(mapping=>mapping[key]);
+  return [key,[...new Set(matches)].join(" / ") || auditActionLabel(key)];
+});

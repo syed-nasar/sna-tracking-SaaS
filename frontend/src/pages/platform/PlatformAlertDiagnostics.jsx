@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { PageHeader, StateNotice } from "../../components/WorkspaceUi";
+import { Panel, SectionHeading } from "../../components/EnterpriseUi";
+import { date, label } from "./platform-operations-data";
 import { platformApi } from "../../services/api";
 
 export default function PlatformAlertDiagnostics() {
@@ -13,20 +16,21 @@ export default function PlatformAlertDiagnostics() {
     return ()=>{clearInterval(timer);controller.abort();};
   },[]);
   return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
-    <h1 className="text-2xl font-semibold">Alert diagnostics</h1>
-    {error?<p role="alert">Could not load alert diagnostics.</p>:!data?<p role="status">Loading diagnostics…</p>:
-      <section className="rounded-panel border border-line bg-panel p-4">
+    <PageHeader title="Alert Diagnostics" description="Telemetry processing, email delivery and geofence synchronization."/>
+    {error?<StateNotice error>Could not load alert diagnostics.</StateNotice>:!data?<StateNotice loading>Loading diagnostics…</StateNotice>:
+      <div className="grid gap-3 md:grid-cols-2"><Panel className="space-y-2">
+        <SectionHeading>Telemetry Processing</SectionHeading>
         <p>{data.workerEnabled?"Telemetry forwarding enabled":"Telemetry forwarding disabled"}</p>
-        <p className="text-sm text-muted">{data.lastWorkerSuccess?`Last worker success ${new Date(data.lastWorkerSuccess).toLocaleString()}`:"No successful worker run recorded."}</p>
+        <p className="text-sm text-muted">{data.lastWorkerSuccess?`Last worker success ${date(data.lastWorkerSuccess)}`:"No successful worker run recorded."}</p>
         {!data.ingestion.length?<p className="text-muted">No telemetry batches recorded.</p>:<dl className="mt-4 space-y-2">
-          {data.ingestion.map(row=><div key={row.status} className="flex flex-wrap gap-2"><dt className="capitalize">{row.status}</dt><dd>{row.count} · {new Date(row.latest).toLocaleString()}{row.retrying>0&&` · ${row.retrying} retrying`}</dd></div>)}
+          {data.ingestion.map(row=><div key={row.status} className="flex flex-wrap gap-2"><dt >{label(row.status)}</dt><dd>{row.count} · {date(row.latest)}{row.retrying>0&&` · ${row.retrying} retrying`}</dd></div>)}
         </dl>}
-        <h2 className="mt-4 font-semibold">Email delivery</h2>
+        </Panel><Panel className="space-y-2"><SectionHeading>Email Delivery</SectionHeading>
         <p>{data.smtpEnabled?"SMTP configured":"SMTP disabled"}</p>
-        {data.email.map(row=><p key={row.status}>{row.status} · {row.count}</p>)}
-        <h2 className="mt-4 font-semibold">Geofence synchronization</h2>
+        {data.email.map(row=><p key={row.status}>{label(row.status)} · {row.count}</p>)}
+        </Panel><Panel className="space-y-2"><SectionHeading>Geofence Synchronization</SectionHeading>
         <p>{data.nativeGeofences?"Traccar synchronization enabled":"Evaluating forwarded positions in SNA"}</p>
-        {data.geofenceSync.map(row=><p key={row.status}>{row.status} · {row.count}</p>)}
-      </section>}
+        {data.geofenceSync.map(row=><p key={row.status}>{label(row.status)} · {row.count}</p>)}
+      </Panel></div>}
   </main>;
 }

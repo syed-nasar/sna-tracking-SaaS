@@ -1,3 +1,4 @@
+import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import TenantLayout from "../components/TenantLayout";
 import ThemeSelector from "../components/ThemeSelector";
@@ -6,7 +7,7 @@ import { tenantApi } from "../services/api";
 
 const inputClass = "w-full rounded-lg border border-line-strong bg-canvas px-3 py-2 text-ink";
 const panelClass = "space-y-4 rounded-xl border border-line bg-panel p-5";
-const buttonClass = "rounded-lg bg-action px-4 py-2 font-semibold disabled:opacity-50";
+const buttonClass = "rounded-lg bg-action px-4 py-2 font-semibold text-white disabled:opacity-50";
 
 export default function AccountPage() {
   const { session, logout, refreshTenantProfile } = useAuth();
@@ -81,10 +82,10 @@ export default function AccountPage() {
 
   return (
     <TenantLayout title={title}>
-      <main className="mx-auto max-w-5xl space-y-6 p-5 sm:p-8">
-        <h1 className="text-2xl font-bold">{title}</h1>
+      <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
+        <CustomerPageHeader title={title} description="Manage your profile and password." />
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-panel p-4 shadow-panel">
-          <h2 className="font-semibold">Display preferences</h2>
+          <h2 className="font-semibold">Display Preferences</h2>
           <ThemeSelector showLabel />
         </section>
         {loadError && <p role="alert" className="text-negative">{loadError}</p>}
@@ -97,11 +98,11 @@ export default function AccountPage() {
                 {isBusiness && (
                   <>
                     <div><dt className="text-muted">Company</dt><dd className="break-words">{session.profile.tenantName}</dd></div>
-                    <div><dt className="text-muted">Company slug</dt><dd className="break-words">{session.profile.tenantSlug ?? account.tenantSlug}</dd></div>
+                    <div><dt className="text-muted">Company Slug</dt><dd className="break-words">{session.profile.tenantSlug ?? account.tenantSlug}</dd></div>
                   </>
                 )}
                 <div><dt className="text-muted">Email</dt><dd className="break-all">{session.profile.email}</dd></div>
-                <div><dt className="text-muted">Role</dt><dd className="capitalize">{session.profile.role.replaceAll("_", " ")}</dd></div>
+                <div><dt className="text-muted">Role</dt><dd>{{tenant_admin:"Administrator",manager:"Manager",viewer:"Viewer"}[session.profile.role] ?? "Unknown"}</dd></div>
               </dl>
               <label className="block space-y-1">
                 <span>Full name</span>
@@ -119,22 +120,22 @@ export default function AccountPage() {
               )}
             </form>
             <form className={panelClass} onSubmit={changePassword}>
-              <h2 className="text-lg font-semibold">Change password</h2>
+              <h2 className="text-lg font-semibold">Change Password</h2>
               <p className="text-sm text-muted">Changing your password signs you out of all sessions.</p>
               <fieldset disabled={savingPassword} className="space-y-4">
                 <label className="block space-y-1">
-                  <span>Current password</span>
+                  <span>Current Password</span>
                   <input className={inputClass} name="currentPassword" type="password" autoComplete="current-password" required />
                 </label>
                 <label className="block space-y-1">
-                  <span>New password</span>
+                  <span>New Password</span>
                   <input className={inputClass} name="newPassword" type="password" autoComplete="new-password" required />
                 </label>
                 <label className="block space-y-1">
-                  <span>Confirm new password</span>
+                  <span>Confirm New Password</span>
                   <input className={inputClass} name="confirmPassword" type="password" autoComplete="new-password" required />
                 </label>
-                <button className={buttonClass}>{savingPassword ? "Changing…" : "Change password"}</button>
+                <button className={buttonClass}>{savingPassword ? "Changing…" : "Change Password"}</button>
               </fieldset>
               {passwordError && <p role="alert" className="text-negative">{passwordError}</p>}
             </form>

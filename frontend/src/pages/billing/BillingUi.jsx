@@ -1,8 +1,12 @@
+import { date, label } from "../platform/platform-operations-data";
+import { auditActionLabel } from "../platform/audit-action-label";
+import { ActionFeedback } from "../../components/EnterpriseUi";
 import { useState } from "react";
+import { Button as SharedButton } from "../../components/WorkspaceUi";
 import {
-  buttonClass, Input, Lookup, Pagination, panelClass, primaryClass, ReadState, Select,
+  Input, Lookup, Pagination, panelClass, ReadState, Select,
 } from "../platform/connectivity/connectivity-ui";
-import { dataFrom, money, platformRoot, title, useBillingGet } from "./billing-data";
+import { dataFrom, money, platformRoot, useBillingGet } from "./billing-data";
 
 export { Input, Pagination, ReadState, Select };
 
@@ -10,20 +14,23 @@ export function Panel({ children, className = "" }) {
   return <section className={`${panelClass} ${className}`}>{children}</section>;
 }
 
-export function Button({ primary, className = "", ...props }) {
-  return <button className={`${primary ? primaryClass : buttonClass} ${className}`} {...props} />;
+export function Button({ primary, type = "submit", ...props }) {
+  return <SharedButton variant={primary ? "primary" : "secondary"} type={type} {...props} />;
 }
 
-export function Feedback({ error,notice }) {
+export function Feedback({ error,notice,dismissNotice }) {
   return <>
     {error && <p role="alert" className="break-words text-negative">{error}</p>}
-    {notice && <p role="status" className="text-positive">{notice}</p>}
+    {notice && (dismissNotice ? <ActionFeedback messages={[{id:"billing-feedback",tone:"success",text:notice}]}
+      onDismiss={dismissNotice}/> : <p role="status" className="text-positive">{notice}</p>)}
   </>;
 }
 
-export function TenantLookup(props) {
-  return <Lookup apiRoot={platformRoot} path="/tenants" name="tenantId" label="Customer"
-    formatOption={(tenant) => `${tenant.name}${tenant.customer_type ? ` · ${tenant.customer_type}` : ""}`} {...props} />;
+const tenantOption = tenant => `${tenant.name}${tenant.customer_type ? ` · ${label(tenant.customer_type)}` : ""}`;
+
+export function TenantLookup({ activeOnly = false, ...props }) {
+  return <Lookup apiRoot={activeOnly ? "/platform" : platformRoot} path="/tenants" name="tenantId" label="Customer"
+    params={activeOnly ? {status:"active"} : undefined} formatOption={tenantOption} {...props} />;
 }
 
 export function VersionLookup({ initialPlan,revision,busy }) {
@@ -61,8 +68,8 @@ export function History({ resource,id,revision }) {
     <ReadState data={data} error={error} empty={data?.data.length===0} />
     <ul className="divide-y divide-line text-sm">
       {data?.data.map((entry) => <li className="space-y-1 break-words py-2" key={entry.id}>
-        <p className="capitalize">{title(entry.action)}</p>
-        <p className="text-muted">{new Date(entry.created_at).toLocaleString()} · {entry.actor_name}</p>
+        <p className="capitalize">{auditActionLabel(entry.action,resource)}</p>
+        <p className="text-muted">{date(entry.created_at)} · {entry.actor_name}</p>
         <p className="text-muted">{Object.entries(entry.details).map(([key,value]) =>
           `${key}: ${Array.isArray(value) ? value.join(", ") : value ?? "—"}`).join(" · ")}</p>
       </li>)}

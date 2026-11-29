@@ -1,24 +1,52 @@
-import { useEffect,useState } from "react";
-import { Building2,ChartNoAxesCombined,Cpu,Palette,UserPlus } from "lucide-react";
-import { Link,useLocation,useParams } from "react-router-dom";
+import { lazy,Suspense,useEffect,useId,useRef,useState } from "react";
+import { Activity, Cpu, FolderOpen, Globe, Palette, ShieldCheck, Users } from "lucide-react";
+import { Link,useLocation,useParams,useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
-import { MetricCard,PageHeader,StateNotice } from "../components/WorkspaceUi";
+import { resellerGroups } from "../components/workspace-navigation";
+import { ActionFeedback, DataTable, DetailSection, FilterBar, Panel, SectionHeading } from "../components/EnterpriseUi";
+import { auditActionLabel } from "./platform/audit-action-label";
+import { kpiLabel } from "../components/design-system-format";
+import { date as platformDate, label as platformLabel } from "./platform/platform-operations-data";
+import { Button, ConfirmDialog, MetricCard, Modal, PageHeader, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { useAuth } from "../context/AuthContext";
 import { brandAsset } from "../context/brand";
+import BrandMark from "../components/BrandMark";
 import { platformApi,resellerApi } from "../services/api";
 import CompanyOnboarding from "./platform/CompanyOnboarding";
-import { Paging } from "./platform/PlatformOperationsUi";
+import { Paging, Table } from "./platform/PlatformOperationsUi";
+import AsyncCombobox from "../components/AsyncCombobox";
+const ResellerDashboard=lazy(()=>import("./ResellerDashboard"));
+
+async function activeCustomers(query,signal,offset){
+  const {data}=await resellerApi.get("/reseller/customers",{params:{q:query,status:"active",limit:25,offset},signal});
+  return {options:data.items.map(row=>({id:row.id,label:row.name})),pagination:data.pagination};
+}
+
+function DeviceAllocation({device,busy,operate}){
+  const [customer,setCustomer]=useState(null);
+  return <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{
+    event.preventDefault();
+    if(customer) void operate(()=>resellerApi.post(`/reseller/inventory/${device.id}/allocation`,{tenantId:customer.id}),
+      "Allocate this available device?","GPS device allocated successfully.");
+  }}>
+    <AsyncCombobox label="Customer" value={customer} onChange={setCustomer} search={activeCustomers} required disabled={busy}/>
+    <Button type="submit" disabled={busy||!customer}>Allocate</Button>
+  </form>;
+}
+
+function FilterSelect({label,name,value,options,onChange}){
+  return <label className="grid gap-1 text-sm">{label}<select className={field} value={value} name={name}
+    onChange={event=>onChange(name,event.target.value)}>
+    <option value="">All</option>{options.map(option=>{
+      const [key,title]=Array.isArray(option)?option:[option,platformLabel(option)];
+      return <option key={key} value={key}>{title}</option>;
+    })}
+  </select></label>;
+}
 
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
 const field="control w-full min-w-0";
 const button="control";
-const groups=[{name:"Reseller",items:[
-  {to:"/reseller/dashboard",label:"Dashboard",icon:ChartNoAxesCombined},
-  {to:"/reseller/customers",label:"Customers",icon:Building2},
-  {to:"/reseller/customers/new",label:"Create Customer",icon:UserPlus},
-  {to:"/reseller/inventory",label:"GPS Inventory",icon:Cpu},
-  {to:"/reseller/settings",label:"Brand & domain",icon:Palette},
-]}];
 const orgFields=[["legal_name","Legal name"],["display_name","Display name"],["contact_email","Contact email"],["contact_phone","Contact phone"]];
 const adminFields=[["full_name","Administrator name"],["email","Administrator email"]];
 const brandFields=[["display_name","Brand name"],["primary_color","Primary color (#RRGGBB)"],["accent_color","Accent color (#RRGGBB)"],
@@ -48,7 +76,7 @@ function Form({title,fields,initial={},submit,label="Save",children,disabled}){
     <button type="submit" className={`${button} w-fit`} disabled={disabled}>{label}</button>
   </form>;
 }
-function ManualInvitation({invitation}){
+function ManualInvitation({invitation,platform}){
   const [feedback,setFeedback]=useState("");
   if(!invitation)return null;
   const token=invitation.manualToken??invitation.developmentToken;
@@ -58,7 +86,7 @@ function ManualInvitation({invitation}){
     catch {setFeedback("Select and copy the value manually.");}
   };
   return <section className={panel}>
-    <p role="status">Invitation {statusLabel(invitation.deliveryStatus)} · expires {date(invitation.expiresAt)}</p>
+    <p role="status">Invitation {statusLabel(invitation.deliveryStatus)} · expires {platform?date(invitation.expiresAt):platformDate(invitation.expiresAt)}</p>
     {token&&<><label className="mt-2 grid gap-1 text-sm">Manual invitation token
       <textarea className="control w-full break-all font-mono" readOnly value={token} /></label>
       <p className="text-sm text-muted">Share privately using the activation page.</p>
@@ -70,58 +98,155 @@ function ManualInvitation({invitation}){
       {feedback&&<p role="status">{feedback}</p>}</>}
   </section>;
 }
-function Metrics({data}){
+const resellerStockLabels = {total:"Total GPS Devices",allocated:"Allocated GPS Devices",
+  installed:"Installed GPS Devices",available:"Available GPS Devices",
+  ready_available:"Ready and Available GPS Devices",unverified:"Unverified GPS Devices"};
+
+function Metrics({data,platform}){
   if(!data)return null;
   return <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-    {Object.entries(data.counts).map(([key,value])=><MetricCard key={key} title={key==="total"?"Total customers":`${key} customers`} value={value} />)}
-    {Object.entries(data.inventory).map(([key,value])=><MetricCard key={key} title={`${key} GPS devices`} value={value} />)}
+    {Object.entries(data.counts).map(([key,value])=><MetricCard key={key} title={platform?
+      (key==="inactive"?"Inactive Customers":kpiLabel("customers",key)):key==="total"?"Total customers":`${key} customers`} value={value} />)}
+    {Object.entries(data.inventory).map(([key,value])=><MetricCard key={key} title={platform?
+      resellerStockLabels[key]??"Other GPS Devices":`${key} GPS devices`} value={value} />)}
   </section>;
 }
-function Audit({rows,embedded=false}){
+function Audit({rows,platform=false}){
   const content=<>
     {!rows.length&&<p className="text-muted">No activity recorded.</p>}
     <ul className="divide-y divide-line">{rows.map(row=><li key={row.id} className="flex flex-wrap gap-2 py-2 text-sm">
-      <span className="grow">{row.action.replaceAll(/[._]/g," ")}</span><time dateTime={row.created_at}>{date(row.created_at)}</time>
+      <span className="grow">{auditActionLabel(row.action)}</span><time className="text-muted" dateTime={row.created_at}>{platformDate(row.created_at)}</time>
     </li>)}</ul>
   </>;
-  return embedded?content:<section className={panel}><h2 className="font-semibold">Recent activity</h2>{content}</section>;
+  return platform?<section className={panel}><h2 className="font-semibold">Recent activity</h2>{content}</section>
+    :<Panel className="space-y-2"><SectionHeading>Recent Activity</SectionHeading>{content}</Panel>;
 }
-function Settings({data,client,base,operate,busy,platform}){
+function BrandImageForm({label,busy,hasAsset,upload,remove}){
+  const id=useId();
+  const input=useRef(null);
+  const [filename,setFilename]=useState("");
+  return <form className="reseller-file-row" onSubmit={event=>{
+    event.preventDefault();
+    if(input.current?.files.length) upload(new FormData(event.currentTarget));
+  }}>
+    <span className="text-sm font-medium" id={id}>{label}</span>
+    <div className="reseller-file-actions">
+      <div className="reseller-file-picker">
+        <Button className="reseller-file-trigger" id={id+"-choose"} disabled={busy}
+          aria-labelledby={id+"-choose "+id} aria-describedby={id+"-filename"}
+          onClick={()=>input.current?.click()}>
+          <FolderOpen size={15} aria-hidden="true"/> Choose File
+        </Button>
+        <input ref={input} hidden type="file" name="asset" accept="image/png" disabled={busy}
+          aria-labelledby={id} onChange={event=>setFilename(event.target.files[0]?.name??"")}/>
+        <span id={id+"-filename"} className="truncate text-sm text-muted" title={filename} aria-live="polite">
+          {filename||"No file chosen"}
+        </span>
+      </div>
+      <Button type="submit" disabled={busy||!filename}>Upload PNG</Button>
+      {hasAsset&&<Button disabled={busy} onClick={remove}>Remove</Button>}
+    </div>
+  </form>;
+}
+
+const activityTypes={
+  customer:[Users,"text-info"],inventory:[Cpu,"text-positive"],branding:[Palette,"text-accent"],
+  domain:[Globe,"text-info"],admin:[ShieldCheck,"text-caution"],
+};
+
+function ActivityRows({rows}){
+  if(!rows.length)return <p className="text-sm text-muted">No activity recorded.</p>;
+  return <ul className="divide-y divide-line">{rows.map(row=>{
+    const [Icon,tone]=activityTypes[row.action.split(".")[0]]??[Activity,"text-muted"];
+    return <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+      <Icon size={16} className={tone} aria-hidden="true"/>
+      <span className="grow">{auditActionLabel(row.action)}</span>
+      <time className="text-muted tabular-nums" dateTime={row.created_at}>{platformDate(row.created_at)}</time>
+    </li>;
+  })}</ul>;
+}
+
+function ResellerActivity({audit,auditPagination,version}){
+  const [open,setOpen]=useState(false);
+  const [offset,setOffset]=useState(0);
+  const [retry,setRetry]=useState(0);
+  const history=useResource(resellerApi,open&&offset>0?"/reseller/dashboard?auditOffset="+offset:null,`${version}:${retry}`);
+  const page=offset===0?{data:{audit,auditPagination}}:history;
+  return <Panel className="space-y-2" aria-label="Recent Activity">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <SectionHeading>Recent Activity</SectionHeading>
+      {auditPagination&&<Button onClick={()=>{setOffset(0);setOpen(true);}}>View All Activity</Button>}
+    </div>
+    <ActivityRows rows={audit.slice(0,5)}/>
+    {open&&<Modal placement="end" labelId="reseller-activity-history" onClose={()=>setOpen(false)}>
+      <div className="space-y-4 p-5">
+        <div className="flex items-center justify-between gap-2">
+          <SectionHeading id="reseller-activity-history">Activity History</SectionHeading>
+          <Button autoFocus onClick={()=>setOpen(false)}>Close</Button>
+        </div>
+        {!page&&<StateNotice loading>Loading activity…</StateNotice>}
+        {page?.error&&<StateNotice error>{page.error}<Button className="ms-2" onClick={()=>setRetry(value=>value+1)}>Retry</Button></StateNotice>}
+        {page?.data&&<><ActivityRows rows={page.data.audit??[]}/>
+          {page.data.auditPagination&&<Paging pagination={page.data.auditPagination} change={setOffset}/>}</>}
+      </div>
+    </Modal>}
+  </Panel>;
+}
+
+function Settings({data,client,base,operate,busy,platform,section}){
   const [preview,setPreview]=useState(null);
   const r=data.reseller,d=data.domain;
   const brand=preview??data.brand;
+  const messages={
+    "put /branding":"Branding updated successfully.",
+    "put /branding/assets":"Brand asset uploaded successfully.",
+    "delete /branding/assets":"Brand asset removed successfully.",
+    "put /domain":"DNS verification challenge created.",
+    "post /domain/verify":"Domain ownership verified.",
+    "patch /domain/revoke":"Domain verification revoked.",
+    "delete /domain":"Domain removed successfully.",
+  };
   const call=(method,url,body,confirm)=>operate(async()=>{
     if(body instanceof FormData)await client[method](url,body,{headers:{"Content-Type":"multipart/form-data"}});
     else await client[method](url,...(body===undefined?[]:[body]));
     if(url.endsWith("/branding")||url.includes("/branding/assets"))window.dispatchEvent(new Event("sna:brand-updated"));
-  },confirm);
+  },confirm,messages[method+" "+url.slice(base.length).replace(/\/branding\/assets\/[^/]+$/,"/branding/assets")]);
   return <>
-    <Form key={r.updated_at} title="Brand identity" fields={brandFields} initial={r} disabled={busy}
+    {section!=="domains"&&<><Form key={r.updated_at} title={platform?"Brand identity":"Brand Identity"}
+      fields={platform?brandFields:[["display_name","Brand Name"],["primary_color","Primary Color (#RRGGBB)"],["accent_color","Accent Color (#RRGGBB)"],
+        ["support_email","Support Email"],["support_phone","Support Phone"],["support_website","HTTPS Support Website"],["welcome","Welcome Message"]]}
+      initial={r} disabled={busy}
       submit={body=>call("put",base+"/branding",body)}>
       <button className={`${button} w-fit`} type="button" onClick={e=>{
         const data=Object.fromEntries(new FormData(e.currentTarget.form));
         setPreview({...brand,...data,primary_color:/^#[a-f0-9]{6}$/i.test(data.primary_color)?data.primary_color:null});
-      }}>Preview colors and name</button>
+      }}>{platform?"Preview colors and name":"Preview Colors and Name"}</button>
       <button className={`${button} w-fit`} type="button"
         onClick={()=>{setPreview(null);call("put",base+"/branding",{display_name:r.legal_name},"Reset optional branding settings?");}}>Reset optional branding</button>
     </Form>
     <section className={panel} aria-label="Brand preview">
+      {!platform&&<SectionHeading>Brand Preview</SectionHeading>}
       <div className="flex items-center gap-2"><span className="size-7 rounded-full border border-line" style={{backgroundColor:brand?.primary_color??"#2459bf"}} />
-        {brandAsset(brand,"logo")&&<img alt="" src={brandAsset(brand,"logo")} className="size-10 object-contain" />} <strong>{brand?.display_name||r.display_name}</strong>
+        {platform?brandAsset(brand,"logo")&&<img alt="" src={brandAsset(brand,"logo")} className="size-10 object-contain" />:<BrandMark brand={brand}/>}
+        <strong className="min-w-0 break-words">{brand?.display_name||r.display_name}</strong>
       </div>
       <p className="text-sm text-muted">{brand?.welcome}</p>
       <Link className="text-accent" to={`/r/${r.slug}/login`}>Open customer sign-in</Link>
     </section>
-    <section className={panel}><h2 className="font-semibold">Brand images</h2>
-      {["logo","dark-logo","favicon"].map(kind=><form key={kind} className="mt-2 flex flex-wrap items-center gap-2" onSubmit={e=>{
+    <section className={panel}><h2 className="font-semibold">{platform?"Brand images":"Brand Images"}</h2>
+      {["logo","dark-logo","favicon"].map(kind=>platform?<form key={kind} className="mt-2 flex flex-wrap items-center gap-2" onSubmit={e=>{
         e.preventDefault();call("put",base+"/branding/assets/"+kind,new FormData(e.currentTarget));}}>
-        <label className="grid flex-1 gap-1 text-sm">{kind}<input className="max-w-full" type="file" name="asset" accept="image/png" required /></label>
+        <label className="grid min-w-0 flex-1 gap-1 text-sm">{platform?kind:{"logo":"Light Logo","dark-logo":"Dark Logo","favicon":"Favicon"}[kind]}
+          <input className="max-w-full" type="file" name="asset" accept="image/png" required /></label>
         <button type="submit" className={button} disabled={busy}>Upload PNG</button>
         {data.brand?.assets.includes(kind)&&<button type="button" className={button} disabled={busy}
           onClick={()=>call("delete",base+"/branding/assets/"+kind,undefined,"Remove this image?")}>Remove</button>}
-      </form>)}
-    </section>
-    <Form title="Custom domain" fields={[["hostname","Public hostname"]]} initial={d??{}} key={d?.hostname||"domain"} disabled={busy}
+      </form>:<BrandImageForm key={kind} label={{logo:"Light Logo","dark-logo":"Dark Logo",favicon:"Favicon"}[kind]}
+        busy={busy} hasAsset={data.brand?.assets.includes(kind)}
+        upload={body=>call("put",base+"/branding/assets/"+kind,body)}
+        remove={()=>call("delete",base+"/branding/assets/"+kind,undefined,"Remove this image?")}/>)}
+    </section></>}
+    {section!=="branding"&&<Form title="Custom Domain" fields={[["hostname","Public hostname"]]} initial={d??{}} key={d?.hostname||"domain"} disabled={busy}
       label="Save and issue challenge" submit={body=>call("put",base+"/domain",body,d?"Replace the existing domain challenge?":null)}>
       {d&&<div className="space-y-2 text-sm"><p>Status {d.status}</p>
         {d.status==="pending"&&<><p>Add a DNS TXT record at <code className="break-all">_sna-fleet-verification.{d.hostname}</code> with this value.</p>
@@ -131,14 +256,19 @@ function Settings({data,client,base,operate,busy,platform}){
         {platform&&d.status!=="disabled"&&<button type="button" className={`${button} ms-2`} disabled={busy}
           onClick={()=>call("patch",base+"/domain/revoke",{},"Revoke this domain?")}>Revoke</button>}
       </div>}
-    </Form>
+    </Form>}
   </>;
 }
 
 export default function ResellerWorkspace({platform=false,onboard=false}){
   const {session}=useAuth();
   const {id}=useParams();
-  const {pathname}=useLocation();
+  const {pathname,hash}=useLocation();
+  const [params,setParams]=useSearchParams();
+  const sections=[["overview","Overview"],["administrators","Administrators"],["customers","Customers"],
+    ["inventory","GPS Inventory"],["branding","Branding"],["domains","Domains"],["activity","Activity"]];
+  const requestedSection=params.get("section")??hash.slice(1);
+  const section=sections.some(([key])=>key===requestedSection)?requestedSection:"overview";
   const client=platform?platformApi:resellerApi;
   const base=platform?id?`/platform/resellers/${id}`:"/platform/resellers":"/reseller";
   const list=platform&&!id;
@@ -146,7 +276,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const customer=!platform&&id&&!onboard;
   const inventory=!platform&&pathname==="/reseller/inventory";
   const settings=!platform&&pathname==="/reseller/settings";
-  const [search,setSearch]=useState("");
+  const [search,setSearch]=useState(()=>params.get("q")??"");
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState(()=>new URLSearchParams(window.location.search).get("status")??"");
   const [offset,setOffset]=useState(0);
@@ -159,140 +289,232 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const [error,setError]=useState("");
   const [manual,setManual]=useState(null);
   const [historyDevice,setHistoryDevice]=useState(null);
-  const [history,setHistory]=useState(null);
+  const [historyOffset,setHistoryOffset]=useState(0);
+  const [lifecycleDialog,setLifecycleDialog]=useState(false);
+  const [resend,setResend]=useState(false);
+  function filterBy(key,value){
+    const next=new URLSearchParams(params);
+    if (key!=="offset") next.delete("offset");
+    if (value) next.set(key,value); else next.delete(key);
+    setParams(next);
+  }
+  const queryString=new URLSearchParams([...params].filter(([key])=>["q","offset","status","type","lifecycle","readiness"].includes(key))).toString();
   const detailUrl=list||customers||customer||inventory||onboard?null:platform?base:base+"/dashboard";
   const resourceUrl=list?`${base}?q=${encodeURIComponent(query)}&status=${filter}&offset=${offset}`:
-    customers?`${base}/customers?q=${encodeURIComponent(query)}&offset=${offset}`:
-    customer?`${base}/customers/${id}`:inventory?`${base}/inventory?offset=${offset}`:
-      detailUrl?`${detailUrl}?adminOffset=${adminOffset}&auditOffset=${auditOffset}`:null;
+    customers?`${base}/customers?${queryString}`:
+    customer?`${base}/customers/${id}`:inventory?`${base}/inventory?${queryString}`:
+      detailUrl?platform?`${detailUrl}?adminOffset=${adminOffset}&auditOffset=${auditOffset}`:detailUrl:null;
   const main=useResource(client,resourceUrl,version);
-  const inv=useResource(client,platform&&id?`${base}/inventory?offset=${stockOffset}`:inventory?`${base}/customers?offset=${stockOffset}`:null,version);
+  const inv=useResource(client,platform&&id?`${base}/inventory?offset=${stockOffset}`:null,version);
   const customerInvite=useResource(client,customer?`${base}/customers/${id}/invitations/status`:null,version);
-  const loadHistory=async(deviceId,offset=0)=>{
-    const {data}=await client.get(`${base}/inventory/${deviceId}/history`,{params:{offset}});
-    setHistory(data);
-    setHistoryDevice(deviceId);
-  };
-  const operate=async(work,confirm)=>{
+  const history=useResource(client,historyDevice?`${base}/inventory/${historyDevice.id}/history?offset=${historyOffset}`:null,version);
+  const operate=async(work,confirm,success)=>{
     if(busy||(confirm&&!window.confirm(confirm)))return;
     setBusy(true);setError("");setNotice("");
-    try {const result=await work();if(result?.invitation)setManual(result.invitation);setNotice("Changes saved.");setVersion(n=>n+1);}
+    try {const result=await work();if(result?.invitation)setManual({path:pathname,invitation:result.invitation});setNotice(success??"");setVersion(n=>n+1);}
     catch(error){setError(errorText(error));}
     finally{setBusy(false);}
   };
   const listed=main?.data?.items??[];
   const data=main?.data;
-  const content=<main className="mx-auto grid max-w-6xl gap-4 p-4 sm:p-6">
-    <PageHeader title={list?"Resellers":customers?"Reseller customers":customer?"Customer details":inventory?"Reseller GPS inventory":settings?"Brand & domain":platform?"Reseller details":"Reseller dashboard"} />
-    {error&&<StateNotice error>{error}</StateNotice>}{notice&&<p role="status">{notice}</p>}
-    {manual&&<ManualInvitation key={manual.id} invitation={manual} />}
-    {main?.error&&<StateNotice error>{main.error}</StateNotice>}
+  const content=<main className={platform?"mx-auto grid max-w-6xl gap-4 p-4 sm:p-6":
+    `reseller-page mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6 ${detailUrl&&!settings?"reseller-dashboard-page":""}`}>
+    <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller details":"Reseller Dashboard"}
+      description={customers?"Search and manage customers assigned to your organization.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":!platform&&!customer?"Monitor customer accounts and GPS stock across your workspace.":undefined}/>
+    {error&&<StateNotice error>{error}</StateNotice>}
+    <ActionFeedback messages={notice?[{id:"reseller-action",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
+    {manual?.path===pathname&&<ManualInvitation key={manual.invitation.id} invitation={manual.invitation} platform={platform}/>}
+    {main?.error&&<StateNotice error>{main.error}{!platform&&<Button className="ml-2" onClick={()=>setVersion(value=>value+1)}>Retry</Button>}</StateNotice>}
     {!main&&resourceUrl&&<StateNotice loading>Loading…</StateNotice>}
     {list&&<Form title="Create reseller" fields={[["slug","Reseller slug"],...orgFields,["admin_name","Administrator name"],["admin_email","Administrator email"]]}
       disabled={busy} label="Create reseller" submit={({admin_name,admin_email,...org})=>operate(async()=>
-        (await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data)} />}
-    {(list||customers)&&<section className={panel}>
+        (await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data,null,"Reseller created successfully.")} />}
+    {list&&<section className={panel}>
       <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();setQuery(search);setOffset(0);}}>
         <label className="grid grow gap-1 text-sm">Search<input className={field} value={search} onChange={e=>setSearch(e.target.value)} /></label>
         {list&&<label className="grid gap-1 text-sm">Status<select className={button} value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}>
           <option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>}
         <button className={button}>Search</button>
       </form>
-      {!listed.length&&main?.data&&<p className="mt-2 text-muted">No matching records.</p>}
-      <ul className="mt-3 divide-y divide-line">{listed.map(row=><li key={row.id} className="flex flex-wrap gap-2 py-2 text-sm">
-        <Link className="grow font-medium text-accent" to={`${list?base:base+"/customers"}/${row.id}`}>{row.display_name??row.name}</Link>
-        <span>{row.customer_type??`${row.customers} customers · ${row.devices} devices`}</span><span>{row.status}</span>
-      </li>)}</ul>
+      {list && main?.data && <Table rows={listed} empty="No resellers match these filters." columns={[
+        ["Reseller",row=><Link className="font-medium text-accent" to={`${base}/${row.id}`}>{row.display_name}</Link>],
+        ["Organization",row=>row.legal_name],
+        ["Account Status",row=>platformLabel(row.status)],
+        ["Customers",row=>row.customers??"Unavailable"],
+        ["GPS Devices",row=>row.devices??"Unavailable"],
+      ]}/>}
       {main?.data?.pagination&&<Paging pagination={main.data.pagination} change={setOffset}/>}
     </section>}
-    {customer&&data&&<section className={panel}>
-      <h2 className="text-lg font-semibold">{data.name}</h2>
-      <p className="text-sm text-muted">{data.slug} · {data.customer_type} · {data.status}</p>
-      <p className="text-sm">{data.email||"No contact email"} · {data.phone||"No phone"}</p>
-      <p className="mt-2 text-sm">Administrator invitation {customerInvite?.data?.invitation?.state??"unavailable"}
-        {" · "}{statusLabel(customerInvite?.data?.invitation?.deliveryStatus)}</p>
-      <p className="text-sm text-muted">Expires {date(customerInvite?.data?.invitation?.expiresAt)}</p>
-      <h3 className="font-semibold">Recent administrative activity</h3>
-      {data.recent_activity?.length?<Audit rows={data.recent_activity} embedded />:<p className="text-sm text-muted">No activity recorded.</p>}
-      <button className={button} type="button" disabled={busy||!customerInvite?.data?.invitation?.canResend}
-        onClick={()=>operate(async()=>(await client.post(`${base}/customers/${id}/invitations/reissue`,{})).data,"Resend the initial administrator invitation?")}>Resend invitation</button>
-      <button className={`${button} ms-2`} type="button" disabled={busy}
-        onClick={()=>{
-          if(!window.confirm(`Change access for ${data.name}? Existing sessions will be invalidated.`))return;
-          const reason=window.prompt("Administrative reason (required, up to 500 characters)");
-          if(reason===null)return;
-          if(!reason.trim()||reason.trim().length>500){setError("Enter an administrative reason.");return;}
-          void operate(()=>client.patch(`${base}/customers/${id}/status`,{
-            status:data.status==="active"?"suspended":"active",version:data.version,reason:reason.trim(),
-          }));
+    {customer&&data&&<div className="grid items-start gap-4 lg:grid-cols-2">
+      <DetailSection title="Customer Overview" values={[
+        ["Customer Type",platformLabel(data.customer_type)],["Account Status",<StatusBadge domain="lifecycle" status={data.status}/>],
+        ["Customer Slug",data.slug],["Created",platformDate(data.created_at)],["Contact Email",data.email],["Contact Phone",data.phone],
+      ]}/>
+      <Panel className="grid gap-3">
+        <SectionHeading>Administrator Invitation</SectionHeading>
+        {!customerInvite&&<StateNotice loading>Loading invitation status?</StateNotice>}
+        {customerInvite?.error&&<StateNotice error>{customerInvite.error}</StateNotice>}
+        {customerInvite?.data&&<dl className="grid gap-2 text-sm">
+          <div><dt className="text-muted">Invitation State</dt><dd>{platformLabel(customerInvite.data.invitation?.state??"unavailable")}</dd></div>
+          <div><dt className="text-muted">Delivery</dt><dd>{platformLabel(customerInvite.data.invitation?.deliveryStatus??"unavailable")}</dd></div>
+          <div><dt className="text-muted">Expires</dt><dd>{platformDate(customerInvite.data.invitation?.expiresAt)}</dd></div>
+        </dl>}
+        <Button className="w-fit" disabled={busy||!customerInvite?.data?.invitation?.canResend} onClick={()=>setResend(true)}>Resend Invitation</Button>
+      </Panel>
+      <Panel className="grid gap-3">
+        <SectionHeading>Account Lifecycle</SectionHeading>
+        <p className="text-sm text-muted">Changing access invalidates existing customer sessions. An administrative reason is required.</p>
+        <Button className="w-fit" variant={data.status==="active"?"danger":"secondary"} disabled={busy} onClick={()=>setLifecycleDialog(true)}>
+          {data.status==="active"?"Suspend Customer":"Reactivate Customer"}
+        </Button>
+      </Panel>
+      <Audit rows={data.recent_activity??[]}/>
+      {resend&&<ConfirmDialog title="Resend Invitation" description="Send a new initial administrator invitation."
+        onClose={()=>setResend(false)} onConfirm={()=>{
+          setResend(false);
+          void operate(async()=>(await client.post(base+"/customers/"+id+"/invitations/reissue",{})).data,null,"Administrator invitation reissued.");
+        }}/>}
+      {lifecycleDialog&&<Modal labelId="reseller-lifecycle-title" onClose={()=>setLifecycleDialog(false)}>
+        <form className="grid gap-4 p-5" onSubmit={event=>{
+          event.preventDefault();
+          const input=event.currentTarget.elements.reason;
+          const reason=input.value.trim();
+          if(!reason){input.setCustomValidity("Enter an administrative reason.");input.reportValidity();return;}
+          const status=data.status==="active"?"suspended":"active";
+          setLifecycleDialog(false);
+          void operate(()=>client.patch(base+"/customers/"+id+"/status",{status,version:data.version,reason}),null,
+            status==="active"?"Customer reactivated successfully.":"Customer suspended successfully.");
         }}>
-        {data.status==="active"?"Suspend customer":"Reactivate customer"}</button>
-    </section>}
+          <h2 id="reseller-lifecycle-title" className="font-semibold">{data.status==="active"?"Suspend Customer":"Reactivate Customer"}</h2>
+          <p className="text-sm text-muted">This changes access for {data.name} and invalidates existing sessions.</p>
+          <label className="grid gap-1 text-sm">Administrative Reason
+            <textarea autoFocus required name="reason" maxLength={500} className={field} onInput={event=>event.currentTarget.setCustomValidity("")}/>
+          </label>
+          <div className="flex justify-end gap-2"><Button onClick={()=>setLifecycleDialog(false)}>Cancel</Button>
+            <Button type="submit" variant={data.status==="active"?"danger":"primary"}>Confirm</Button></div>
+        </form>
+      </Modal>}
+    </div>}
     {detailUrl&&data&&<>
-      <Metrics data={data} />
-      {platform&&<div className="flex flex-wrap gap-3">
-        <Link className={button} to={`/platform/customers?ownership=reseller&resellerId=${id}`}>View customers</Link>
-        <Link className={button} to={`/platform/devices?resellerId=${id}`}>View GPS stock</Link>
+      {platform&&<nav aria-label="Reseller Details Sections" className="flex flex-wrap gap-2">
+        {sections.map(([key,title])=>{
+          const target=new URLSearchParams(params);
+          target.set("section",key);
+          return <Link key={key} to={{search:target.toString()}} aria-current={section===key?"page":undefined}
+            className="control aria-current:bg-selected aria-current:text-accent">{title}</Link>;
+        })}
+      </nav>}
+      {platform&&<Panel id="overview"><SectionHeading>{data.reseller.display_name}</SectionHeading>
+        <p>{platformLabel(data.reseller.status)} · {data.reseller.legal_name}</p></Panel>}
+      {platform&&(section==="overview"||section==="customers")&&<Metrics data={data} platform />}
+      {!platform&&!settings&&<Suspense fallback={<StateNotice loading>Loading dashboard…</StateNotice>}>
+        <ResellerDashboard data={data}/>
+      </Suspense>}
+      {platform&&section==="customers"&&<div className="flex flex-wrap gap-3">
+        <Link className={button} to={`/platform/customers?ownership=reseller&resellerId=${id}`}>View Customers</Link>
+        <Link className={button} to={`/platform/devices?resellerId=${id}`}>View GPS Stock</Link>
       </div>}
-      <p className="text-sm">Customers suspended: {data.counts.suspended}. GPS stock ready and available: {data.inventory.ready_available}. Unverified GPS stock: {data.inventory.unverified}.</p>
-      {platform&&<Form key={data.reseller.updated_at} title="Organization" fields={orgFields.filter(([key])=>key!=="display_name")}
-        initial={data.reseller} disabled={busy} submit={body=>operate(()=>client.patch(base,{...body,status:data.reseller.status}))}>
-        <p className="text-sm">{data.reseller.status} · {data.reseller.slug}</p>
-        <button type="button" className={`${button} w-fit`} onClick={()=>operate(()=>client.patch(base,{...data.reseller,
-          status:data.reseller.status==="active"?"suspended":"active"}),"Change reseller administrative access? Customer telemetry and access will continue.")}>
+      {platform&&section==="overview"&&<p className="text-sm">Customers suspended: {data.counts.suspended}. GPS stock ready and available: {data.inventory.ready_available}. Unverified GPS stock: {data.inventory.unverified}.</p>}
+      {platform&&section==="overview"&&<Form key={data.reseller.updated_at} title="Organization" fields={orgFields.filter(([key])=>key!=="display_name")}
+        initial={data.reseller} disabled={busy} submit={body=>operate(()=>client.patch(base,{...body,status:data.reseller.status}),null,"Reseller details updated successfully.")}>
+        <p className="text-sm">{platformLabel(data.reseller.status)} · {data.reseller.slug}</p>
+        <button type="button" disabled={busy} className={`${button} w-fit`} onClick={()=>operate(()=>client.patch(base,{...data.reseller,
+          status:data.reseller.status==="active"?"suspended":"active"}),"Change reseller administrative access? Customer telemetry and access will continue.",data.reseller.status==="active"?"Reseller suspended successfully.":"Reseller reactivated successfully.")}>
           {data.reseller.status==="active"?"Suspend reseller":"Reactivate reseller"}</button>
       </Form>}
-      {platform&&<><Form title="Invite administrator" fields={adminFields} label="Create invitation" disabled={busy}
-        submit={body=>operate(async()=>(await client.post(base+"/admins",body)).data)} />
+      {platform&&section==="administrators"&&<div className="space-y-3" id="administrators"><Form title="Invite Administrator" fields={adminFields} label="Create invitation" disabled={busy}
+        submit={body=>operate(async()=>(await client.post(base+"/admins",body)).data,null,"Administrator invitation created.")} />
         <section className={panel}><h2 className="font-semibold">Administrators</h2>
           {data.adminCounts&&<p>{data.adminCounts.enabled} enabled, {data.adminCounts.disabled} disabled, {data.adminCounts.activated} activated</p>}<ul className="divide-y divide-line">
           {data.emailAvailability!=="ready"&&<li className="py-2 text-sm text-muted">Email {statusLabel(data.emailAvailability)}</li>}
           {data.admins.map(a=><li key={a.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
             <span className="min-w-0 grow break-words">{a.full_name} · {a.email} · {a.activated?"Activated":statusLabel(a.delivery_status)}</span>
             {!a.activated&&<button type="button" className={button} disabled={busy||!a.enabled} onClick={()=>operate(async()=>
-              (await client.post(`${base}/admins/${a.id}/invitation`,{})).data,"Resend this invitation?")}>Resend</button>}
-            <button type="button" className={button} disabled={busy} onClick={()=>operate(()=>client.patch(`${base}/admins/${a.id}`,{enabled:!a.enabled}),"Change administrator access?")}>{a.enabled?"Disable":"Enable"}</button>
-          </li>)}</ul>{data.adminPagination&&<Paging pagination={data.adminPagination} change={setAdminOffset}/>}</section>
-        <section className={panel}><h2 className="font-semibold">Inventory assignment</h2>
+              (await client.post(`${base}/admins/${a.id}/invitation`,{})).data,"Resend this invitation?","Administrator invitation reissued.")}>Resend</button>}
+            <button type="button" className={button} disabled={busy} onClick={()=>operate(()=>client.patch(`${base}/admins/${a.id}`,{enabled:!a.enabled}),"Change administrator access?",a.enabled?"Administrator disabled.":"Administrator enabled.")}>{a.enabled?"Disable":"Enable"}</button>
+          </li>)}</ul>{data.adminPagination&&<Paging pagination={data.adminPagination} change={setAdminOffset}/>}</section></div>}
+        {platform&&section==="inventory"&&<section id="inventory" className={panel}><SectionHeading>GPS Inventory Assignment</SectionHeading>
           {inv?.error&&<StateNotice error>{inv.error}</StateNotice>}
           <ul className="divide-y divide-line">{inv?.data?.items.map(d=><li key={d.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span className="grow">{d.device_name||d.unique_identifier||`Device ${d.id}`} · {d.lifecycle_status}</span>
+            <span className="grow">{d.device_name||d.unique_identifier||`Device ${d.id}`} · {platformLabel(d.lifecycle_status)}</span>
             {d.lifecycle_status==="available"&&<button className={button} type="button" disabled={busy || (!d.reseller_id && !d.allocation_ready)} onClick={()=>operate(()=>
-              client.put(`${base}/inventory/${d.id}`,{assign:d.reseller_id==null}),"Change reseller inventory assignment?")}>{d.reseller_id?"Return to platform":"Assign to reseller"}</button>}
+              client.put(`${base}/inventory/${d.id}`,{assign:d.reseller_id==null}),"Change reseller inventory assignment?",d.reseller_id?"Device returned to platform stock.":"Device assigned to reseller.")}>{d.reseller_id?"Return to platform":"Assign to reseller"}</button>}
           </li>)}</ul>
           {inv?.data?.pagination&&<Paging pagination={inv.data.pagination} change={setStockOffset}/>}
-        </section>
-      </>}
-      {(platform||settings)&&<Settings data={data} client={client} base={base} operate={operate} busy={busy} platform={platform} />}
-      <Audit rows={data.audit} />
-      {data.auditPagination&&<Paging pagination={data.auditPagination} change={setAuditOffset}/>}
+        </section>}
+      {((platform&&["branding","domains"].includes(section))||settings)&&<div id={platform?"branding":undefined}
+        className={platform?"grid gap-4":"reseller-settings grid items-start gap-4 lg:grid-cols-2"}>
+        {!platform&&<DetailSection title="Organization" values={[["Legal Name",data.reseller.legal_name],["Account Status",platformLabel(data.reseller.status)]]}/>}
+        <Settings data={data} client={client} base={base} operate={operate} busy={busy} platform={platform} section={platform?section:undefined} />
+      </div>}
+      {!platform&&<ResellerActivity audit={data.audit??[]} auditPagination={data.auditPagination} version={version}/>}
+      {platform&&section==="activity"&&<div id="activity" className="space-y-2"><Audit rows={data.audit} platform />
+        {data.auditPagination&&<Paging pagination={data.auditPagination} change={setAuditOffset}/>}</div>}
     </>}
-    {inventory&&main?.data&&<section className={panel}>
-      {!listed.length&&<p className="text-muted">No assigned devices.</p>}
-      <ul className="divide-y divide-line">{listed.map(d=><li key={d.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-        <span className="grow">{d.device_name||d.unique_identifier||`Device ${d.id}`} · {d.lifecycle_status}{d.customer?` · ${d.customer}`:""}</span>
-        <button className={button} type="button" onClick={()=>operate(()=>loadHistory(d.id))}>History</button>
-        {!d.allocation_ready&&d.lifecycle_status==="available"&&<span className="text-muted">Platform provisioning required</span>}
-        {d.lifecycle_status==="available"&&d.allocation_ready&&<form className="flex flex-wrap gap-2" onSubmit={e=>{
-          e.preventDefault();const tenantId=new FormData(e.currentTarget).get("tenantId");
-          void operate(()=>client.post(`${base}/inventory/${d.id}/allocation`,{tenantId}),"Allocate this available device?");
-        }}>
-          <select name="tenantId" aria-label="Customer" className={button} required><option value="">Select customer</option>
-            {inv?.data?.items.filter(t=>t.status==="active").map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select>
-          <button className={button} disabled={busy}>Allocate</button>
-        </form>}
-      </li>)}</ul>
-      {main?.data?.pagination&&<Paging pagination={main.data.pagination} change={setOffset}/>}
-      {inv?.data?.pagination&&<div><p className="text-sm">Allocation customer options</p><Paging pagination={inv.data.pagination} change={setStockOffset}/></div>}
-      {history&&<section className="mt-4"><h2 className="font-semibold">Selected device history</h2>
-        {!history.items.length?<p className="text-muted">No customer allocation history.</p>:<ul>{history.items.map((row,i)=><li key={row.id??i}>{row.action} · {date(row.created_at)}</li>)}</ul>}
-        {history.pagination&&<Paging pagination={history.pagination}
-          change={offset=>operate(()=>loadHistory(historyDevice,offset))}/>}
-      </section>}
-    </section>}
+    {(customers||inventory)&&<Panel className="min-w-0 space-y-4">
+      <form key={params.get("q")??""} onSubmit={event=>{
+        event.preventDefault();filterBy("q",new FormData(event.currentTarget).get("q").trim());
+      }}>
+        <FilterBar>
+          <label className="grid min-w-0 grow gap-1 text-sm">Search {customers?"Customers":"Devices"}
+            <input className={field} name="q" maxLength={100} defaultValue={params.get("q")??""}
+              placeholder={customers?"Name or slug":"Device name or unique identifier"}/>
+          </label>
+          {customers?<><FilterSelect label="Customer Type" name="type" value={params.get("type")??""} options={["business","personal"]} onChange={filterBy}/>
+            <FilterSelect label="Account Status" name="status" value={params.get("status")??""} options={["active","suspended","inactive"]} onChange={filterBy}/></>:
+            <><FilterSelect label="Lifecycle" name="lifecycle" value={params.get("lifecycle")??""}
+              options={["available","reserved","installed","faulty","retired"]} onChange={filterBy}/>
+            <FilterSelect label="Allocation Readiness" name="readiness" value={params.get("readiness")??""}
+              options={[["ready","Provisioned"],["unverified","Not Verified for Allocation"]]} onChange={filterBy}/></>}
+          <Button type="submit">Search</Button>
+          <Button type="button" onClick={()=>{setParams({});}}>Clear Filters</Button>
+          {customers&&<Link to="/reseller/customers/new" className="ds-button">Create Customer</Link>}
+        </FilterBar>
+      </form>
+      {data&&<><DataTable label={customers?"Reseller Customers":"Reseller GPS Inventory"} rows={listed}
+        empty={customers?"No customers match your filters.":"No GPS devices match your filters."} columns={customers?[
+          ["Customer",row=><Link className="font-semibold text-accent" to={"/reseller/customers/"+row.id}>{row.name}</Link>],
+          ["Customer Slug",row=>row.slug],["Customer Type",row=>platformLabel(row.customer_type)],
+          ["Account Status",row=><StatusBadge domain="lifecycle" status={row.status}/>],
+          ["Created",row=>platformDate(row.created_at)],
+        ]:[
+          ["GPS Device",row=><><strong>{row.device_name||row.unique_identifier||"GPS Device"}</strong>
+            {row.device_name&&<small className="block text-muted">{row.unique_identifier}</small>}</>],
+          ["Lifecycle",row=><StatusBadge domain="lifecycle" status={row.lifecycle_status}/>],
+          ["Provisioning",row=>row.provisioning_status?<StatusBadge domain="provisioning" status={row.provisioning_status}/>:
+            row.allocation_ready?"Provisioned":"Verification Unavailable"],
+          ["Customer",row=>row.customer??"Unallocated"],
+          ["Actions",row=><div className="grid min-w-44 gap-2">
+            <Button className="w-fit" onClick={()=>{setHistoryDevice(row);setHistoryOffset(0);}}>History</Button>
+            {row.lifecycle_status==="available"&&(row.allocation_ready?<DeviceAllocation device={row} busy={busy} operate={operate}/>:
+              <small className="text-muted">Platform provisioning required</small>)}
+          </div>],
+        ]}/>
+        {data.pagination&&<Paging pagination={data.pagination} change={value=>filterBy("offset",value)}/>}</>}
+    </Panel>}
+    {historyDevice&&<Modal labelId="reseller-device-history" onClose={()=>setHistoryDevice(null)} placement="end">
+      <div className="grid gap-4 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div><h2 id="reseller-device-history" className="text-lg font-semibold">Device History</h2>
+            <p className="break-all text-muted">{historyDevice.device_name||historyDevice.unique_identifier||"GPS Device"}</p>
+            {historyDevice.device_name&&<p className="break-all text-sm text-muted">{historyDevice.unique_identifier}</p>}
+          </div>
+          <Button autoFocus onClick={()=>setHistoryDevice(null)}>Close</Button>
+        </div>
+        {!history&&<StateNotice loading>Loading device history?</StateNotice>}
+        {history?.error&&<StateNotice error>{history.error}<Button className="ml-2" onClick={()=>setVersion(value=>value+1)}>Retry</Button></StateNotice>}
+        {history?.data&&<><SectionHeading>Customer Allocation History</SectionHeading><DataTable label="Customer Allocation History" rows={history.data.items}
+          empty="No customer allocation history." columns={[
+            ["Event",row=>auditActionLabel(row.action,"gps")],
+            ["Recorded",row=>platformDate(row.created_at)],
+          ]}/>
+          {history.data.pagination&&<Paging pagination={history.data.pagination} change={setHistoryOffset}/>}</>}
+      </div>
+    </Modal>}
   </main>;
   if(platform)return content;
-  return <AppShell reseller title="Reseller workspace" workspace={session?.profile?.display_name??session?.profile?.slug} groups={groups}>
+  return <AppShell reseller title="Reseller Workspace" workspaceLabel="Reseller"
+    workspace={session?.profile?.display_name || "Reseller Workspace"} entityName={customer ? data?.name : undefined} groups={resellerGroups}>
     {onboard?<CompanyOnboarding reseller />:content}
   </AppShell>;
 }

@@ -1,0 +1,134 @@
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) {
+  --customer-nav-base:color-mix(in srgb,var(--brand-primary,#236786) 19%,#0a192c);
+  --customer-nav-selected:color-mix(in srgb,var(--brand-highlight,#3d9eac) 29%,#14263e);
+  --customer-nav-line:color-mix(in srgb,var(--brand-highlight,#3d9eac) 19%,#40566d);
+  --ui-focus:#b6d6ff;
+  color:#f1f7fc;
+  background:linear-gradient(155deg,var(--customer-nav-base),#0b192a 52%,var(--customer-nav-base));
+}
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) > div:first-child {
+  background:transparent;
+}
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) :is(.border-line,.ds-button) {
+  border-color:var(--customer-nav-line);
+}
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) .text-muted {color:#c6d4e4;}
+[data-workspace="tenant"] .workspace-navigation {
+  scrollbar-width:thin;
+  scrollbar-color:#55748e70 transparent;
+}
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) .workspace-nav-link {color:inherit;}
+[data-workspace="tenant"] :is(.workspace-sidebar,.workspace-drawer) .workspace-nav-link:is(:hover,[aria-current="page"]) {
+  color:#fff;
+  border-color:var(--customer-nav-line);
+  background:linear-gradient(95deg,var(--customer-nav-selected),var(--customer-nav-base));
+}
+[data-workspace="tenant"] :is(.workspace-sidebar-footer,.workspace-drawer) .ds-button {
+  color:#f1f7fc;
+  background:var(--customer-nav-base);
+}
+[data-workspace="tenant"] :is(.workspace-sidebar-footer,.workspace-drawer) .ds-button:hover {
+  background:var(--customer-nav-selected);
+}
+@media (min-height:38rem) {
+  [data-workspace="tenant"][data-collapsed="false"] .workspace-sidebar {isolation:isolate;}
+  [data-workspace="tenant"][data-collapsed="false"] .workspace-sidebar::before {
+    content:"";
+    position:absolute;
+    inset:auto 0 0;
+    z-index:-1;
+    block-size:clamp(7.5rem,24vh,14rem);
+    background:url("../assets/enterprise/fleet-highway.webp") center bottom / cover no-repeat;
+    mask-image:linear-gradient(transparent,#000 59%);
+    mix-blend-mode:screen;
+    opacity:.62;
+    pointer-events:none;
+  }
+}
+.customer-page-header .ds-page-heading {
+  position:relative;
+  isolation:isolate;
+  align-items:center;
+  padding-block:.38rem;
+}
+.customer-page-header .ds-page-heading > div:first-child {
+  border-inline-start:4px solid var(--ui-accent);
+  padding-inline-start:.8rem;
+}
+.customer-page-header .ds-page-heading h1 {
+  font-size:clamp(1.45rem,2vw,2.15rem);
+  letter-spacing:-.035em;
+}
+@media(min-width:75rem) {
+  .customer-page-header[data-dashboard="true"] .ds-page-heading::before {
+    content:"";
+    position:absolute;
+    z-index:-1;
+    pointer-events:none;
+    inset:-.4rem 7% -.4rem auto;
+    width:min(33%,24rem);
+    background:url("../assets/enterprise/fleet-network.webp") center / cover no-repeat;
+    mask-image:radial-gradient(ellipse closest-side,#000 22%,#000a 58%,transparent);
+    opacity:.42;
+    mix-blend-mode:multiply;
+  }
+  :root[data-theme="dark"] .customer-page-header[data-dashboard="true"] .ds-page-heading::before {
+    opacity:.68;
+    mix-blend-mode:screen;
+  }
+}
+.customer-dashboard-kpis .ds-metric[data-variant="primary"] .ds-metric-value {
+  max-inline-size:62%;
+  overflow-wrap:anywhere;
+}
+.customer-dashboard-kpis .ds-metric[data-variant="primary"] {
+  justify-content:flex-start;
+}
+.customer-dashboard-kpis .ds-metric[data-variant="primary"] .ds-metric-value[data-value-kind="text"] {
+  position:relative;
+  max-inline-size:none;
+  font-size:clamp(.83rem,1vw,1rem);
+  line-height:1.3;
+  overflow-wrap:normal;
+}
+.customer-dashboard-kpis .ds-metric-artwork {width:34%;max-height:65%;}
+.customer-vehicle-fallback {
+  display:grid;
+  place-items:center;
+  container-type:size;
+  color:var(--ui-accent);
+  background:radial-gradient(ellipse at 50% 90%,var(--ui-accent-soft),transparent 68%),
+    linear-gradient(145deg,var(--ui-hover),var(--ui-panel));
+}
+.customer-vehicle-fallback > span {
+  display:grid;
+  place-items:center;
+  inline-size:clamp(1.65rem,53cqh,5rem);
+  aspect-ratio:1;
+  border:1px solid var(--ui-line);
+  border-radius:30%;
+  background:var(--ui-panel);
+  box-shadow:var(--ui-shadow-panel);
+}
+.customer-vehicle-fallback svg {inline-size:62%;block-size:auto;}
+.customer-fleet-overview .analysis-donut-area {inline-size:min(100%,7rem);block-size:7rem;}
+.customer-fleet-overview .analysis-donut-tooltip-slot {min-block-size:1.75rem;margin-block:0;}
+.customer-fleet-overview .analysis-legend {margin-block-start:.15rem;}
+.customer-dashboard-actions .analysis-freshness {background:var(--ui-panel);}
+.customer-dashboard-actions .dashboard-refresh {
+  border-color:#2563ad;
+  color:white;
+  background:linear-gradient(135deg,#2467ba,#144582);
+}
+:root[data-theme="dark"] .customer-dashboard-actions .dashboard-refresh {
+  background:linear-gradient(125deg,#1b374d,#102436);
+  border-color:#398699;
+  box-shadow:inset 0 0 .6rem #49bcd020;
+}
+.customer-dashboard-actions .dashboard-refresh:not(:disabled):hover {filter:brightness(1.12);}
+@media (min-width:75rem) {
+  .customer-page-header[data-dashboard="true"] .ds-page-heading::before {
+    inset-inline-end:22%;
+    width:min(25%,22rem);
+  }
+}

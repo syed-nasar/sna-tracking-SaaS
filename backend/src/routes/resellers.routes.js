@@ -96,7 +96,7 @@ async function details(rid,includeAdmins,query) {
     count(*) FILTER(WHERE provisioning_status<>'provisioned')::int AS unverified FROM gps_devices WHERE reseller_id=$1`,[rid]);
   const domain=(await q(pool,"SELECT hostname,challenge,status,verified_at FROM reseller_domains WHERE reseller_id=$1",[rid]))[0]??null;
   const audit=await q(pool,`SELECT id,action,target_id,created_at,platform_admin_id,reseller_admin_id FROM reseller_audit
-    WHERE reseller_id=$1 ORDER BY id DESC LIMIT $2 OFFSET $3`,[rid,limit+1,auditOffset]);
+    WHERE reseller_id=$1 ORDER BY ${includeAdmins?"id DESC":"created_at DESC,id DESC"} LIMIT $2 OFFSET $3`,[rid,limit+1,auditOffset]);
   const admins=includeAdmins?await q(pool,`SELECT a.id,a.full_name,a.email,a.enabled,(a.password_hash IS NOT NULL) AS activated,
     i.expires_at,i.delivery_status FROM reseller_admins a LEFT JOIN LATERAL (
       SELECT ri.expires_at,coalesce(m.status,'manual') AS delivery_status FROM reseller_invitations ri
@@ -165,8 +165,13 @@ platform.patch("/:id/admins/:adminId",run(async(req,res)=>{
 reseller.get("/customers",run(async(req,res)=>{
   const [limit,offset]=page(req.query,50);
   const search=R.text(req.query.q,100)??"";
+  const {status="",type=""}=req.query;
+  if(!["","active","suspended","inactive"].includes(status)||!["","personal","business"].includes(type))
+    fail(400,"Invalid customer filter.");
   const items=await q(pool,`SELECT id,name,slug,customer_type,status,created_at FROM tenants WHERE reseller_id=$1
-    AND ($2='' OR strpos(lower(name),lower($2))>0 OR strpos(slug,lower($2))>0) ORDER BY id DESC LIMIT $3 OFFSET $4`,[partner(req),search,limit+1,offset]);
+    AND ($2='' OR strpos(lower(name),lower($2))>0 OR strpos(slug,lower($2))>0)
+    AND ($5='' OR status=$5) AND ($6='' OR customer_type=$6)
+    ORDER BY id DESC LIMIT $3 OFFSET $4`,[partner(req),search,limit+1,offset,status,type]);
   res.json(paged(items,limit,offset));
 }));
 reseller.post("/customers",onboard);
@@ -220,10 +225,19 @@ platform.put("/:id/inventory/:deviceId",run(async(req,res)=>{
 }));
 reseller.get("/inventory",run(async(req,res)=>{
   const [limit,offset]=page(req.query,50);
+  const search=R.text(req.query.q,100)??"";
+  const {lifecycle="",readiness=""}=req.query;
+  if(!["","available","reserved","installed","faulty","retired"].includes(lifecycle)||
+    !["","ready","unverified"].includes(readiness)) fail(400,"Invalid inventory filter.");
   const items=await q(pool,`SELECT d.id,d.device_name,d.unique_identifier,d.lifecycle_status,d.tenant_id,t.name AS customer,
+    d.provisioning_status,
     (d.provisioning_status='provisioned' AND d.traccar_device_id IS NOT NULL) AS allocation_ready
     FROM gps_devices d LEFT JOIN tenants t ON t.id=d.tenant_id AND t.reseller_id=d.reseller_id
-    WHERE d.reseller_id=$1 ORDER BY d.id DESC LIMIT $2 OFFSET $3`,[partner(req),limit+1,offset]);
+    WHERE d.reseller_id=$1 AND ($4='' OR strpos(lower(coalesce(d.device_name,'')),lower($4))>0
+      OR strpos(lower(coalesce(d.unique_identifier,'')),lower($4))>0)
+    AND ($5='' OR d.lifecycle_status=$5)
+    AND ($6='' OR (d.provisioning_status='provisioned' AND d.traccar_device_id IS NOT NULL)=($6='ready'))
+    ORDER BY d.id DESC LIMIT $2 OFFSET $3`,[partner(req),limit+1,offset,search,lifecycle,readiness]);
   res.json(paged(items,limit,offset));
 }));
 reseller.get("/inventory/:id/history",run(async(req,res)=>{

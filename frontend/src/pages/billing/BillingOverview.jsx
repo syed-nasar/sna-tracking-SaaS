@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { CalendarDays, CreditCard, ReceiptText } from "lucide-react";
 import { Button,DataList,Feedback,Input,Pagination,Panel,ReadState,Select,TenantLookup } from "./BillingUi";
 import { dataFrom,money,title,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
 
@@ -8,28 +9,31 @@ export function BillingReport({ onCustomer,compact = false }) {
   const [customer,setCustomer] = useState(null);
   const result = useBillingGet("/report",query);
   const report = result.data;
-  return <Panel>
+  return <Panel className={compact?"dashboard-billing-panel":undefined}>
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold">Billing overview</h2>
-      {compact && <Link className="text-sm text-accent" to="/platform/billing">Manage billing</Link>}
+      <h2 className="text-lg font-semibold">{compact&&<CreditCard aria-hidden="true" size={22}/>}Billing Overview</h2>
+      {compact && <Link className="text-sm text-accent" to="/platform/billing">Manage Billing</Link>}
     </header>
     {!compact && <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input name="from" label="Report start (UTC)" type="date" />
-        <Input name="to" label="Report end (UTC)" type="date" />
+        <Input name="from" label="Report Start (UTC)" type="date" />
+        <Input name="to" label="Report End (UTC)" type="date" />
       </div>
       <TenantLookup blank="All customers" onChange={setCustomer} />
-      <div className="flex flex-wrap gap-2"><Button>Apply report filters</Button>
-        {customer && customer.id===query.tenantId && <Button type="button" onClick={() => onCustomer(customer)}>View customer invoices</Button>}
+      <div className="flex flex-wrap gap-2"><Button>Apply Report Filters</Button>
+        {customer && customer.id===query.tenantId && <Button type="button" onClick={() => onCustomer(customer)}>View Customer Invoices</Button>}
       </div>
     </form>}
     <ReadState {...result} />
     {report && <>
       <p className="text-sm text-muted">{report.from} to {report.to} UTC · Balances as of now</p>
-      <DataList values={[["Active subscriptions",report.active],["Renewals due or upcoming",report.upcoming]]} />
+      {compact?<dl className="dashboard-billing-metrics">
+        <div><ReceiptText aria-hidden="true" size={20}/><dt>Active Subscriptions</dt><dd>{report.active ?? "Unavailable"}</dd></div>
+        <div><CalendarDays aria-hidden="true" size={20}/><dt>Renewals Due or Upcoming</dt><dd>{report.upcoming ?? "Unavailable"}</dd></div>
+      </dl>:<DataList values={[["Active Subscriptions",report.active],["Renewals Due or Upcoming",report.upcoming]]} />}
       <div className="overflow-x-auto">
         {report.currencies.length ? <table className="w-full min-w-[510px] text-left text-sm">
-          <thead><tr>{["Currency","Invoiced","Recorded payments, net","Outstanding","Overdue invoices"].map((label) =>
+          <thead><tr>{["Currency","Invoiced","Recorded Payments, Net","Outstanding","Overdue Invoices"].map((label) =>
             <th key={label} className="p-2">{label}</th>)}</tr></thead>
           <tbody>{report.currencies.map((row) => <tr key={row.currency} className="border-t border-line">
             <td className="p-2">{row.currency}</td><td className="p-2">{money(row.invoiced,row.currency)}</td>
@@ -39,12 +43,12 @@ export function BillingReport({ onCustomer,compact = false }) {
         </table> : <p className="text-sm text-muted">No issued invoices or recorded payments in this date range.</p>}
       </div>
       {!compact && <section className="space-y-2">
-        <h3 className="font-semibold">Next renewals</h3>
+        <h3 className="font-semibold">Next Renewals</h3>
         {report.renewals.length===0 && <p className="text-sm text-muted">No renewals within the configured notice windows.</p>}
         <ul className="divide-y divide-line text-sm">
           {report.renewals.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <span className="break-words">{row.tenant_name} · {row.next_bill_on} UTC · {title(row.renewal_mode)}</span>
-            <Button type="button" onClick={() => onCustomer({ id:row.tenant_id,name:row.tenant_name })}>View invoices</Button>
+            <Button type="button" onClick={() => onCustomer({ id:row.tenant_id,name:row.tenant_name })}>View Invoices</Button>
           </li>)}
         </ul>
       </section>}
@@ -80,8 +84,8 @@ export function BillingLicenses() {
       </div>
       <Button primary disabled={write.busy}>Save license metadata</Button>
     </form>}
-    <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),offset:0 }); }}>
-      <TenantLookup blank="All customers" /><Button>Filter licenses</Button>
+    <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
+      <TenantLookup blank="All customers" /><Button>Filter Licenses</Button>
     </form>
     <ReadState {...result} empty={result.data?.data.length===0} />
     <ul className="divide-y divide-line text-sm">
@@ -95,6 +99,7 @@ export function BillingLicenses() {
         </Button>
       </li>)}
     </ul>
-    <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })} />
+    <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}
+        onPageSizeChange={limit=>setQuery({...query,limit,offset:0})} />
   </Panel>;
 }

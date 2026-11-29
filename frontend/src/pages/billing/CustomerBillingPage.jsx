@@ -1,4 +1,6 @@
+import CustomerPageHeader from "../../components/CustomerPageHeader";
 import { useState } from "react";
+import { Button } from "../../components/WorkspaceUi";
 import TenantLayout from "../../components/TenantLayout";
 import { useAuth } from "../../context/AuthContext";
 import { InvoiceDetails } from "./BillingInvoices";
@@ -11,23 +13,26 @@ export default function CustomerBillingPage() {
   const personal = session?.profile?.customerType==="personal";
   const [offset,setOffset] = useState(0);
   const [selected,setSelected] = useState(null);
-  const subscriptions = useBillingGet(allowed ? "/subscriptions" : null,{ limit:1 },0,false);
-  const invoices = useBillingGet(allowed ? "/invoices" : null,{ offset },0,false);
+  const [subscriptionRevision,retrySubscription] = useState(0);
+  const [invoiceRevision,retryInvoices] = useState(0);
+  const subscriptions = useBillingGet(allowed ? "/subscriptions" : null,{ limit:1 },subscriptionRevision,false);
+  const invoices = useBillingGet(allowed ? "/invoices" : null,{ offset },invoiceRevision,false);
   const sub = subscriptions.data?.data[0];
   const label = personal ? "My Billing" : "Company Billing";
   return <TenantLayout title={label}>
-    <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-8">
-      <h1 className="text-2xl font-bold">{label}</h1>
-      {!allowed ? <Panel><p>Only your tenant administrator can view billing records.</p></Panel> : <>
+    <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
+      <CustomerPageHeader title={label} description="Review your subscription, renewal dates, and issued invoices." />
+      {!allowed ? <Panel><p>Only your account administrator can view billing records.</p></Panel> : <>
         <p className="text-sm text-muted">Online payments are not integrated. Recorded payments appear in each invoice.</p>
         <Panel>
           <h2 className="text-lg font-semibold">Subscription</h2>
           <ReadState {...subscriptions} empty={!sub} emptyText="No subscription recorded." />
+          {subscriptions.error && <Button onClick={() => retrySubscription(value => value + 1)}>Retry Subscription</Button>}
           {sub && <DataList values={[
             ["Plan",sub.plan_name],["Status",title(sub.effective_status)],
-            ["Next billing date (UTC)",["active","trialing","past_due"].includes(sub.status) ? sub.next_bill_on : "—"],
+            ["Next Billing Date (UTC)",["active","trialing","past_due"].includes(sub.status) ? sub.next_bill_on : "—"],
             ["Price",money(sub.effective_base,sub.currency)],
-            ...(!personal ? [["Included devices",sub.included_devices],["User limit",sub.user_limit]] : []),
+            ...(!personal ? [["Included Devices",sub.included_devices],["User Limit",sub.user_limit]] : []),
             ...(sub.trial_ends_on ? [["Trial ends (UTC)",sub.trial_ends_on]] : []),
             ...(sub.grace_until ? [["Payment grace through (UTC)",sub.grace_until]] : []),
             ...(sub.entitlements.warning ? [["Billing notice",title(sub.entitlements.warning)]] : []),
@@ -39,8 +44,9 @@ export default function CustomerBillingPage() {
         </Panel>
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <Panel>
-            <h2 className="text-lg font-semibold">Issued invoices</h2>
+            <h2 className="text-lg font-semibold">Issued Invoices</h2>
             <ReadState {...invoices} empty={invoices.data?.data.length===0} emptyText="No invoices issued yet." />
+            {invoices.error && <Button onClick={() => retryInvoices(value => value + 1)}>Retry Invoices</Button>}
             <ul className="divide-y divide-line">
               {invoices.data?.data.map((row) => <li key={row.id} className="py-2">
                 <button className="w-full break-words text-left font-semibold hover:text-accent" onClick={() => setSelected(row.id)}>

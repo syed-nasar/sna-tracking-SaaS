@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { Contrast } from "lucide-react";
+import { Contrast, Monitor, Moon, Sun } from "lucide-react";
 
 const storageKey = "sna-fleet.theme";
 const updateEvent = "sna-fleet-theme-change";
@@ -48,12 +48,18 @@ function subscribe(notify) {
   };
 }
 
-export default function ThemeSelector({ showLabel = false }) {
+export default function ThemeSelector({ showLabel = false, segmented = false }) {
   const selected = useSyncExternalStore(subscribe, preference);
+  if (segmented) return <div className="auth-theme-options" role="group" aria-label="Color theme">
+    {[[Sun,"light","Light"],[Moon,"dark","Dark"],[Monitor,"system","System"]].map(([Icon,value,label]) =>
+      <button key={value} type="button" onClick={()=>setTheme(value)} aria-pressed={selected===value}>
+        <Icon size={16} aria-hidden="true" />{label}
+      </button>)}
+  </div>;
   return <label className="inline-flex max-w-full items-center gap-2 text-xs font-semibold text-muted">
     <Contrast size={16} aria-hidden="true" className={showLabel ? "" : "hidden sm:block"} />
     {showLabel && <span>Appearance</span>}
-    <select aria-label="Color theme" className="control max-w-full px-2 text-xs"
+    <select aria-label="Color theme" className="ds-button max-w-full text-xs"
       value={selected} onChange={(event) => setTheme(event.target.value)}>
       <option value="system">System</option>
       <option value="light">Light</option>

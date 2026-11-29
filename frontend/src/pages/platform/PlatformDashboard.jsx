@@ -1,20 +1,23 @@
+import { Activity, ArrowUpRight, BarChart3, Building2, CalendarDays, ClipboardList, Cpu, History, Layers3, Radio, RefreshCw, ShieldAlert, Truck, Unplug, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { MetricCard, PageHeader } from "../../components/WorkspaceUi";
+import { AnalyticsPanel, CountColumns, CountDonut, CountStack, CoverageRing } from "../../components/AnalyticsCharts";
+import { countDistribution } from "../../components/analytics-data";
+import { MetricCard, PageHeader, StateNotice } from "../../components/WorkspaceUi";
+import { kpiLabel } from "../../components/design-system-format";
 import ConnectivitySummary from "./connectivity/ConnectivitySummary";
 import { useConnectivityGet } from "./connectivity/connectivity-data";
 import { BillingReport } from "../billing/BillingOverview";
-import { ReadState } from "./PlatformOperationsUi";
-import { date,label,panel,usePlatformRead } from "./platform-operations-data";
+import { date,usePlatformRead } from "./platform-operations-data";
+import customerArt from "../../assets/enterprise/customers.webp?no-inline";
+import vehicleArt from "../../assets/enterprise/vehicle.webp?no-inline";
+import trackerArt from "../../assets/enterprise/gps-tracker.webp?no-inline";
+import resellerArt from "../../assets/enterprise/reseller-building.webp?no-inline";
+import networkArt from "../../assets/enterprise/fleet-network.webp?no-inline";
 
-const groups=[
-  ["Customers","customers","/platform/customers"],
-  ["Resellers","resellers","/platform/resellers"],
-  ["Vehicles","vehicles","/platform/vehicles"],
-  ["GPS inventory","gps","/platform/devices"],
-  ["GPS provisioning","provisioning","/platform/operations"],
-];
-const display={with_gps:"Vehicles with GPS",without_gps:"Vehicles without GPS",
-  unverified_history:"Linked vehicles without verified history",legacy:"Legacy needing verification",retry:"Retry scheduled"};
+const paths = {
+  customers:"/platform/customers", resellers:"/platform/resellers", vehicles:"/platform/vehicles",
+  gps:"/platform/devices", provisioning:"/platform/operations",
+};
 const filters={
   customers:{personal:"type=personal",business:"type=business",active:"status=active",
     suspended:"status=suspended",direct:"ownership=direct",reseller_owned:"ownership=reseller"},
@@ -24,32 +27,153 @@ const filters={
   provisioning:Object.fromEntries(["pending","processing","retry","provisioned","failed","conflict","legacy"]
     .map(value=>[value,"status="+value])),
 };
+const gpsStates = [
+  ["available","Available","cyan"],["reserved","Reserved","violet"],["installed","Installed","installed"],
+  ["faulty","Faulty","error"],["retired","Retired","neutral"],
+];
+const customerTypes = [["business","Business","blue"],["personal","Personal","personal"]];
+const ownership = [["direct","Direct SNA","direct"],["reseller_owned","Reseller-Owned","warning"]];
+const provisioningStates = [
+  ["provisioned","Provisioned","success"],["pending","Pending","blue"],["processing","Processing","cyan"],
+  ["retry","Retry Scheduled","warning"],["failed","Failed","error"],["conflict","Conflict Requires Review","violet"],
+  ["legacy","Unverified Legacy Mapping","neutral"],
+];
+const primary = [
+  ["customers","total",Users,"accent","active","Active",customerArt],
+  ["vehicles","total",Truck,"info","active","Active",vehicleArt],
+  ["gps","total",Cpu,"special","installed","Installed",trackerArt],
+  ["resellers","active",Building2,"positive","total","Total",resellerArt],
+];
+const number = new Intl.NumberFormat();
+const metric = value => Number.isSafeInteger(value) && value>=0 ? number.format(value) : null;
+const href = (domain,key) => paths[domain] + (filters[domain]?.[key] ? "?" + filters[domain][key] : "");
+const chartLinks = (domain,items) => Object.fromEntries(items.map(([key])=>[key,href(domain,key)]));
+const distribution = (source,items,total) => countDistribution(source,
+  items.map(([key,name,tone])=>[key,name,`var(--analysis-${tone})`]),total);
+
+function MetricLinks({ domain, values, keys }) {
+  const icons = domain === "vehicles" ? { active: Truck, with_gps: Radio, without_gps: Unplug, unverified_history: History } : {};
+  return <ul className="analysis-metric-links">
+    {keys.map(key=>{
+      const Icon = icons[key];
+      return <li key={key}><Link to={href(domain,key)}>
+      {Icon && <Icon className="analysis-fleet-status" size={15} aria-hidden="true"/>}
+      <span>{kpiLabel(domain,key)}</span><b>{metric(values?.[key])??"Unavailable"}</b><ArrowUpRight size={14} aria-hidden="true"/>
+    </Link></li>;
+    })}
+  </ul>;
+}
+
+function Analysis({ data, connectivity }) {
+  const { customers, gps, vehicles, resellers, provisioning }=data;
+  const lifecycle = distribution(gps,gpsStates,gps.total??null);
+  const types = distribution(customers,customerTypes,customers.total??null);
+  const customerOwnership = distribution(customers,ownership,customers.total??null);
+  const provisioningCounts = distribution(provisioning.counts,provisioningStates,gps.total??null);
+  const customerRemaining = [customers.total,customers.active,customers.suspended].every(value=>metric(value)!==null)
+    ? customers.total-customers.active-customers.suspended : null;
+  return <div className="platform-analysis-grid">
+    <AnalyticsPanel title="GPS Inventory Lifecycle" description="Device count by inventory state." icon={BarChart3}
+      action={{to:paths.gps,label:"Inventory"}} className="analysis-lifecycle">
+      <CountColumns distribution={lifecycle} links={chartLinks("gps",gpsStates)}/>
+      {!lifecycle && <MetricLinks domain="gps" values={gps} keys={gpsStates.map(([key])=>key)}/>}
+    </AnalyticsPanel>
+    <AnalyticsPanel title="Customer Composition" description="Customer type and ownership." icon={Users}
+      action={{to:paths.customers,label:"Customers"}} className="analysis-customers">
+      <div className="analysis-breakdowns analysis-dual-donut">
+      <div className="analysis-type">
+      <h3>Customer Type</h3>
+      <CountDonut distribution={types} links={chartLinks("customers",customerTypes)}/>
+      {!types && <MetricLinks domain="customers" values={customers} keys={["business","personal"]}/>}
+      </div>
+      <div className="analysis-subsection">
+        <h3>Customer Ownership</h3>
+        <CountDonut distribution={customerOwnership} links={chartLinks("customers",ownership)}/>
+        {!customerOwnership && <MetricLinks domain="customers" values={customers} keys={["direct","reseller_owned"]}/>}
+      </div>
+      </div>
+    </AnalyticsPanel>
+    <AnalyticsPanel title="Fleet Overview" description="Installation and trusted history." icon={Truck} className="analysis-fleet">
+      <CoverageRing value={vehicles.with_gps} total={vehicles.total}/>
+      <MetricLinks domain="vehicles" values={vehicles} keys={["active","with_gps","without_gps","unverified_history"]}/>
+    </AnalyticsPanel>
+    <div className="analysis-secondary-grid">
+    <div className="analysis-secondary-column">
+    <AnalyticsPanel title="Current Provisioning Distribution" icon={Layers3}
+      action={{to:paths.provisioning,label:"Worklist"}} className="analysis-provisioning">
+      <CountStack distribution={provisioningCounts}
+        links={chartLinks("provisioning",provisioningStates)}/>
+      {!provisioningCounts && <MetricLinks domain="provisioning" values={provisioning.counts}
+        keys={provisioningStates.map(([key])=>key)}/>}
+      <p className="analysis-note">{provisioning.oldest_work_at
+        ? `Oldest outstanding request · ${date(provisioning.oldest_work_at)}` : "No outstanding provisioning requests."}</p>
+    </AnalyticsPanel>
+    </div>
+    <div className="analysis-secondary-column">
+      <div className="analysis-sim"><ConnectivitySummary {...connectivity} compact /></div>
+    </div>
+    <div className="analysis-secondary-column">
+      <AnalyticsPanel title="Customer Account Status" icon={ShieldAlert} className="analysis-account-status">
+        <MetricLinks domain="customers" values={customers} keys={["active","suspended"]}/>
+        <dl className="analysis-inline-stat"><dt>Other Account Statuses</dt><dd>{metric(customerRemaining)??"Unavailable"}</dd></dl>
+      </AnalyticsPanel>
+      <AnalyticsPanel title="Reseller Accounts" icon={Building2} className="analysis-reseller-status">
+        <MetricLinks domain="resellers" values={resellers} keys={["total","suspended"]}/>
+      </AnalyticsPanel>
+    <AnalyticsPanel title="GPS Ownership and Allocation" description="Ownership and allocation can overlap." icon={Layers3}
+      className="analysis-stock">
+      <MetricLinks domain="gps" values={gps} keys={["platform_stock","reseller_assigned","customer_allocated"]}/>
+    </AnalyticsPanel>
+    </div>
+    <div className="analysis-billing"><BillingReport compact /></div>
+    </div>
+  </div>;
+}
+
+const destinations=[
+  [ClipboardList,"Operations Center","/platform/operations"],
+  [Activity,"System Health","/platform/health"],
+  [ShieldAlert,"Alert Diagnostics","/platform/alerts"],
+  [Radio,"Invitation Delivery","/platform/operations?queue=invitations"],
+];
 
 export default function PlatformDashboard() {
   const result=usePlatformRead("/platform/ops/summary");
   const connectivity=useConnectivityGet("/summary");
-  return <main className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
-    <PageHeader title="Platform Dashboard"><div className="flex flex-wrap gap-2">
-      <Link className="control" to="/platform/customers">Browse customers</Link>
-      <Link className="control" to="/platform/operations">Operations Center</Link>
-      <button className="control" onClick={result.refresh}>Refresh summary</button>
-    </div></PageHeader>
-    <ReadState result={result}>{data=><>
-      <p className="text-sm text-muted">Summary generated {date(data.generatedAt)}</p>
-      {groups.map(([title,key,path])=><section className={panel} key={key}>
-        <h2 className="font-semibold">{title}</h2>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
-          {Object.entries(key==="provisioning"?data[key].counts:data[key]).map(([name,value])=>
-            <Link to={filters[key]?.[name]?path+"?"+filters[key][name]:path} key={name}>
-              <MetricCard title={display[name]??label(name)} value={value}/>
-            </Link>)}
-        </div>
-        {key==="provisioning"&&<p className="text-sm text-muted">
-          {data[key].oldest_work_at?`Oldest outstanding provisioning request: ${date(data[key].oldest_work_at)}`:"No outstanding provisioning requests."}
-        </p>}
-      </section>)}
-    </>}</ReadState>
-    <ConnectivitySummary {...connectivity} compact />
-    <BillingReport compact />
+  return <main className="platform-dashboard">
+    <div className="platform-dashboard-hero">
+    <picture><source media="(min-width: 75rem)" srcSet={networkArt}/>
+      <img alt="" className="dashboard-network-art"/></picture>
+    <PageHeader title="Platform Dashboard" description="Fleet intelligence, device provisioning, and platform operations at a glance.">
+      <div className="analysis-header-actions">
+        {result.data?.generatedAt && <div className="analysis-freshness">
+          <CalendarDays size={16} aria-hidden="true"/>
+          <div><span>Summary Generated</span><time dateTime={result.data.generatedAt}>{date(result.data.generatedAt)}</time></div>
+        </div>}
+        <button type="button" className="ds-button dashboard-refresh" onClick={result.refresh} disabled={result.loading}>
+          <RefreshCw size={20} aria-hidden="true"/> Refresh Summary
+        </button>
+      </div>
+    </PageHeader>
+    </div>
+    {result.error && <StateNotice error>{result.error}</StateNotice>}
+    <div className="analysis-primary-grid">
+      {primary.map(([domain,key,icon,tone,support,suffix,artwork])=>{
+        const count=metric(result.data?.[domain]?.[support]);
+        return <MetricCard key={domain} variant="primary" icon={icon} tone={tone} artwork={artwork} to={href(domain,key)}
+          title={kpiLabel(domain,key)} value={metric(result.data?.[domain]?.[key])} busy={result.loading}
+          description={count===null?undefined:`${suffix}: ${count}`}/>;
+      })}
+    </div>
+    {result.data && <Analysis data={result.data} connectivity={connectivity}/>}
+    {!result.data && <div className="analysis-service-grid">
+      <ConnectivitySummary {...connectivity} compact />
+      <BillingReport compact />
+    </div>}
+    <AnalyticsPanel title="Platform Operations">
+      <nav aria-label="Platform Operations Destinations" className="analysis-destinations">
+        {destinations.map(([Icon,label,to])=><Link key={to} to={to}><Icon size={18} aria-hidden="true"/>{label}<ArrowUpRight size={14} aria-hidden="true"/></Link>)}
+      </nav>
+    </AnalyticsPanel>
   </main>;
 }

@@ -1,6 +1,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ActionFeedback, FormField, Panel, SectionHeading } from "../../components/EnterpriseUi";
+import { Button, Modal, StatusBadge } from "../../components/WorkspaceUi";
+import { date as formatDate, label } from "./platform-operations-data";
+import { auditActionLabel } from "./audit-action-label";
 import InvitationDelivery from "./InvitationDelivery";
 import useInvitationStatus from "./useInvitationStatus";
 import {
@@ -20,13 +24,6 @@ import { platformApi } from "../../services/api";
 const inputClass =
   "w-full rounded-xl border border-line bg-field px-4 py-3 text-sm text-ink outline-none transition focus:border-accent-line";
 
-function formatDate(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "-"
-    : date.toLocaleString();
-}
 
 function CustomerTypeBadge({ type }) {
   const isPersonal = type === "personal";
@@ -75,6 +72,8 @@ function CustomerDetails({ id }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [statusDialog,setStatusDialog]=useState(false);
+  const [reason,setReason]=useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -189,16 +188,7 @@ function CustomerDetails({ id }) {
         ? "suspended"
         : "active";
 
-    const confirmed = window.confirm(
-      nextStatus === "suspended"
-        ? `Suspend ${tenant.name}? Its users will lose API access until reactivated.`
-        : `Activate ${tenant.name}?`
-    );
-
-    if (!confirmed) return;
-    const reason = window.prompt("Administrative reason (required, up to 500 characters)");
-    if (reason===null) return;
-    if (!reason.trim() || reason.trim().length>500) { setError("Enter an administrative reason."); return; }
+    if (!reason.trim() || reason.trim().length>500) return;
 
     setUpdatingStatus(true);
     setError("");
@@ -216,6 +206,7 @@ function CustomerDetails({ id }) {
 
       if (controller.signal.aborted) return;
       setTenant(current=>({...current,...response.data}));
+      setStatusDialog(false);
 
       setSuccess(
         nextStatus === "active"
@@ -326,15 +317,25 @@ function CustomerDetails({ id }) {
           </div>
         )}
 
-        {success && (
-          <div
-            role="status"
-            className="mb-6 rounded-xl border border-positive-line bg-positive-soft p-4 text-sm text-positive"
-          >
-            {success}
-          </div>
-        )}
+        <ActionFeedback messages={success?[{id:"customer-success",tone:"success",text:success}]:[]}
+          onDismiss={()=>setSuccess("")}/>
 
+        {statusDialog && tenant && <Modal labelId="customer-lifecycle-title" busy={updatingStatus}
+          onClose={()=>setStatusDialog(false)}>
+          <form className="space-y-4 p-5" onSubmit={event=>{event.preventDefault();void handleStatusChange();}}>
+            <h2 id="customer-lifecycle-title" className="text-lg font-semibold">{tenant.status==="active"?"Suspend Customer":"Activate Customer"}</h2>
+            <p className="break-words text-sm text-muted">{tenant.status==="active"?
+              `Suspend ${tenant.name}? Its users will lose API access until reactivated.`:`Activate ${tenant.name}?`}</p>
+            <FormField label="Administrative Reason" hint="Enter a reason of up to 500 characters.">{props=>
+              <textarea {...props} autoFocus required maxLength={500} className="field-control"
+                value={reason} onChange={event=>setReason(event.target.value)}/>}</FormField>
+            {error&&<p role="alert" className="text-sm text-negative">{error}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button disabled={updatingStatus} onClick={()=>setStatusDialog(false)}>Cancel</Button>
+              <Button type="submit" variant={tenant.status==="active"?"danger":"primary"} disabled={updatingStatus||!reason.trim()}>Confirm Status Change</Button>
+            </div>
+          </form>
+        </Modal>}
         {!tenant ? (
           <div className="rounded-panel border border-line bg-panel p-8 text-muted">
             Customer details unavailable.
@@ -374,41 +375,35 @@ function CustomerDetails({ id }) {
                 </div>
               </div>
 
-              <span
-                className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
-                  tenant.status === "active"
-                    ? "bg-positive-soft text-positive"
-                    : tenant.status === "suspended"
-                      ? "bg-caution-soft text-caution"
-                      : "bg-hover text-muted"
-                }`}
-              >
-                {tenant.status}
-              </span>
+              <StatusBadge domain="lifecycle" status={tenant.status}/>
             </div>
 
-            <section className="mb-6 space-y-3 rounded-panel border border-line bg-panel p-4">
-              <h2 className="font-semibold">Account operations</h2>
+            <div className="mb-6 grid gap-3 lg:grid-cols-2">
+            <Panel className="space-y-2"><SectionHeading>Ownership and Fleet</SectionHeading>
               <p>Ownership {tenant.reseller_id?<Link className="text-accent" to={`/platform/resellers/${tenant.reseller_id}`}>{tenant.reseller_name}</Link>:"Direct SNA"}</p>
               <p>Vehicles {tenant.vehicle_count} ({tenant.active_vehicle_count} active)</p>
               <p>Trackers {tenant.allocated_gps_count} allocated, {tenant.installed_gps_count} installed</p>
-              <p>Subscription {tenant.subscription_status??"No subscription"}{" "}
-                <Link className="text-accent" to={`/platform/billing?tab=subscriptions&tenantId=${tenant.id}`}>Manage subscription</Link>
-                {" "}<Link className="text-accent" to={`/platform/billing?tab=invoices&tenantId=${tenant.id}`}>Customer invoices</Link>
+            </Panel>
+            <Panel className="space-y-2"><SectionHeading>Subscription and Billing</SectionHeading>
+              <p>Subscription {tenant.subscription_status?label(tenant.subscription_status):"No subscription"}{" "}
+                <Link className="text-accent" to={`/platform/billing?tab=subscriptions&tenantId=${tenant.id}`}>Manage Subscription</Link>
+                {" "}<Link className="text-accent" to={`/platform/billing?tab=invoices&tenantId=${tenant.id}`}>Customer Invoices</Link>
               </p>
-              <h3 className="font-semibold">Tenant administrators</h3>
+            </Panel>
+            <Panel className="space-y-2"><SectionHeading>Administrators and Invitations</SectionHeading>
               {tenant.administrators?.length?<ul className="space-y-1">
                 {tenant.administrators.map(admin=><li key={admin.id} className="break-words text-sm">
                   {admin.full_name} ({admin.email}){" \u00B7 "}{admin.is_active?"Active":"Inactive"}
                   {admin.used_at?` \u00B7 invitation accepted ${formatDate(admin.used_at)}`:
                     admin.expires_at?` \u00B7 invitation expires ${formatDate(admin.expires_at)}`:""}
-                </li>)}</ul>:<p>No tenant administrators listed.</p>}
-              <h3 className="font-semibold">Recent administrative activity</h3>
+                </li>)}</ul>:<p>No customer administrators listed.</p>}
+            </Panel>
+            <Panel className="space-y-2"><SectionHeading>Recent Administrative Activity</SectionHeading>
               {tenant.recent_activity?.length?<ul className="text-sm">
-                {tenant.recent_activity.map(event=><li key={event.id}>{formatDate(event.created_at)}{" \u00B7 "}{event.action}</li>)}
+                {tenant.recent_activity.map(event=><li key={event.id}>{formatDate(event.created_at)}{" \u00B7 "}{auditActionLabel(event.action)}</li>)}
               </ul>:<p>No activity recorded.</p>}
-              <Link className="text-accent" to={`/platform/audit?tenantId=${tenant.id}`}>Customer audit events</Link>
-            </section>
+              <Link className="text-accent" to={`/platform/audit?tenantId=${tenant.id}`}>Customer Audit Events</Link>
+            </Panel></div>
             <div className="grid gap-6 lg:grid-cols-3">
               <section className="rounded-panel border border-line bg-panel p-7 lg:col-span-2">
                 <h2 className="mb-6 text-lg font-bold">
@@ -576,7 +571,7 @@ function CustomerDetails({ id }) {
 
                   <button
                     type="button"
-                    onClick={handleStatusChange}
+                    onClick={()=>{setReason("");setStatusDialog(true);}}
                     disabled={
                       updatingStatus ||
                       saving ||

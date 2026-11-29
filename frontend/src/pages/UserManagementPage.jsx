@@ -1,3 +1,5 @@
+import { Button, Modal, StatusBadge } from "../components/WorkspaceUi";
+import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
@@ -18,6 +20,7 @@ function RoleOptions() {
 
 function UserManagement({ profile }) {
   const { refreshTenantProfile } = useAuth();
+  const [createOpen, setCreateOpen] = useState(false);
   const [users, setUsers] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [formError, setFormError] = useState("");
@@ -68,6 +71,7 @@ function UserManagement({ profile }) {
       const { data } = await tenantApi.post("/users", { fullName, email, password, role });
       setUsers((current) => [...current, data]);
       form.reset();
+      setCreateOpen(false);
       setNotice(`${data.fullName} was added.`);
     } catch (error) {
       setFormError(error.response?.data?.message || "Could not create the user.");
@@ -95,18 +99,22 @@ function UserManagement({ profile }) {
 
   return (
     <TenantLayout title="User Management">
-      <main className="mx-auto max-w-6xl space-y-6 p-5 sm:p-8">
-        <h1 className="text-2xl font-bold">User Management</h1>
+      <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
+        <CustomerPageHeader title="User Management" description="Manage company access, roles, and account status.">
+          {users && <Button variant="primary" onClick={() => setCreateOpen(true)}>Add User</Button>}
+        </CustomerPageHeader>
         {loadError && <p role="alert" className="text-negative">{loadError}</p>}
         {!users && !loadError && <p role="status">Loading users…</p>}
         {notice && <p role="status" className="text-positive">{notice}</p>}
         {users && (
           <>
+            {createOpen && <Modal labelId="add-customer-user" busy={creating} onClose={() => setCreateOpen(false)}>
             <form className={panelClass} onSubmit={createUser} autoComplete="off">
-              <h2 className="mb-4 text-lg font-semibold">Add a user</h2>
+              <div className="mb-4 flex items-center justify-between gap-2"><h2 id="add-customer-user" className="text-lg font-semibold">Add User</h2>
+                <Button disabled={creating} onClick={() => setCreateOpen(false)}>Close</Button></div>
               <fieldset disabled={creating} className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1">
-                  <span>Full name</span>
+                  <span>Full Name</span>
                   <input className={inputClass} name="fullName" maxLength={150} required />
                 </label>
                 <label className="space-y-1">
@@ -121,14 +129,14 @@ function UserManagement({ profile }) {
                   <span>Role</span>
                   <select className={inputClass} name="role" defaultValue="viewer"><RoleOptions /></select>
                 </label>
-                <button className="justify-self-start rounded-lg bg-action px-4 py-2 font-semibold disabled:opacity-50">
-                  {creating ? "Adding…" : "Add user"}
+                <button className="justify-self-start rounded-lg bg-action px-4 py-2 font-semibold text-white disabled:opacity-50">
+                  {creating ? "Adding…" : "Add User"}
                 </button>
               </fieldset>
               {formError && <p role="alert" className="mt-3 text-negative">{formError}</p>}
-            </form>
+            </form></Modal>}
             <section className={panelClass}>
-              <h2 className="mb-4 text-lg font-semibold">Company users</h2>
+              <h2 className="mb-4 text-lg font-semibold">Company Users</h2>
               {updateError && <p role="alert" className="mb-4 text-negative">{updateError}</p>}
               <ul className="divide-y divide-line">
                 {users.map((user) => {
@@ -144,9 +152,7 @@ function UserManagement({ profile }) {
                         onChange={(event) => updateUser(user, { role: event.target.value })}>
                         <RoleOptions />
                       </select>
-                      <span className={user.isActive ? "text-positive" : "text-muted"}>
-                        {user.isActive ? "Active" : "Inactive"}
-                      </span>
+                      <StatusBadge domain="lifecycle" status={user.isActive ? "active" : "inactive"}/>
                       {!isSelf && (
                         <button type="button" disabled={pendingId !== null}
                           aria-label={`${user.isActive ? "Deactivate" : "Activate"} ${user.email}`}

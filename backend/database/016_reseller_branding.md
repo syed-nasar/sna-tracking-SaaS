@@ -48,7 +48,7 @@ Authenticated logout and session invalidation return direct customers and Platfo
 
 Login and profile restoration return the authenticated account's reseller association independently of public branding. The session record carries a non-sensitive login hint for expiration or restore failures. Clearing a session removes the entire record and the API bearer, and replaces the protected history entry. Missing or malformed hints use `/login`. A direct visit to a protected platform or reseller route without a session still opens that workspace's dedicated sign-in page. A mounted reseller workspace rechecks its session on focus, visibility, and a 30-second visible interval. API requests remain independently authorized throughout.
 
-For the HTTP matrix, prepare an empty disposable PostgreSQL database with the migrations through 016 on a loopback port other than 5432. The test requires a database name starting with `step42_auth_test` and writes only synthetic fixtures. From `backend`, set that database's `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` as applicable, then run:
+For the HTTP matrix, prepare an empty disposable PostgreSQL database with migrations 001 and 003 through 018 applied (skip the development-only 002 seed) on a loopback port other than 5432. Current reseller routes also use inventory lifecycle and audit fields from migrations 017 and 018. The test requires a database name starting with `step42_auth_test` and writes only synthetic fixtures. From `backend`, set that database's `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` as applicable, then run:
 
 ```powershell
 $env:STEP42_INTEGRATION='1'

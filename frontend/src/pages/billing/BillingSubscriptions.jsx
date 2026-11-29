@@ -32,7 +32,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
     <Feedback {...write} />
     {sub && <>
       <DataList values={[["Plan",sub.plan_name],["Status",title(sub.effective_status)],["Start (UTC)",sub.starts_on],
-        ["Next billing date (UTC)",sub.next_bill_on],["Trial ends",sub.trial_ends_on],["Grace through",sub.grace_until],
+        ["Next Billing Date (UTC)",sub.next_bill_on],["Trial Ends",sub.trial_ends_on],["Grace Through",sub.grace_until],
         ["Base price",money(sub.effective_base,sub.currency)],["Extra device",money(sub.effective_excess,sub.currency)],
         ["Device / user limits",`${sub.device_limit ?? "Unspecified"} / ${sub.user_limit ?? "Unspecified"}`],
         ["Billing warning",title(sub.entitlements.warning)]]} />
@@ -102,17 +102,17 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
       <Feedback {...write} />
       {batch && <p role="status" className="text-sm text-secondary">Drafts processed: {batch.results.length} · Conflicts: {batch.results.filter((row) => row.error).length}</p>}
       <form className="space-y-3" onSubmit={(event) => {
-        event.preventDefault(); setQuery({ ...dataFrom(event),offset:0 });
+        event.preventDefault(); setQuery({ ...dataFrom(event),limit:query.limit,offset:0 });
       }}>
         <TenantLookup value={initialTenant?.id} currentLabel={initialTenant?.name} blank="All customers" />
         <Select name="status" label="Subscription status" choices={states.map((state) => [state,title(state)])} blank="All statuses" />
-        <Button>Filter subscriptions</Button>
+        <Button>Filter Subscriptions</Button>
       </form>
       {creating && <form className="space-y-3 border-y border-line py-4" onSubmit={(event) => {
         event.preventDefault();
         void write.submit("post","/subscriptions",dataFrom(event),(sub) => { setCreating(false); setSelected(sub.id); });
       }}>
-        <TenantLookup required />
+        <TenantLookup required activeOnly />
         <Input name="startsOn" label="Start date (UTC)" type="date" value={utcDay()} required />
         <Select name="renewalMode" label="Renewal mode" choices={modes} />
         <Input name="noticeDays" label="Renewal notice days" type="number" min="0" max="365" value="7" required />
@@ -128,7 +128,8 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
           <p className="text-sm text-muted">{row.plan_name} · {title(row.effective_status)} · {row.next_bill_on} UTC</p>
         </li>)}
       </ul>
-      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })} />
+      <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}
+        onPageSizeChange={limit=>setQuery({...query,limit,offset:0})} />
     </Panel>
     {selected && <SubscriptionDetails key={selected} id={selected} onChanged={refresh} onInvoice={onInvoice} />}
   </div>;

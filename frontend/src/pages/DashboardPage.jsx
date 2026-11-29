@@ -1,94 +1,38 @@
-
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-
-import {
-  Activity,
-  ArrowUpRight,
-  Cpu,
-  MapPinned,
-  Receipt,
-  LoaderCircle,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Truck,
-} from "lucide-react";
-
-import { MetricCard, PageHeader } from "../components/WorkspaceUi";
+import { Activity, Clock3, Cpu, MapPinned, Receipt, RefreshCw, Truck } from "lucide-react";
+import VehicleImage from "../components/VehicleImage";
+import CustomerVehicleCard, { VehicleGpsBadges } from "../components/CustomerVehicleCard";
+import { gpsOnlineValue, hasInstalledGps } from "../components/customer-vehicle-metrics";
+import { formatCount, formatTimestamp } from "../components/design-system-format";
+import CustomerPageHeader from "../components/CustomerPageHeader";
+import { AnalyticsPanel, CountDonut } from "../components/AnalyticsCharts";
+import { countDistribution } from "../components/analytics-data";
+import { Button, MetricCard, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { Pagination, Panel, SectionHeading } from "../components/EnterpriseUi";
 import { useAuth } from "../context/AuthContext";
 import { useBrand } from "../context/brand";
 import TenantLayout from "../components/TenantLayout";
 import { tenantApi } from "../services/api";
-
-function VehicleStatus({ status }) {
-  const normalized = String(status || "unknown").toLowerCase();
-
-  const style =
-    normalized === "active"
-      ? "bg-positive-soft text-positive"
-      : normalized === "inactive"
-        ? "bg-hover text-muted"
-        : "bg-caution-soft text-caution";
-
-  return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold capitalize ${style}`}
-    >
-      {normalized}
-    </span>
-  );
-}
+import vehicleArt from "../assets/enterprise/vehicle.webp";
+import gpsArt from "../assets/enterprise/gps-tracker.webp";
 
 export default function DashboardPage() {
   const brand = useBrand();
   const { session } = useAuth();
-  const profile = session?.profile;
-
-  const isPersonal = profile?.customerType === "personal";
-
-  const labels = isPersonal
-    ? {
-        layoutTitle: "My Vehicles",
-        eyebrow: "Personal Vehicle Tracking",
-        heading: "My Vehicle Dashboard",
-        welcome: "Track and manage your personal vehicles.",
-        totalTitle: "My Vehicles",
-        totalDescription: "Vehicles registered to your account",
-        activeDescription: "Your vehicles marked active",
-        inactiveDescription: "Your vehicles marked inactive",
-        tableTitle: "My Vehicles",
-        tableDescription: "Vehicles registered to your account",
-        emptyMessage:
-          `You haven't added any vehicles yet. Contact ${brand?.display_name || "SNA Technologies"} to register your first vehicle and start tracking.`,
-      }
-    : {
-        layoutTitle: "Fleet Overview",
-        eyebrow: "Fleet Operations",
-        heading: "Dashboard Overview",
-        welcome: `Manage vehicles for ${
-          profile?.tenantName || "your company"
-        }.`,
-        totalTitle: "Total Vehicles",
-        totalDescription: "Vehicles returned for this company",
-        activeDescription: "Vehicles marked active",
-        inactiveDescription: "Vehicles marked inactive",
-        tableTitle: "Company Vehicles",
-        tableDescription: "Vehicle records visible to your tenant account",
-        emptyMessage: "No vehicles registered for your company yet.",
-      };
-
+  const personal = session?.profile?.customerType === "personal";
+  const title = personal ? "My Vehicle Dashboard" : "Fleet Dashboard";
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [lastRefresh, setLastRefresh] = useState(null);
   const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const refreshRequest = useRef(null);
 
-  const loadVehicles = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
+  const loadVehicles = useCallback(async (signal) => {
     try {
-      const response = await tenantApi.get("/vehicles");
+      const response = await tenantApi.get("/vehicles", { signal });
       const payload = response.data;
 
       const items = Array.isArray(payload)
@@ -103,8 +47,13 @@ export default function DashboardPage() {
         throw new Error("Unexpected vehicles API response");
       }
 
+      if (signal?.aborted) return;
+      setError("");
       setVehicles(items);
+      setOffset(0);
+      setLastRefresh(new Date().toISOString());
     } catch (err) {
+      if (signal?.aborted) return;
       setVehicles([]);
 
       setError(
@@ -113,243 +62,121 @@ export default function DashboardPage() {
           "Unable to load vehicles"
       );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadVehicles();
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void loadVehicles(controller.signal);
+    });
+    return () => { controller.abort(); refreshRequest.current?.abort(); };
   }, [loadVehicles]);
 
-  const counts = useMemo(
-    () => ({
-      total: vehicles.length,
-      online: vehicles.filter((vehicle) => vehicle.gpsStatus === "online").length,
-      hasGpsStatus: vehicles.some((vehicle) => ["online", "offline"].includes(vehicle.gpsStatus)),
-
-      active: vehicles.filter(
-        (vehicle) =>
-          String(vehicle.status).toLowerCase() === "active"
-      ).length,
-
-      inactive: vehicles.filter(
-        (vehicle) =>
-          String(vehicle.status).toLowerCase() === "inactive"
-      ).length,
-    }),
-    [vehicles]
-  );
-
-  const filteredVehicles = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    if (!query) {
-      return vehicles;
+  async function refreshVehicles() {
+    if (loading || refreshRequest.current) return;
+    const controller = new AbortController();
+    refreshRequest.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      await loadVehicles(controller.signal);
+    } finally {
+      refreshRequest.current = null;
     }
+  }
 
-    return vehicles.filter((vehicle) =>
-      [
-        vehicle.name,
-        vehicle.registrationNumber,
-        vehicle.traccarDeviceId,
-        vehicle.make,
-        vehicle.model,
-        vehicle.id,
-      ].some((value) =>
-        String(value ?? "").toLowerCase().includes(query)
-      )
-    );
-  }, [vehicles, search]);
+  const total = vehicles.length;
+  const active = vehicles.filter(vehicle => vehicle.status === "active").length;
+  const inactive = vehicles.filter(vehicle => vehicle.status === "inactive").length;
+  const query = search.trim().toLowerCase();
+  const matching = query ? vehicles.filter(vehicle => [
+    vehicle.name, vehicle.registrationNumber, vehicle.traccarDeviceId, vehicle.make, vehicle.model, vehicle.id,
+  ].some(field => String(field ?? "").toLowerCase().includes(query))) : vehicles;
+  const limit = personal ? 3 : 5;
+  const visible = matching.slice(offset, offset + limit);
+  const installed = vehicles.filter(hasInstalledGps).length;
+  const value = metric => error ? undefined : metric;
+  const coverage = countDistribution({ installed, without: total - installed }, [
+    ["installed", "GPS Installed", "var(--analysis-blue)"],
+    ["without", "Without GPS", "var(--ui-muted)"],
+  ], total);
 
-  return (
-    <TenantLayout title={labels.layoutTitle}>
-      <main className="mx-auto max-w-7xl px-4 py-5 sm:px-7 sm:py-7">
-        <PageHeader title={labels.heading} description={`Welcome, ${profile?.fullName || "User"}. ${labels.welcome}`}>
-          <button
-            type="button"
-            onClick={loadVehicles}
-            disabled={loading}
-            className="control"
-          >
-            <RefreshCw
-              size={17}
-              className={loading ? "animate-spin" : ""}
-            />
-            Refresh
-          </button>
-        </PageHeader>
-
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <MetricCard
-            busy={loading}
-            title={labels.totalTitle}
-            value={loading || error ? "—" : counts.total}
-            icon={Truck}
-            description={labels.totalDescription}
-          />
-
-          <MetricCard
-            busy={loading}
-            title="Active Vehicles"
-            value={loading || error ? "—" : counts.active}
-            icon={Activity}
-            description={labels.activeDescription}
-          />
-
-          <MetricCard
-            busy={loading}
-            title="Inactive Vehicles"
-            value={loading || error ? "—" : counts.inactive}
-            icon={ShieldCheck}
-            description={labels.inactiveDescription}
-          />
-          <MetricCard busy={loading} title="GPS online" value={error || (counts.total > 0 && !counts.hasGpsStatus) ? "—" : counts.online}
-            icon={MapPinned} tone="positive" description="Online according to Traccar" />
+  return <TenantLayout title={title}>
+    <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
+      <CustomerPageHeader dashboard title={title} description={personal
+        ? "Review your vehicles, GPS devices, and tracking at a glance."
+        : "Review fleet availability, GPS installation, and vehicle records."}>
+        <div className="customer-dashboard-actions flex flex-wrap items-center gap-2">
+          <div className="analysis-freshness" aria-live="polite">
+            <Clock3 size={16} aria-hidden="true" />
+            <div><span>Last Successful Refresh</span>{lastRefresh
+              ? <time dateTime={lastRefresh}>{formatTimestamp(lastRefresh)}</time>
+              : <span>Awaiting Data</span>}</div>
+          </div>
+          <Button className="dashboard-refresh" onClick={() => void refreshVehicles()} disabled={loading} aria-busy={loading}>
+            <RefreshCw size={18} className={loading ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
+            {loading ? "Refreshing?" : "Refresh"}
+          </Button>
         </div>
-
-        <nav aria-label="Quick access" className="mt-4 flex flex-wrap gap-2">
-          {[
-            ["/tracking", isPersonal ? "My Tracking" : "Live Fleet Tracking", MapPinned],
-            ["/vehicles", isPersonal ? "My Vehicles" : "Fleet Vehicles", Truck],
-            ["/devices", "GPS Devices", Cpu],
-            ...(profile?.role === "tenant_admin" ? [["/billing", "Billing", Receipt]] : []),
-          ].map(([path, label, Icon]) => <Link className="control" to={path} key={path}>
-            <Icon size={16} aria-hidden="true" />{label}<ArrowUpRight size={13} aria-hidden="true" />
-          </Link>)}
-        </nav>
-
-        {/* Vehicles Table */}
-        <section className="mt-6 overflow-hidden rounded-panel border border-line bg-panel shadow-panel">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line p-6">
-            <div>
-              <h3 className="text-lg font-bold">
-                {labels.tableTitle}
-              </h3>
-
-              <p className="mt-1 text-sm text-subtle">
-                {labels.tableDescription}
-              </p>
-            </div>
-
-            <div className="relative w-full sm:w-72">
-              <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
-              />
-
-              <input
-                type="search"
-                value={search}
-                onChange={(event) =>
-                  setSearch(event.target.value)
-                }
-                placeholder="Search vehicles..."
-                className="w-full rounded-xl border border-line bg-field py-2.5 pl-10 pr-4 text-sm text-ink outline-none placeholder:text-subtle focus:border-accent-line"
-              />
-            </div>
+      </CustomerPageHeader>
+      {error && <StateNotice error>{error}</StateNotice>}
+      <div className="customer-dashboard-kpis grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard title={personal ? "My Vehicles" : "Total Vehicles"} value={value(total)} busy={loading} icon={Truck}
+          artwork={vehicleArt} variant="primary" to="/vehicles" />
+        <MetricCard title="Active Vehicles" value={value(active)} busy={loading} icon={Activity}
+          artwork={vehicleArt} variant="primary" tone="info" />
+        <MetricCard title="GPS-Equipped Vehicles" value={value(installed)} busy={loading} icon={Cpu}
+          artwork={gpsArt} variant="primary" tone="special" to="/devices" />
+        <MetricCard title="GPS Online" value={value(gpsOnlineValue(vehicles))} busy={loading} icon={MapPinned}
+          artwork={gpsArt} variant="primary" tone="positive" />
+      </div>
+      <div className={personal ? "grid items-start gap-4" : "customer-fleet-overview grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"}>
+        {!personal && <AnalyticsPanel title="GPS Installation Coverage" icon={Cpu} description="Installation recorded on vehicles in this workspace.">
+          {loading ? <StateNotice loading>Loading GPS installation coverage?</StateNotice> :
+            <CountDonut distribution={error ? null : coverage} centerLabel="Vehicles" />}
+        </AnalyticsPanel>}
+        <Panel className="min-w-0 space-y-3" aria-label={personal ? "My Vehicles" : "Fleet Vehicles"}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SectionHeading>{personal ? "My Vehicles" : "Fleet Vehicles"}</SectionHeading>
+            <nav aria-label="Vehicle shortcuts" className="flex flex-wrap gap-2">
+              <Link className="control" to="/tracking"><MapPinned size={16} aria-hidden="true"/>Live Tracking</Link>
+              <Link className="control" to="/vehicles">View All Vehicles</Link>
+              <Link className="control" to="/devices"><Cpu size={16} aria-hidden="true"/>GPS Devices</Link>
+              {session?.profile?.role === "tenant_admin" && <Link className="control" to="/billing"><Receipt size={16} aria-hidden="true"/>Billing</Link>}
+            </nav>
           </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="m-6 rounded-xl border border-negative-line bg-negative-soft p-4 text-sm text-negative"
-            >
-              {error}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="w-full sm:w-64">
+              <SearchField label="Search vehicles" value={search} onChange={value => { setSearch(value); setOffset(0); }} />
             </div>
-          )}
-
-          {loading ? (
-            <div className="flex items-center justify-center gap-3 py-20 text-muted">
-              <LoaderCircle
-                size={22}
-                className="animate-spin"
-              />
-              Loading vehicles...
-            </div>
-          ) : error ? (
-            <div className="py-16 text-center text-sm text-subtle">
-              Unable to display vehicles. Try Refresh.
-            </div>
-          ) : filteredVehicles.length === 0 ? (
-            <div className="py-16 px-6 text-center text-sm text-subtle">
-              {search
-                ? "No vehicles match your search."
-                : labels.emptyMessage}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[650px] text-left">
-                <thead className="bg-hover text-xs uppercase tracking-wider text-subtle">
-                  <tr>
-                    <th className="px-6 py-4 font-semibold">
-                      Vehicle
-                    </th>
-
-                    <th className="px-6 py-4 font-semibold">
-                      Registration
-                    </th>
-
-                    <th className="px-6 py-4 font-semibold">
-                      Status
-                    </th>
-
-                    <th className="px-6 py-4 font-semibold">
-                      Vehicle ID
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {filteredVehicles.map((vehicle) => (
-                    <tr
-                      key={vehicle.id}
-                      className="border-t border-line transition hover:bg-hover"
-                    >
-                      <td className="px-6 py-5">
-                        <div className="flex items-center gap-3">
-                          <div className="rounded-xl bg-accent-soft p-2.5 text-accent">
-                            <Truck size={19} />
-                          </div>
-
-                          <span className="font-semibold">
-                            {vehicle.name ||
-                              `Vehicle ${vehicle.id}`}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="px-6 py-5 text-sm text-muted">
-                        {vehicle.registrationNumber || "—"}
-                      </td>
-
-                      <td className="px-6 py-5">
-                        <VehicleStatus
-                          status={vehicle.status}
-                        />
-                      </td>
-
-                      <td className="px-6 py-5 text-sm text-muted">
-                        #{vehicle.id}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between border-t border-line px-6 py-4">
-            <p className="text-xs text-subtle">
-              Showing {error ? 0 : filteredVehicles.length} of{" "}
-              {error ? 0 : vehicles.length} vehicles
-            </p>
-
-            <span className="text-xs text-subtle">
-              {brand?.display_name || "SNA Fleet Management"}
-            </span>
+            {!loading && !error && <p className="text-sm text-muted">{formatCount(inactive, "Inactive Vehicle")}</p>}
           </div>
-        </section>
-      </main>
-    </TenantLayout>
-  );
+          {loading ? <StateNotice loading>Loading vehicles…</StateNotice> : error
+            ? <StateNotice>Unable to display vehicles. Use Refresh to try again.</StateNotice> : (visible.length
+            ? personal ? <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {visible.map(vehicle => <CustomerVehicleCard key={vehicle.id} vehicle={vehicle} showVehicleId />)}
+              </ul> : <ul className="divide-y divide-line">
+                {visible.map(vehicle => <li className="flex flex-wrap items-center gap-3 py-3" key={vehicle.id}>
+                  <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="h-12 w-[4.5rem] shrink-0 rounded-md" />
+                  <div className="min-w-0 grow"><p className="break-words font-semibold">{vehicle.name || `Vehicle ${vehicle.id}`}</p>
+                    <p className="break-words text-sm text-muted">{vehicle.registrationNumber || "Registration unavailable"} · Vehicle ID #{vehicle.id}</p></div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge domain="lifecycle" status={vehicle.status} />
+                    <VehicleGpsBadges vehicle={vehicle} />
+                  </div>
+                </li>)}
+              </ul>
+            : <StateNotice>{query ? "No vehicles match your search." : personal ? `No vehicles are registered. Contact ${brand?.display_name || "SNA Technologies"} to get started.` :
+              "No vehicles are registered for your company."}</StateNotice>)}
+          {!loading && !error && total > 0 && <div className="border-t border-line pt-3">
+            {matching.length > limit ? <Pagination label="Dashboard Vehicles Pagination"
+              pageData={{ offset, limit, total:matching.length }} onOffsetChange={setOffset} /> :
+              <p className="text-sm text-muted" aria-live="polite">Showing {matching.length} of {formatCount(total, "vehicle")}</p>}
+          </div>}
+        </Panel>
+      </div>
+    </main>
+  </TenantLayout>;
 }
