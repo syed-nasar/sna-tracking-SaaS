@@ -120,15 +120,15 @@ export default function InvitationAcceptance({reseller=false}) {
   return <AuthLayout brand={brand} title={reseller ? "Activate Your Reseller Account" : "Accept Your Invitation"}
     description={reseller ? "Use your invitation to create your reseller administrator password." :
       "Create a password to activate your fleet account."}
-    navigation={<Link to={loginPath}>Already Activated? Sign In</Link>}>
+    navigation={<Link to={loginPath}>Already activated? Sign in</Link>}>
     <form className="auth-form" onSubmit={handleSubmit} aria-busy={loading}>
       <div className="auth-field">
         <label htmlFor="token">Invitation Token</label>
         <textarea id="token" name="token" required rows={2} spellCheck={false} autoComplete="off"
           value={form.token} onChange={handleChange} placeholder="Paste your invitation token"
           aria-describedby="invitation-guidance" disabled={loading} />
-        <p className="auth-guidance" id="invitation-guidance">Tokens expire after 24 hours and can be used once.
-          If refreshing clears the token, reopen your invitation link or paste it here.</p>
+        <p className="auth-guidance" id="invitation-guidance">Invitation tokens expire after 24 hours and work once.
+          To recover a cleared token, reopen your invitation link or paste it here.</p>
       </div>
       <AuthField id="password" name="password" label="New Password" password icon={LockKeyhole} required minLength={12}
         autoComplete="new-password" value={form.password} onChange={handleChange} disabled={loading}

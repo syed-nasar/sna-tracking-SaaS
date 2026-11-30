@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 780" preserveAspectRatio="none">
+  <defs><linearGradient id="water" x1="0%" y1="0%" x2="20%" y2="100%" gradientUnits="objectBoundingBox"><stop stop-color="#fff" stop-opacity=".68"/><stop offset="1" stop-color="#7cd1f3" stop-opacity=".43"/></linearGradient><linearGradient id="teal"><stop stop-color="#48decc" stop-opacity=".5"/><stop offset=".55" stop-color="#19a8dc" stop-opacity=".23"/><stop offset="1" stop-color="#88e5f6" stop-opacity="0"/></linearGradient><linearGradient id="dots"><stop stop-color="#21b9c1" stop-opacity=".64"/><stop offset=".72" stop-color="#0da1df" stop-opacity=".24"/><stop offset="1" stop-color="#4ebdcf" stop-opacity=".55"/></linearGradient></defs>
+  <path fill="url(#water)" d="M0 160C205 202 312 483 566 406S961 178 1200 196V780H0Z"/>
+  <path fill="#fff" opacity=".39" d="M0 230C196 358 290 553 530 510S918 397 1200 354V780H0Z"/>
+  <path fill="url(#teal)" d="M0 650C244 739 326 762 545 703S925 678 1200 764V780H0Z"/>
+  <g fill="none" stroke="url(#dots)" stroke-width="1.9" stroke-linecap="round" stroke-dasharray=".1 5">
+    <path d="M-20 270C180 303 286 520 531 462S937 285 1220 336"/>
+    <path d="M-20 274C180 307 286 524 531 466S937 289 1220 340"/>
+    <path d="M-20 278C180 311 286 528 531 470S937 293 1220 344"/>
+    <path d="M-20 282C180 315 286 532 531 474S937 297 1220 348"/>
+    <path d="M-20 286C180 319 286 536 531 478S937 301 1220 352"/>
+    <path d="M-20 290C180 323 286 540 531 482S937 305 1220 356"/>
+    <path d="M-20 294C180 327 286 544 531 486S937 309 1220 360"/>
+    <path d="M-20 298C180 331 286 548 531 490S937 313 1220 364"/>
+    <path d="M-20 302C180 335 286 552 531 494S937 317 1220 368"/>
+    <path d="M-20 306C180 339 286 556 531 498S937 321 1220 372"/>
+    <path d="M-20 310C180 343 286 560 531 502S937 325 1220 376"/>
+    <path d="M-20 314C180 347 286 564 531 506S937 329 1220 380"/>
+    <path d="M-20 318C180 351 286 568 531 510S937 333 1220 384"/>
+    <path d="M-20 322C180 355 286 572 531 514S937 337 1220 388"/>
+    <path d="M-20 326C180 359 286 576 531 518S937 341 1220 392"/>
+    <path d="M-20 330C180 363 286 580 531 522S937 345 1220 396"/>
+    <path d="M-20 334C180 367 286 584 531 526S937 349 1220 400"/>
+    <path d="M-20 338C180 371 286 588 531 530S937 353 1220 404"/>
+    <path d="M-20 342C180 375 286 592 531 534S937 357 1220 408"/>
+  </g>
+</svg>

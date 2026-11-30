@@ -8,6 +8,8 @@ import {
   UserRound,
   ArrowRight,
   LoaderCircle,
+  ShieldCheck,
+  UsersRound,
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
@@ -125,14 +127,14 @@ function LoginForm({ type,brandSlug }) {
   const navigation = isPlatform || isReseller
     ? <Link to={isReseller ? fleetLogin : "/login"}>Switch to Fleet Login</Link>
     : <><p>Administrator Access</p><div>
-      {brandReady && !brand && <Link to="/platform/login">Platform Administrator Login</Link>}
-      <Link to={resellerLogin}>Reseller Administrator Login</Link>
+      {brandReady && !brand && <Link to="/platform/login"><ShieldCheck size={17} aria-hidden="true" />Platform Administrator Login</Link>}
+      <Link to={resellerLogin}><UsersRound size={17} aria-hidden="true" />Reseller Administrator Login</Link>
     </div></>;
 
   return <AuthLayout brand={brand}
-    title={isPlatform ? "Platform Administration" : isReseller ? "Reseller Administration" : "Sign In to Your Account"}
+    title={isPlatform ? "Platform Administration" : isReseller ? "Reseller Administration" : "Welcome back"}
     description={isPlatform ? "Sign in to manage the fleet platform." : isReseller ?
-      "Sign in to manage your reseller customers and inventory." : "Access your fleet, vehicles and operations."}
+      "Sign in to manage your reseller customers and inventory." : "Sign in to your fleet workspace."}
     navigation={navigation}>
     <form className="auth-form" onSubmit={handleSubmit} aria-busy={loading}>
       {!isPlatform && !isReseller && <div className="auth-account-types" role="group" aria-label="Account type">
@@ -149,7 +151,7 @@ function LoginForm({ type,brandSlug }) {
           placeholder={isReseller ? "Enter your reseller slug" : "Enter your company slug"}
           value={isReseller ? (resellerSlug ?? form.tenantSlug) : form.tenantSlug} readOnly={isReseller && Boolean(resellerSlug)}
           onChange={updateField} />}
-      <AuthField id="email" name="email" type="email" label="Email Address" icon={Mail}
+      <AuthField id="email" name="email" type="email" label="Email address" icon={Mail}
         required maxLength={255} autoComplete="username" value={form.email} onChange={updateField}
         placeholder="Enter your email address" disabled={loading} />
       <AuthField id="password" name="password" label="Password" icon={LockKeyhole} password required
@@ -158,7 +160,7 @@ function LoginForm({ type,brandSlug }) {
       {error && <p className="auth-error" role="alert">{error}</p>}
       <button type="submit" className="auth-primary" disabled={loading}>
         {loading ? <><LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />Signing in&hellip;</> :
-          <><span>Sign In</span><ArrowRight size={19} aria-hidden="true" /></>}
+          <><span>Sign in</span><ArrowRight size={19} aria-hidden="true" /></>}
       </button>
     </form>
   </AuthLayout>;

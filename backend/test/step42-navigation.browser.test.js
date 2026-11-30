@@ -473,9 +473,13 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     const pending=new Map();
     const chartWarnings=[];
     const fileChoosers=[];
+    const browserErrors=[];
     ws.addEventListener("message",event=>{
       const message=JSON.parse(event.data);
       if(message.method==="Page.fileChooserOpened") fileChoosers.push(message.params);
+      if(message.method==="Network.loadingFailed" && !message.params.canceled) {
+        browserErrors.push(message.params.type + ": " + message.params.errorText);
+      }
       if(message.method==="Runtime.consoleAPICalled" && ["warning","error"].includes(message.params.type)){
         const messageText=message.params.args.map(arg=>arg.value??arg.description).join(" ");
         if(/recharts|width.*height.*greater than 0/i.test(messageText)) chartWarnings.push(messageText);
@@ -485,7 +489,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     });
     const cdp=(method,params={})=>new Promise((resolve,reject)=>{
       const id=++seq;
-      const timer=setTimeout(()=>reject(Error(method+" timed out")),8000);
+      const timer=setTimeout(()=>reject(Error(method+" timed out; browser errors: "+browserErrors.slice(-5).join(", "))),8000);
       pending.set(id,message=>{clearTimeout(timer);message.error?reject(Error(method)):resolve(message.result);});
       ws.send(JSON.stringify({id,method,params}));
     });
@@ -500,13 +504,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",...end,button:"left",clickCount:1});
     };
     await cdp("Runtime.enable");
+    await cdp("Network.enable");
     const wait=async (label,expression)=>{
       for(let i=0;i<100;i++){if(await ev(expression))return;await new Promise(r=>setTimeout(r,75));}
       const state=await ev(`({title:document.title,path:location.pathname,body:document.body.innerText.slice(0,180),
         status:[...document.querySelectorAll('main [role=status],main [role=alert]')].map(item=>item.innerText),
         reportTail:document.querySelector('main')?.innerText.slice(-240),
         geofenceItems:document.querySelectorAll('.geofence-list-item').length})`);
-      throw Error(label+" timed out: "+JSON.stringify(state));
+      throw Error(label+" timed out: "+JSON.stringify({...state,browserErrors:browserErrors.slice(-5)}));
     };
     const go=route=>cdp("Page.navigate",{url:(route.startsWith("http")?"":origin)+route});
     const keyPress=async(key,windowsVirtualKeyCode,modifiers=0)=>{
@@ -546,9 +551,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         const proto=input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto,'value').set.call(input,${JSON.stringify(value)});
         input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-      const viewport=(width,height)=>cdp("Emulation.setDeviceMetricsOverride",{width,height,mobile:false,deviceScaleFactor:1});
+      const viewport=async(width,height)=>{
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,mobile:false,deviceScaleFactor:1});
+        await wait("viewport applied",`innerWidth===${width} && innerHeight===${height}`);
+      };
       const canvas="document.querySelector('.auth-globe canvas')";
-      const frame=`${canvas}.toDataURL()`;
+      // Compare canvas pixels in Chrome instead of transferring full PNG data over CDP.
+      const frame=`(() => {
+        const pixels = ${canvas}.getContext("2d").getImageData(0, 0, ${canvas}.width, ${canvas}.height).data;
+        let hash = 0;
+        for (let i = 0; i < pixels.length; i += 17) hash = (Math.imul(hash, 31) + pixels[i]) | 0;
+        return hash;
+      })()`;
       await viewport(1366,641);
       await wait("globe canvas",`!!${canvas} && ${canvas}.width>300`);
       const startingFrame=await ev(frame);
@@ -568,14 +582,24 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.equal(await ev(frame),still);
       await capture("reduced-motion");
       await cdp("Emulation.setEmulatedMedia",{features:[]});
+      await wait("motion restored",`!matchMedia("(prefers-reduced-motion: reduce)").matches`);
       const globePoint=await ev(`(()=>{const r=${canvas}.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+      await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...globePoint});
       await cdp("Input.dispatchMouseEvent",{type:"mousePressed",...globePoint,button:"left",buttons:1,clickCount:1});
+      await wait("native globe pointer capture",`${canvas}.hasPointerCapture(1)`);
       const beforeDrag=await ev(frame);
       await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:globePoint.x+120,y:globePoint.y+20,buttons:1});
-      assert.notEqual(await ev(frame),beforeDrag);
+      await wait("globe redraws during native drag",`${frame}!==${beforeDrag}`);
       const afterDrag=await ev(frame);
       await cdp("Input.dispatchMouseEvent",{type:"mouseReleased",x:globePoint.x+120,y:globePoint.y+20,button:"left",clickCount:1});
       await wait("globe resumes",`${frame}!==${JSON.stringify(afterDrag)}`);
+      await ev(`Object.defineProperty(document,"hidden",{configurable:true,value:true});
+        document.dispatchEvent(new Event("visibilitychange"));`);
+      const hiddenFrame = await ev(frame);
+      await new Promise(resolve => setTimeout(resolve, 220));
+      assert.equal(await ev(frame), hiddenFrame);
+      await ev(`delete document.hidden; document.dispatchEvent(new Event("visibilitychange"));`);
+      await wait("globe resumes after visibility change", `${frame}!==${hiddenFrame}`);
       const routes=[
         ["personal","/login"],["business","/login"],["platform","/platform/login"],["reseller","/reseller/login"],
         ["branded-personal","/r/tracknova/login"],["branded-business","/r/tracknova/login"],["branded-reseller","/r/tracknova/reseller/login"],
@@ -583,6 +607,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         ["invitation","/accept-invitation"],["branded-invitation","/r/tracknova/accept-invitation"],
         ["activation","/r/tracknova/activate-admin"]
       ];
+      await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
       for(const [name,route] of routes){
         await go(route);
         const activation=/invitation|activation/.test(name);
@@ -593,17 +618,50 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         assert.equal(await ev("!!document.querySelector('#tenantSlug')"),/business|reseller/.test(name));
         assert.equal(await ev("document.querySelector('#password').type"),"password");
         const sizes=name==="business"||name==="activation"?
-          [[390,844],[768,900],[1024,768],[1280,800],[1366,641],[1440,900],[1920,1080]]:[[390,844],[1366,641]];
+          [[360,800],[390,844],[768,1024],[1024,768],[1280,720],[1366,641],[1366,768],[1440,900],[1672,941],[1920,1080]]:[[390,844],[1366,641]];
         for(const [width,height] of sizes)for(const theme of ["Light","Dark"]){
           await viewport(width,height);await selectTheme(theme);
           await wait("canvas rendered",`!!${canvas} && ${canvas}.width>0`);
           const metrics=await ev(`(()=>{const box=document.querySelector('button[type=submit]').getBoundingClientRect();
-            return {width:innerWidth,height:innerHeight,docWidth:document.documentElement.scrollWidth,
+            return {width:innerWidth,height:innerHeight,clientWidth:document.documentElement.clientWidth,docWidth:document.documentElement.scrollWidth,
               docHeight:document.documentElement.scrollHeight,submitBottom:Math.round(box.bottom)};})()`);
-          assert.ok(metrics.docWidth<=width,JSON.stringify({name,theme,...metrics}));
+          assert.ok(metrics.docWidth<=metrics.clientWidth,JSON.stringify({name,theme,...metrics}));
           if(width===1366&&name==="business")assert.ok(metrics.submitBottom<=height,JSON.stringify(metrics));
           captures.push({name,theme,...metrics});
-          await capture(`${name}-${theme.toLowerCase()}-${width}x${height}`);
+          if (width === 390 || width === 1366 && height === 641 ||
+            name === "business" && [360,768,1366,1440,1672,1920].includes(width)) {
+            await capture(`${name}-${theme.toLowerCase()}-${width}x${height}`);
+          }
+        }
+      }
+      await viewport(1366,641);
+      for (const theme of ["Light", "Dark"]) {
+        for (const [name, longitude, vertical] of [
+          ["africa-europe", 24, 0], ["asia", 100, 0], ["americas", -86, 0],
+          ["pacific", 170, 0], ["atlantic", -42, 0], ["indian", 75, 0],
+          ["upper", 35, 200], ["lower", 35, -200],
+        ]) {
+          await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
+          const view = `${name}-${theme.toLowerCase()}`;
+          await go(`/login?globe-view=${view}`);
+          await wait("orientation page", `location.search === "?globe-view=${view}" && !!document.querySelector("#email")`);
+          await selectTheme(theme);
+          await wait("orientation canvas",`!!${canvas} && ${canvas}.width>300`);
+          await cdp("Emulation.setEmulatedMedia",{features:[]});
+          const before = await ev(frame);
+          // Seed the viewing angle in the fixture. The hardware-style drag above
+          // separately checks native pointer capture and animation resumption.
+          await ev(`(() => {
+            const element = ${canvas};
+            element.setPointerCapture = () => {};
+            const pointer = {pointerId: 42, isPrimary: true, button: 0};
+            element.dispatchEvent(new PointerEvent("pointerdown", pointer));
+            element.dispatchEvent(new PointerEvent("pointermove", {
+              ...pointer, clientX: ${(46 - longitude) * Math.PI / 180 / .009}, clientY: ${vertical},
+            }));
+          })()`);
+          assert.notEqual(await ev(frame), before, name);
+          await capture(`globe-${view}`);
         }
       }
       for(const shape of ["wide","tall"]){
@@ -635,6 +693,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await setField("password","synthetic-password");
       await ev("document.querySelector('.auth-form').requestSubmit()");
       await wait("login busy","document.querySelector('.auth-form').getAttribute('aria-busy')==='true' && document.querySelector('.auth-primary').disabled");
+      await capture("login-loading-light");
       await wait("login error","document.querySelector('.auth-error')?.textContent==='Invalid credentials.'");
       await capture("login-error-light");
       await selectTheme("Dark");await capture("login-error-dark");
@@ -666,6 +725,16 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await cdp("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
       await wait("system theme","document.documentElement.dataset.theme==='dark'");
       await cdp("Emulation.setEmulatedMedia",{features:[]});
+      await go("/accept-invitation#token="+"b".repeat(64));
+      await wait("customer invitation token consumed","document.querySelector('#token')?.value.length===64 && !location.hash");
+      await setField("password","synthetic-invitation-password");
+      await setField("confirmPassword","synthetic-invitation-password");
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("customer invitation success","document.querySelector('#auth-heading')?.textContent==='Account Activated'");
+      for (const theme of ["Light","Dark"]) {
+        await selectTheme(theme);
+        await capture(`invitation-success-${theme.toLowerCase()}`);
+      }
       await cdp("Emulation.clearDeviceMetricsOverride");
       await go("/login");await loginPage();
       fs.writeFileSync(path.join(directory,"metrics.json"),JSON.stringify({captures,drawTiming:drawTiming.result.value},null,2));
@@ -756,7 +825,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     await go(domainOrigin+"/reseller/login");
     await wait("custom domain reseller context","document.title==='Alpha domain' && document.querySelector('#tenantSlug')?.value==='alpha'");
     await go(domainOrigin+"/login");
-    await wait("domain context","document.title==='Alpha domain'");
+    await wait("domain context",at("/login")+" && document.title==='Alpha domain' && !!document.querySelector('.auth-account-types')");
     assert.equal(await ev(platformLoginLink),false);
     await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Business').click()`);
     await submitBusiness();

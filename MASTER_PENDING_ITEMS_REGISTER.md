@@ -1,0 +1,180 @@
+# SNA Fleet Management Master Pending Items Register
+
+## Development checkpoint
+
+**Step 43.5.9.4 · Cycle 2 delivered and retained by product owner decision.** Further authentication visual refinement is halted. Full visual fidelity was not accepted and is deferred under ENH-AUTH-01. The latest reported combined browser regression passed under the lower-resource Chrome configuration. UI-REG-01 is the next mandatory separate correction and precedes Step 43.5.9.5. Step 43.5.9.5 has not started and owns AU-F01–AU-F03.
+
+Formal closure remains for explicit owner approval. Record the disposition of 43.5.9.4 as delivered with fidelity deferred, confirm whether AUTH-R12 and AUTH-V02-12 can carry forward without holding formal closure, and authorize the next work separately. Retention is neither visual acceptance nor a Git checkpoint commit. Preserve the approved mockups, Cycle 2 evidence and this handoff.
+
+### Register totals
+
+The register has **77 rows**. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
+
+| Group | Rows |
+|---|---:|
+| Step 42.5 defects | 5 |
+| UI improvements | 9 |
+| Consolidated UX | 19 |
+| Global standardization, CV and Finance | 15 |
+| Authentication and next gate | 7 |
+| Historical deferred work and roadmap | 17 |
+| Verification | 5 |
+
+| Status | Rows |
+|---|---:|
+| Open | 13 |
+| Deferred | 12 |
+| Partially implemented | 27 |
+| Implemented — verification pending | 2 |
+| Implemented — acceptance pending | 0 |
+| Blocked | 1 |
+| Closed — accepted | 1 |
+| Closed — not a defect | 1 |
+| Requires reconciliation | 20 |
+
+### Register maintenance
+
+Update this register at each checkpoint. Keep original IDs, cross-link duplicates, record the scope of verification and the acceptance decision, and leave closed rows visible. Use one delivery item for overlapping work while maintaining each historical reference. A passing fixture or existing component establishes only the scope observed. Record closure with dated acceptance and supporting evidence. Unassigned milestones and priorities remain unstated until established. **Mandatory** is recorded for UI-REG-01 only, as directed. In the tables, “Unconfirmed” means the original origin or assignment was not recovered. Acceptance checks are working criteria derived from the supplied description where original wording is unavailable.
+
+### Evidence key and recovery scope
+
+- **Owner brief** is the current product-owner instructions and supplied historical decisions. **Cycle reports** are the earlier office, Cycle 1 and Cycle 2 reports in the development conversation.
+- **Source** refers to the working tree at baseline HEAD `2b3ae85`, including uncommitted Cycle 1 and 2 edits. Relevant history includes `2736007` (provisioning), `bcdf895` (reseller branding), `b5ce339` (platform operations) and `2b3ae85` (enterprise UI checkpoint). The historical search included tracked Markdown paths and commit messages across local refs.
+- **Chrome fixture** is [step42-navigation.browser.test.js](backend/test/step42-navigation.browser.test.js). **Cycle 2 evidence** is stored locally outside Git at `D:/Excluded/CRM/sna-fleet/auth-43.5.9.4-cycle2/` (including `combined-final.txt`, `screenshots/metrics.json`, `zoom/metrics.json`, `zoom/touch-metrics.json`, both rotation WebMs, performance JSON and `react-profile.json`). The preceding resource failure is in `D:/Excluded/CRM/sna-fleet/auth-43.5.9.4-final/browser-run.txt`. These machine-local artifacts are not prerequisites to reading the register.
+- Documentation inspected includes [AGENTS.md](AGENTS.md), [frontend README](frontend/README.md), [fleet lifecycle 011](backend/database/011_gps_inventory_lifecycle.md), [connectivity 012](backend/database/012_sim_connectivity_management.md), [billing 013](backend/database/013_subscriptions_billing_licensing.md), [alerts 014](backend/database/014_alerts_notifications_geofencing.md), [invitation delivery 015](backend/database/015_company_invitation_email.md), [branding 016](backend/database/016_reseller_branding.md), [provisioning 017](backend/database/017_gps_device_provisioning.md), [platform operations 018](backend/database/018_reseller_audit_lifecycle_details.md), and [Step 41 reports](backend/database/step-41-vehicle-reports.md).
+- No standalone roadmap, master defect or UX/CV/GS register, or historical checkpoint narrative was located in tracked paths, reachable Git history, or the inspected local evidence folders. Roadmap placement below relies on the owner brief and surviving module notes. Exact descriptions, historical criteria and additional CV IDs cannot be reconstructed from feature names alone.
+
+## Step 42.5 defects
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependency and remaining acceptance |
+|---|---|---|---|---|
+| BUG-01 | UI defect | 42.5 → Unconfirmed | Requires reconciliation | Owner brief identifies the lifecycle/provisioning information separator. Compare the current Platform GPS detail against the original separator expectation. Confirm spacing and legibility across both themes before accepting closure. Related BUG-02, UX11. |
+| BUG-02 | UI defect | 42.5 → Unconfirmed | Requires reconciliation | Owner brief identifies provisioning history separators. Platform DeviceInventoryPage renders attempt history. Recover the original repro and verify multi-attempt rows remain clearly separated. Related BUG-01, UX11. |
+| BUG-03 | Copy defect | 42.5 → Unconfirmed | Requires reconciliation | Original example is `1 runs`. Recover the originating screen and check singular, plural and zero labels in inventory and history. Related UX15, UX16. |
+| BUG-04 | Historical disposition | 42.5 → None | Closed — not a defect | Owner brief confirms historical disposition. Recover exact behavior and rationale for traceability if the original report becomes available. |
+| BUG-05 | Historical disposition | 42.5 → None | Closed — accepted | Owner brief records a fix and manual acceptance. Original symptom, fix reference and manual acceptance artifact still need attachment. |
+
+## UI improvements
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependency and remaining acceptance |
+|---|---|---|---|---|
+| UI-IMP-01 | Selector | Unconfirmed → Unconfirmed | Partially implemented | Chrome fixture covers searchable customer allocation and exact historical lookup in specific contexts. Reconcile the original workflow and verify action scope, empty states and keyboard use. Overlaps UX02, GS05. |
+| UI-IMP-02 | Global usability | Unconfirmed → Unconfirmed (related global work in 43.5.10) | Partially implemented | Isolated searchable selectors exist. Establish the complete dropdown inventory and standardize keyboard, search, results and empty behavior. Overlaps UX02–UX04, GS05, GS07. |
+| UI-IMP-03 | Validation | Unconfirmed → Unconfirmed | Partially implemented | Authentication and several operational forms have contextual messages. Audit remaining workflows for actionable feedback at the affected field or action. Overlaps UX06, UX16, GS11. |
+| UI-IMP-04 | Notifications | Unconfirmed → Unconfirmed | Requires reconciliation | 014 documents notifications. Recover intended dismissal rules and confirm transient notices can be dismissed while persistent warnings remain available for active conditions. Overlaps UX06, UX12. |
+| UI-IMP-05 | System health | Unconfirmed → Unconfirmed | Partially implemented | 018 defines current checks and operational signals. Verify that each relevant screen labels historical incidents separately from current health, with meaningful timestamps. Overlaps UX12. |
+| UI-IMP-06 | Usability | Unconfirmed → Unconfirmed | Partially implemented | Chrome fixture exercises selected focus and responsive flows. Audit affected actions for visible focus, reachable feedback, scrolling and restoration. Overlaps UX06, GS07, GS09, GS11. |
+| UI-IMP-07 | Navigation | Unconfirmed → Unconfirmed | Partially implemented | AppShell and Chrome navigation coverage provide a starting point. Verify active state for nested routes, workspace changes, both themes and collapsed sidebar. Overlaps UX13. |
+| UI-IMP-08 | Inventory design | Unconfirmed → Unconfirmed | Partially implemented | Reseller inventory and history exist. 017 documents reseller scope and Platform-only provisioning actions. Recover the redesign scope and review lifecycle and history readability with both ready and unready stock. Overlaps UX10, UX11. |
+| UI-IMP-09 | Confirmation copy | Unconfirmed → Unconfirmed | Requires reconciliation | Recover the affected action and repro. Confirm messages identify the current action, target and outcome after retries, cancellation and navigation. Overlaps UX06, UX16, GS11. |
+
+## Consolidated UX register
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependency and remaining acceptance |
+|---|---|---|---|---|
+| UX01 | Pagination | Unconfirmed → Unconfirmed (related global work in 43.5.10) | Partially implemented | 018 documents cursor and offset surfaces and the Chrome fixture exercises paging. Verify consistent controls, result ranges, boundaries and filter resets. GS06. |
+| UX02 | Customer selection | Unconfirmed → Unconfirmed | Partially implemented | Chrome fixture covers selected customer contexts. Verify all in-scope selectors, permission scope and empty states. UI-IMP-01, UI-IMP-02. |
+| UX03 | Reseller selection | Unconfirmed → Unconfirmed | Partially implemented | Chrome fixture covers a searchable reseller selector and exact lookup. Verify all approved contexts and historical/disallowed selections. UI-IMP-02, UX04. |
+| UX04 | Audit filters | Unconfirmed → Unconfirmed | Partially implemented | PlatformAudit and 018 document scoped audit queries. Verify search, clear, exact historical lookup and filtering across audit domains. UX02, UX03, GS05. |
+| UX05 | Timezone | Unconfirmed → Unconfirmed | Partially implemented | Step 41 documents selected report timezone and 018 documents UTC audit filters. Confirm presentation expectations by workflow, including boundaries and exports. |
+| UX06 | Action feedback | Unconfirmed → Unconfirmed | Partially implemented | Tested examples exist in browser fixtures. Review message accuracy, focus, scroll and persistence across affected workflows. UI-IMP-03, UI-IMP-04, UI-IMP-06, UI-IMP-09. |
+| UX07 | Platform Customer Details | Unconfirmed → Unconfirmed | Partially implemented | 018 describes customer detail and lifecycle endpoints and the fixture exercises selected actions. Recover original screen criteria and verify states, history and authorized actions. |
+| UX08 | Platform Reseller Details | Unconfirmed → Unconfirmed | Partially implemented | 016 and the browser fixture cover reseller details and branding. Review original scope for access, lifecycle, brand and empty states. |
+| UX09 | Reseller Customer Details | Unconfirmed → Unconfirmed | Partially implemented | ResellerWorkspace and migration 018 cover scoped detail and lifecycle information. Recover original criteria and review navigation, activity and recovery behavior. |
+| UX10 | GPS filters | Unconfirmed → Unconfirmed | Partially implemented | Platform inventory offers filters and 017 describes readiness. Verify intended filters, combinations and pagination on the whole inventory. Related inventory-wide connectivity projection. |
+| UX11 | GPS history | Unconfirmed → Unconfirmed | Partially implemented | Platform attempt history and reseller history exist. Recover original layout requirements and verify empty, multiple-attempt and paginated cases. BUG-01, BUG-02, UI-IMP-08. |
+| UX12 | System Health | Unconfirmed → Unconfirmed | Partially implemented | PlatformHealth and 018 describe independent probes. Confirm current status and historical failures are clearly separate and timestamps are understandable. UI-IMP-05. |
+| UX13 | Active navigation | Unconfirmed → Unconfirmed | Partially implemented | AppShell and browser navigation fixture cover selected routes. Verify all workspace states, nested routes and collapsed navigation. UI-IMP-07. |
+| UX14 | Footer and favicon | Unconfirmed → Unconfirmed (related global work in 43.5.10) | Partially implemented | AuthLayout and BrandProvider contain footer and favicon behavior. Confirm consistency across workspaces and branded/default contexts. |
+| UX15 | Dashboard language | Unconfirmed → Unconfirmed (related global work in 43.5.10) | Partially implemented | Customer dashboards and design-system formatters provide local examples. Verify terminology and singular/plural language across workspaces. BUG-03, UX16. |
+| UX16 | Global visual/copy consistency | Unconfirmed → 43.5.10 | Partially implemented | Known templates and primitives cover selected screens. Verify a workspace-wide review against all GS categories. |
+| UX17 | Map enhancement | Unconfirmed → Unconfirmed | Deferred | Owner brief identifies a deferred map item only. Recover original text, milestone, dependencies and acceptance criteria before planning. Related advanced maps. |
+| UX18 | Map enhancement | Unconfirmed → Unconfirmed | Deferred | Owner brief identifies a separate deferred map item only. Keep its identity separate from UX17 until the source records are recovered. |
+| UX19 | Route recovery | Unconfirmed → Unconfirmed | Partially implemented | App.jsx wildcard uses HomeRedirect. Confirm original expectations for an unknown URL, role-safe destination and explanatory feedback. AU-F01 covers auth-specific routing. |
+
+## Step 43.5.10 global usability and consistency
+
+The following is a **provisional identifier mapping** based on the supplied requirement order. No original mapping was located. All rows retain the confirmed global milestone 43.5.10. Confirm the mapping before quoting the IDs as historical fact or scheduling work by ID. Existing components provide examples only.
+
+| Reference | Category | Origin → assignment | Status | Evidence and remaining acceptance |
+|---|---|---|---|---|
+| GS01 | Refresh | Unconfirmed → 43.5.10 | Requires reconciliation | Verify original mapping. Define one refresh contract, including retained filters, independent loading, failure and recovery. |
+| GS02 | Page headers | Unconfirmed → 43.5.10 | Requires reconciliation | CustomerPageHeader exists. Verify mapping and reconcile against CV06. |
+| GS03 | Action buttons | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and standardize hierarchy, placement, responsive labels and action states. |
+| GS04 | Status badges | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and audit equivalent status terminology and styling across workspaces. |
+| GS05 | Filters | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and compare search, clear, result counts and filter state across inventory and audit. UX02–UX04, UX10. |
+| GS06 | Tables and pagination | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and standardize table density, responsive behavior and pagination. UX01. |
+| GS07 | Forms and dialogs | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and standardize validation, keyboard and focus return, and destructive confirmation behavior. UI-IMP-03, UI-IMP-06. |
+| GS08 | Imagery | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and establish asset, fallback, sizing and brand rules. Vehicle imagery catalog is separate. |
+| GS09 | Scrollbars | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and audit nested scrolling, zoom and focus visibility. UI-IMP-06, UI-REG-01. |
+| GS10 | Typography | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and standardize heading and content scales across workspaces. CV06, UX16. |
+| GS11 | Loading, error and success | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and standardize availability, retry and outcome feedback. UI-IMP-03, UI-IMP-09, UX06. |
+| GS12 | Spacing | Unconfirmed → 43.5.10 | Requires reconciliation | Verify mapping and check spacing, alignment and responsive rhythm. CV06, UX16. |
+| CV06 | Global headers | Unconfirmed → 43.5.10 | Deferred | Owner brief confirms deferral. Review consistent premium headers, accent lines, typography and hierarchy, contextual subtitles, premium action buttons, responsive spacing/alignment, brand-aware Light and Dark, and contextual artwork where appropriate. Keep shared sidebar branding and workspace identity intact. GS02, GS10, GS12. |
+| CV series, other IDs unrecovered | Historical gap | Unconfirmed → Unconfirmed | Requires reconciliation | No other CV identifier or exact wording located. Recover the source register. Preserve workspace-specific identity and shared sidebar branding while distinguishing CV06 from UI-REG-01. |
+| Finance navigation separation, original ID unrecovered | Navigation enhancement | Unconfirmed → Unconfirmed | Partially implemented | BillingPage and billing modules provide overview, plans, subscriptions and invoices. Recover assigned step and verify five deliberate navigation destinations and permission scope, including Payments. Related billing mutation verification and UX13. |
+
+## Authentication findings and next gate
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependencies and remaining acceptance |
+|---|---|---|---|---|
+| AU-F01 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Owner repro on verified branded host: canonical `/login` hides Platform Administrator, while `/login/`, `/LOGIN` and unknown explicit-brand routes can expose it. BrandProvider exact pathname and explicit slug precedence are relevant. Verify aliases and unknown slugs enforce the intended link visibility and branding without changing authorization. UI-REG-01 is the preceding milestone gate. |
+| AU-F02 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Reproduced in office verification. InvitationAcceptance chooses generic `/reseller/login` after branded reseller activation. Confirm continuation retains `/r/<brandSlug>/reseller/login`, branding and slug context. UI-REG-01 precedes implementation. |
+| AU-F03 | Auth submission | 43.5.9.4 → 43.5.9.5 | Open | BrandProvider resolves asynchronously and LoginPage derives the submitted slug from current context. Verify slow or failed resolution and configured reserved hostname validation on representative deployment hosts without weakening scoping. Depends on host/proxy fixtures or representative deployment and the UI-REG-01 gate. |
+| AUTH-R12 | Support configuration | 43.5.9.4 → Unconfirmed | Partially implemented | Configured reseller support destinations are supported. Owner to provide an approved SNA destination or explicitly retain the footer without one. Keep working reseller links. |
+| AUTH-V02-12 | Device and performance verification | 43.5.9.4 → Unconfirmed | Partially implemented | Cycle 2 combined browser, zoom, touch emulation, animation and React profiling passed. Measure GPU utilization with hardware acceleration and verify on physical handsets. Keep office browser data and distinguish emulation. |
+| ENH-AUTH-01 | Visual enhancement | 43.5.9.4 → To be decided | Deferred | Owner directs retention of Cycle 2 and deferral of visual fidelity. Compare future work with approved Dashboard-1 (Dark) and Dashboard-2 (Light), including globe realism, point density/coastlines, ocean views, depth, atmosphere, network fidelity, both environments, foreground waves, floor rings/reflections, typography and overall fidelity. Preserve all requirements and obtain explicit visual acceptance. |
+| UI-REG-01 | Sidebar regression | 43.5.9.4 verification/owner brief → Mandatory separate correction before 43.5.9.5 | Open | Recovered description is recurring sidebar background artwork visibility and browser zoom regression. Original verbatim criteria and repro matrix were not located. Working criteria are to reproduce and correct artwork visibility at native browser zoom, preserving shared branding, workspace identity, contrast and usable navigation. Recover affected workspaces, themes, zoom levels and original assertions before acceptance. Related CV06, UX13, GS09. |
+
+### Authentication requirement traceability
+
+These are the historical design and verification requirements referenced by ENH-AUTH-01. They are not additional pending-item rows or accepted requirements. Cycle reports and the local recordings hold the verification evidence.
+
+| Original requirements | Preserved scope and evidence |
+|---|---|
+| AUTH-R01, R02, R03 | Premium globe, ocean-facing and cursor behavior, atmospheric background. Cycle 1 Canvas, orientation and responsive evidence. |
+| AUTH-R04, R05, R06, R07 | Panel proportions, typography/identity, professional copy, independently designed Light theme. Cycle 1 captures and owner decision retain the compositions. |
+| AUTH-R08, R09, R10, R11 | Controls and interaction states, auth-wide consistency, animated regression, approved reference composition. Cycle 1 fixture and review followed by Cycle 2 full-turn evidence. |
+| AUTH-R12, R13 | Configured support and feature presentation, mobile branding and logo legibility. R12 remains partial, with mobile emulation and handset limits recorded above. |
+| AUTH-V02-01, 02, 03, 04 | Premium globe, density/coastlines, open-water visuals, atmospheric illumination. Cycle 2 theme captures and rotation evidence. |
+| AUTH-V02-05, 06, 07, 08, 09 | Routes/pulses, pins, Dark environment, Light environment, Light floor rings. Cycle 2 theme comparisons and recordings. |
+| AUTH-V02-10, 11, 12, 13 | Typography, accepted compositions, function/security/performance, direct comparison. Cycle 2 browser metrics, profiler and side-by-sides. V02-12 remains partial. |
+| AU-F04 | Preserved security behavior. Fixture coverage checks token fragment consumption and cleanup. Maintain during AU-F01–AU-F03. No open corrective work identified in the supplied evidence. |
+
+## Historical deferred work and roadmap
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependencies and remaining acceptance |
+|---|---|---|---|---|
+| Step 33.9.8 | Image security | 33.9.8 → Explicitly deferred, milestone unassigned | Deferred | AGENTS.md records all four requirements. General vehicle routes still accept imageUrl/imageType metadata. Dedicated image routes and Step 42 auth integration cover scoped upload, preservation and removal. Verify tenant ownership, rejection of arbitrary metadata, preservation on ordinary edits and authorized removal across every entry point. Related image catalog. |
+| Vehicle make/model/variant image catalog | Enhancement | Unconfirmed → Unconfirmed | Deferred | Owner brief identifies the catalog. Confirm source, data model and fallback expectations. Depends on clear ownership/security rules for user-supplied images. |
+| ADM-09 | Security architecture | Unconfirmed → Unconfirmed | Deferred | Retain delegated administrator roles and authentication-event storage as a single historical reference pending original scope. Define permission boundaries, audit event retention/access and safe migration before implementation. 018 documents current super_admin scope. |
+| Step 43.5.4.10 | Audit action-label mapping | 43.5.4.10 → 43.5.4.10 | Implemented — verification pending | Shared audit-action-label mapping is used by PlatformAudit, DeviceInventoryPage and ResellerWorkspace. Compare the original action inventory with recognized labels and unknown-action fallback before declaring closure. |
+| Step 43.5.4.11 | Billing mutation verification | 43.5.4.11 → 43.5.4.11 | Open | Billing implementation exists, but no complete acceptance record surfaced for the specified mutation scope. Recover the checklist and exercise permitted and forbidden mutations in disposable fixtures, including resulting states and audit. |
+| Subscription conversion | Billing enhancement | Unconfirmed → Unconfirmed | Requires reconciliation | 013 documents subscription terms and billing conventions. 018 explicitly rejects customer-type conversion in generic tenant edits. Clarify which subscription transitions were intended and recover pricing/history rules and milestone. |
+| Advanced map redesign | Enhancement | Unconfirmed → Unconfirmed | Deferred | Existing LiveTracking/Reports changes and browser tests cover some mapping features. Reconcile broader redesign against UX17 and UX18 before assigning work or naming acceptance criteria. |
+| Inventory-wide GPS connectivity projection and filtering | Architecture/enhancement | Unconfirmed → Unconfirmed | Deferred | 017 describes provisioning readiness and trusted installation. Confirm freshness semantics and tenant-scoped projection before accepting accurate filters across the complete inventory rather than a loaded page. Related UX10 and Step 44. |
+| Step 44 | Security and freshness | 44 → 44 | Open | Recover roadmap detail. Define freshness and unavailable-state rules with trusted telemetry, tenant scope and security validation. Relates to inventory-wide projection. |
+| Step 45 | UAT | 45 → 45 | Open | Define role and workspace coverage, entry gates, defect disposition and owner sign-off. Depends on approved preceding readiness. |
+| Step 46 | Deployment | 46 → 46 | Open | 016 explicitly defers production hostname routing, reverse proxy and TLS to 46. Confirm infrastructure, rollout, monitoring and recovery criteria and UAT dependencies. |
+| Android application | Product development | Unconfirmed → Unconfirmed | Deferred | Confirm original roadmap placement, supported devices, sign-in/branding behavior and release acceptance. Physical handset verification of the web app is separate. |
+| iOS application | Product development | Unconfirmed → Unconfirmed | Deferred | Confirm original roadmap placement, supported devices, sign-in/branding behavior and release acceptance. Physical handset verification of the web app is separate. |
+| Production infrastructure planning | Architecture | Unconfirmed → Related to Step 46, assignment unconfirmed | Open | Agree topology, operations responsibilities, capacity, backups, observability and recovery. 016 documents deployment routing/TLS dependencies. |
+| AutoTel operational feature parity | Product assessment | Unconfirmed → Unconfirmed | Open | Recover comparison scope. Produce a product-owner reviewed workflow comparison and prioritized gaps before treating parity as implementation work. |
+| Production hostname routing/proxy/TLS | Deployment dependency | 42 → 46 | Deferred | Additional finding explicitly documented in 016. Verify real hostname routing and TLS, correct tenant presentation and revoked/pending domain behavior. Related AU-F03, Step 46. |
+| Step 42.5 owner-approved provider verification | Operational verification | 42.5 → 42.5 verification | Blocked | Additional finding from 017. Verify disposable provisioning/reuse, controlled conflicts and retries, readiness, tenant scope, trusted telemetry cutoffs and polling lifecycle. Depends on owner approval and a disposable provider. Office Traccar was unavailable in prior verification. |
+
+## Verification register
+
+| Reference | Category | Origin → assignment | Status | Evidence, dependencies and remaining acceptance |
+|---|---|---|---|---|
+| Original office reload timeout | Environment | 43.5.9.4 office verification → Unconfirmed | Requires reconciliation | A reload returned an empty page. Later ordinary reloads passed. Later resource errors resemble the symptom but do not prove the original cause. Capture browser/network diagnostics on recurrence. |
+| Chrome resource failure | Environment | 43.5.9.4 office/Cycle 1 → Unconfirmed | Open | Earlier combined run failed with ERR_INSUFFICIENT_RESOURCES. Cycle 2 combined run passed 1/0/0 under a lower-resource configuration. Repeat on representative office capacity if needed and retain both outcomes. |
+| Disposable PostgreSQL integration suites | Verification | Steps 42, 42.5 and 43 → Their disposable suites | Implemented — verification pending | Latest repository run reported 36 pass, 0 fail and 3 skipped. Auth, GPS provisioning and platform operations require explicitly enabled disposable databases. Do not use the office database or treat skips as passes. |
+| Physical handset verification | Verification | 43.5.9.4 → Unconfirmed | Open | Touch emulation and 390×844/360×800 captures passed as reported. Verify on physical handset hardware and representative browsers. Same work as the handset portion of AUTH-V02-12. |
+| Hardware GPU utilization | Performance verification | 43.5.9.4 → Unconfirmed | Open | Software-oriented Chrome performance and React profiling evidence retained. Measure utilization on hardware-accelerated Chrome with a documented device and workload. Same work as the GPU portion of AUTH-V02-12. |
+
+## Reconciliation and owner decisions
+
+- Confirm historical registers or supply their original locations. Recovery priorities are BUG-01–BUG-05 original repros and acceptance artifacts, exact UI-IMP and UX wording/criteria, UX17 and UX18 scope, original GS01–GS12 mapping, missing CV-series items, the Finance assignment, and the UI-REG-01 repro and acceptance matrix.
+- Confirm SNA support disposition, future ENH-AUTH-01 timing, and how handset/GPU evidence carries forward. Confirm the disposition of 43.5.9.4 separately from authorization to begin UI-REG-01.
+- Keep shared work linked. Customer selectors are UI-IMP-01/UI-IMP-02/UX02/GS05. Reseller and audit selectors are UI-IMP-02/UX03/UX04/GS05. Feedback is UI-IMP-03/04/06/09, UX06 and GS07/09/11. Current versus historical health is UI-IMP-05/UX12. Active navigation is UI-IMP-07/UX13. GPS history is BUG-01/02, UI-IMP-08 and UX11. Grammar is BUG-03/UX15/UX16. Header standardization is CV06/GS02/GS10/GS12. Map deferrals overlap the advanced maps entry with the mapping pending. Physical handset and GPU rows are evidence trackers for AUTH-V02-12. Deployment hostname routing overlaps AU-F03 and Step 46 while keeping the auth fix assigned to 43.5.9.5.

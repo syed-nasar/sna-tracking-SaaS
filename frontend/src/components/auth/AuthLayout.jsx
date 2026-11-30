@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from "react";
-import { Building2, ChartNoAxesColumn, Eye, EyeOff, MapPin, Radar } from "lucide-react";
+import { Building2, ChartNoAxesColumn, Eye, EyeOff, Headset, MapPin, Palette, Radar } from "lucide-react";
 import BrandMark from "../BrandMark";
 import ThemeSelector from "../ThemeSelector";
 import lightLogo from "./sna-logo-light.png";
@@ -7,7 +7,12 @@ import darkLogo from "./sna-logo-dark.png";
 import "./auth.css";
 
 const AuthGlobe = lazy(() => import("./AuthGlobe"));
-const features = [[MapPin, "Live Tracking"], [Radar, "Geofencing"], [ChartNoAxesColumn, "Reports"], [Building2, "Fleet Management"]];
+const features = [
+  [MapPin, "Live tracking", "Vehicle locations at a glance"],
+  [Radar, "Geofencing", "Alerts for monitored areas"],
+  [ChartNoAxesColumn, "Reports", "Review trips and activity"],
+  [Building2, "Fleet operations", "Manage vehicles and drivers"],
+];
 
 export default function AuthLayout({ brand, title, description, children, navigation, success = false }) {
   const company = brand?.display_name || "SNA Technologies";
@@ -20,15 +25,15 @@ export default function AuthLayout({ brand, title, description, children, naviga
             <img className="auth-logo-dark" src={darkLogo} alt="SNA Technologies" width="800" height="291" />
           </div>}
         <div className="auth-product">
-          <p>{brand ? brand.display_name : "SNA Fleet Management"}</p>
-          <span>{brand ? "Fleet Management" : "GPS tracking, fleet operations and reporting."}</span>
+          <p>{brand ? company : <>SNA <strong>Fleet Management</strong></>}</p>
+          <span>{brand ? "Fleet Management" : "GPS tracking and fleet operations"}</span>
         </div>
       </div>
       <Suspense fallback={<div className="auth-globe" aria-hidden="true" />}>
         <AuthGlobe />
       </Suspense>
       <ul className="auth-features">
-        {features.map(([Icon, label]) => <li key={label}><Icon size={19} aria-hidden="true" />{label}</li>)}
+        {features.map(([Icon, label, detail]) => <li key={label}><Icon size={20} aria-hidden="true" /><div>{label}<small>{detail}</small></div></li>)}
       </ul>
     </section>
     <div className="auth-form-area">
@@ -40,12 +45,12 @@ export default function AuthLayout({ brand, title, description, children, naviga
         {brand?.welcome && !success && <p className="auth-welcome">{brand.welcome}</p>}
         {children}
         {navigation && <nav className="auth-links" aria-label="Authentication options">{navigation}</nav>}
-        <div className="auth-theme"><span aria-hidden="true">Theme</span><ThemeSelector segmented /></div>
+        <div className="auth-theme"><span aria-hidden="true"><Palette size={18} /> Theme</span><ThemeSelector segmented /></div>
         <footer className="auth-footer">
           {(brand?.support_email || brand?.support_phone || brand?.support_website) && <div className="auth-support">
-            {brand.support_email && <a href={`mailto:${brand.support_email}`}>Email Support</a>}
-            {brand.support_phone && <a href={`tel:${brand.support_phone}`}>Call Support</a>}
-            {brand.support_website && <a href={brand.support_website}>Support Website</a>}
+            {brand.support_email && <a href={`mailto:${brand.support_email}`}><Headset size={17} aria-hidden="true" /> Email support</a>}
+            {brand.support_phone && <a href={`tel:${brand.support_phone}`}><Headset size={17} aria-hidden="true" /> Call support</a>}
+            {brand.support_website && <a href={brand.support_website}><Headset size={17} aria-hidden="true" /> Support website</a>}
           </div>}
           <small>© {new Date().getFullYear()} {company}. All rights reserved.</small>
         </footer>

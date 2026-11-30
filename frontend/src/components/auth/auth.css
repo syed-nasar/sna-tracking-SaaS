@@ -141,3 +141,188 @@
   .auth-links {margin-top:.55rem;}
   .auth-theme {margin-top:.45rem;}
 }
+
+@font-face {
+  font-family: "Inter Platform";
+  src: url("../../assets/enterprise/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+.auth-layout {
+  --auth-bg: #eaf3fa;
+  --auth-border: #b6cad9;
+  --auth-link: #05616e;
+  --auth-action: #087982;
+  --auth-action-deep: #055762;
+  --auth-copy: #40566d;
+  --auth-art: #2192b8;
+  font-family: "Inter Platform", "Segoe UI", system-ui, sans-serif;
+  background:
+    radial-gradient(ellipse at 27% 44%, #e2f4fd 0%, transparent 46%),
+    radial-gradient(ellipse at 8% 100%, #bbe3ed 0%, transparent 44%),
+    linear-gradient(118deg, #e9f2fb, #f5f9fd 57%, #e7f1f9);
+}
+
+[data-theme="dark"] .auth-layout {
+  --auth-border: #354e61;
+  --auth-link: #8fe6e4;
+  --auth-action: #08797c;
+  --auth-action-deep: #075861;
+  --auth-copy: #adc2cf;
+  --auth-art: #37c8e0;
+  background:
+    radial-gradient(ellipse at 36% 46%, #0b3146, transparent 46%),
+    radial-gradient(ellipse at 10% 105%, #0a3847, transparent 45%),
+    linear-gradient(117deg, #061724, #071927 52%, #06111b);
+}
+
+.auth-visual,
+[data-theme="dark"] .auth-visual {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: none;
+}
+
+.auth-visual::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  height: 89%;
+  pointer-events: none;
+  background: url("./light-wave.svg") center bottom / 100% 100% no-repeat;
+  mask-image: linear-gradient(90deg, black 79%, transparent 100%);
+}
+
+[data-theme="dark"] .auth-visual::before {
+  inset: auto -3% 0;
+  height: 18%;
+  background:
+    url("./network-wave.svg") center bottom / 100% 100% no-repeat,
+    radial-gradient(ellipse at 53% 75%, #00a4cb35, transparent 67%);
+  mask-image: linear-gradient(90deg, black 91%, transparent 100%);
+}
+
+.auth-product {border-color: color-mix(in srgb, var(--auth-art) 52%, transparent);}
+.auth-product p {font-weight: 580; letter-spacing: -.018em; line-height: 1.18; font-size: clamp(1.25rem, 2.16vw, 2.4rem);}
+.auth-product strong {font-weight: 690;}
+.auth-product span {color: var(--auth-copy); font-weight: 460; line-height: 1.45;}
+.auth-globe {min-height: 15rem;}
+.auth-globe::after {
+  inset: auto 12% 6%;
+  height: 13%;
+  border: 0;
+  box-shadow: none;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--auth-art) 25%, transparent), transparent 69%);
+}
+.auth-features {
+  position: relative;
+  grid-row: 3;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .75rem;
+  font-size: .86rem;
+  font-weight: 620;
+}
+.auth-features li {gap: .62rem;}
+.auth-features svg {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: .48rem;
+  stroke-width: 1.65;
+  border-radius: .7rem;
+  background: color-mix(in srgb, var(--auth-art) 11%, transparent);
+}
+.auth-features small {display: block; margin-top: .14rem; color: var(--auth-copy); font-size: .74rem; line-height: 1.35; font-weight: 460;}
+.auth-panel {
+  max-width: 44rem;
+  padding: clamp(1.35rem, 2.75vw, 3rem);
+  border-color: #c1d2e1a3;
+  border-radius: 1.55rem;
+  background: linear-gradient(145deg, #fff, #f9fcff);
+  box-shadow: 0 1.35rem 4rem #123e5d1b, 0 .25rem .8rem #23516f08;
+}
+[data-theme="dark"] .auth-panel {
+  border-color: #6b91a646;
+  background: linear-gradient(151deg, #102737, #0c1c2a 52%, #0b1a27);
+  box-shadow: 0 1.4rem 4.5rem #0005, inset 0 1px #d1f4ff0c;
+}
+.auth-heading {margin-bottom: clamp(1rem, 2.35vh, 2rem);}
+.auth-heading h1 {font-size: clamp(1.65rem, 2.74vw, 2.8rem); font-weight: 680; letter-spacing: -.021em; line-height: 1.14; text-wrap: balance;}
+.auth-heading p, .auth-welcome {color: var(--auth-copy); font-size: 1rem; line-height: 1.4; margin-top: .55rem; text-wrap: pretty;}
+.auth-welcome {padding: .7rem .85rem; background: color-mix(in srgb, var(--auth-art) 8%, transparent); border-radius: .65rem;}
+.auth-form {gap: clamp(.67rem, 1.42vh, 1.12rem);}
+.auth-account-types {padding: .23rem; gap: .2rem; border-radius: .8rem; background: color-mix(in srgb, var(--auth-art) 5%, transparent);}
+.auth-account-types button, .auth-theme-options button {font-weight: 570; border-radius: .58rem;}
+.auth-field label {font-weight: 630; margin-bottom: .35rem;}
+.auth-field :is(input, textarea) {min-height: 3rem; border-radius: .68rem; background: color-mix(in srgb, var(--auth-surface) 68%, var(--auth-bg));}
+.auth-input > svg, .auth-reveal svg, .auth-account-types svg, .auth-theme svg {stroke-width: 1.65;}
+.auth-primary {min-height: 3.25rem; border-radius: .72rem; font-weight: 630;}
+.auth-links {font-size: .84rem; font-weight: 600; margin-top: 1.15rem;}
+.auth-links a, .auth-support a {gap: .45rem; min-height: 2.05rem;}
+.auth-links a svg {flex: none; stroke-width: 1.65;}
+.auth-theme {padding: .32rem .55rem; border-radius: .8rem; font-weight: 570;}
+.auth-theme > span {display: flex; gap: .45rem; align-items: center;}
+.auth-theme-options button {min-height: 2.35rem;}
+.auth-footer {margin-top: .85rem; color: var(--auth-copy);}
+.auth-support {font-weight: 570; margin-bottom: .32rem;}
+.auth-error {border-inline-start-width: 3px;}
+.auth-success {gap: 1rem;}
+
+@media (min-width: 62rem) and (min-height: 790px) {
+  .auth-visual {padding: clamp(2rem, 5vh, 3.7rem) clamp(1.6rem, 3.9vw, 4.4rem) clamp(4.5rem, 10vh, 7rem);}
+  .auth-identity {gap: clamp(1rem, 2vw, 2rem);}
+  .auth-corporate-logo {flex-basis: clamp(13rem, 19vw, 20rem);}
+  .auth-panel {padding-block: clamp(2.1rem, 4.9vh, 3.25rem);}
+  .auth-form-area {padding-inline: clamp(1.5rem, 2.5vw, 3rem);}
+  [data-theme="dark"] .auth-identity:has(.auth-corporate-logo) {position: absolute; inset: 10% auto auto 7%; flex-direction: column; align-items: flex-start; gap: clamp(1.25rem, 5vh, 3.7rem); width: 37%;}
+  [data-theme="dark"] .auth-corporate-logo {flex: none; width: min(100%, 20rem);}
+  [data-theme="dark"] .auth-corporate-logo + .auth-product {padding-inline-start: 1rem; border-color: #58c7cf;}
+  [data-theme="dark"] .auth-corporate-logo + .auth-product p {font-size: clamp(1.2rem, 1.9vw, 2rem);}
+  [data-theme="dark"] .auth-product strong {display: block; color: #ddf9fa;}
+  [data-theme="dark"] .auth-visual:has(.auth-corporate-logo) .auth-globe {grid-row: 2; margin-inline: 34% -8%; margin-block: -1.5rem 1.15rem;}
+  [data-theme="dark"] .auth-visual:has(.auth-corporate-logo) {grid-template-rows: minmax(4rem, 10vh) minmax(0, 1fr) auto;}
+}
+@media (min-width: 46.01rem) and (max-height: 789px) {
+  .auth-panel {padding: .95rem clamp(.9rem, 2.3vw, 2.2rem);}
+  .auth-heading {margin-bottom: .7rem;}
+  .auth-heading h1 {font-size: clamp(1.6rem, 2.65vw, 2.45rem);}
+  .auth-form {gap: .52rem;}
+  .auth-field :is(input, textarea) {min-height: 2.7rem;}
+  .auth-primary {min-height: 2.9rem;}
+  .auth-links, .auth-theme {margin-top: .5rem;}
+  .auth-footer {margin-top: .55rem;}
+}
+@media (max-width: 61rem) {
+  .auth-features {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));}
+  .auth-features small {display: none;}
+}
+@media (max-width: 46rem) {
+  .auth-visual {padding: .8rem 1.05rem .35rem;}
+  .auth-visual::before, .auth-features {display: none;}
+  .auth-identity {gap: .45rem;}
+  .auth-corporate-logo {width: min(100%, 9.5rem);}
+  .auth-product {padding-inline-start: .55rem;}
+  .auth-product p {font-size: 1.03rem;}
+  .auth-globe {min-height: 6.3rem;}
+  .auth-panel {padding: .95rem 1rem; border-radius: 1.15rem;}
+  .auth-heading h1 {font-size: clamp(1.6rem, 7vw, 2.3rem);}
+  .auth-heading p {font-size: .9rem;}
+  .auth-form {gap: .57rem;}
+  .auth-field :is(input, textarea) {min-height: 2.8rem;}
+  .auth-primary {min-height: 3rem;}
+  .auth-links {margin-top: .75rem;}
+  .auth-links div {gap: 0 .9rem;}
+  .auth-links a {min-height: 2.75rem;}
+  .auth-theme {margin-top: .55rem;}
+  .auth-theme > span svg {display: none;}
+  .auth-theme-options button {min-height: 2.65rem; padding-inline: .25rem;}
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auth-primary {transition: filter 140ms ease;}
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-globe canvas {cursor: default;}
+}
