@@ -2,22 +2,22 @@
 
 ## Development checkpoint
 
-**Step 43.5.9.4 · Cycle 2 delivered and retained by product owner decision.** Further authentication visual refinement is halted. Full visual fidelity was not accepted and is deferred under ENH-AUTH-01. The latest reported combined browser regression passed under the lower-resource Chrome configuration. UI-REG-01 is the next mandatory separate correction and precedes Step 43.5.9.5. Step 43.5.9.5 has not started and owns AU-F01–AU-F03.
+**Step 43.5.9.4 · Cycle 2 delivered and retained by product owner decision.** Further authentication visual refinement is halted. Full visual fidelity was not accepted and is deferred under ENH-AUTH-01. The latest reported combined browser regression passed under the lower-resource Chrome configuration. UI-REG-01 is closed and accepted. Step 43.5.9.5 is authorized to proceed, has not started, and owns AU-F01–AU-F03.
 
 Formal closure remains for explicit owner approval. Record the disposition of 43.5.9.4 as delivered with fidelity deferred, confirm whether AUTH-R12 and AUTH-V02-12 can carry forward without holding formal closure, and authorize the next work separately. Retention is neither visual acceptance nor a Git checkpoint commit. Preserve the approved mockups, Cycle 2 evidence and this handoff.
 
 ### Approved strategy and roadmap
 
-On 2 December 2026 the owner approved **Option B** and **Step 43.6 ? Comprehensive Operational Feature Expansion**, between Step 43.5 and Step 43.7. See the [approved roadmap](ROADMAP.md) for the sequence, preliminary workstreams, release priority framework and pilot gates. The active checkpoint and the UI-REG-01 ? 43.5.9.5 ? remaining 43.5 sequence above still apply. The register retains **77 historical references and 35 Fleetile references**; roadmap approval does not alter item status or assign individual launch priorities.
+On 2 December 2026 the owner approved **Option B** and **Step 43.6 ? Comprehensive Operational Feature Expansion**, between Step 43.5 and Step 43.7. See the [approved roadmap](ROADMAP.md) for the sequence, preliminary workstreams, release priority framework and pilot gates. UI-REG-01 is complete. The next development checkpoint is Step 43.5.9.5, followed by the remaining approved Step 43.5 activities. The register retains **77 historical references, 35 Fleetile references, and one newly identified UI defect**; roadmap approval does not alter item status or assign individual launch priorities.
 
 ### Register totals
 
-The register has **112 rows**. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
+The register has **113 rows**. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
 
 | Group | Rows |
 |---|---:|
 | Step 42.5 defects | 5 |
-| UI improvements | 9 |
+| UI improvements | 10 |
 | Consolidated UX | 19 |
 | Global standardization, CV and Finance | 15 |
 | Authentication and next gate | 7 |
@@ -33,7 +33,7 @@ The register has **112 rows**. Overlapping historical IDs, verification trackers
 | Implemented — verification pending | 2 |
 | Implemented — acceptance pending | 0 |
 | Blocked | 1 |
-| Closed — accepted | 1 |
+| Closed — accepted | 2 |
 | Closed — not a defect | 1 |
 | Requires reconciliation | 20 |
 | Implemented | 4 |
@@ -42,7 +42,7 @@ The register has **112 rows**. Overlapping historical IDs, verification trackers
 
 ### Register maintenance
 
-Update this register at each checkpoint. Keep original IDs, cross-link duplicates, record the scope of verification and the acceptance decision, and leave closed rows visible. Use one delivery item for overlapping work while maintaining each historical reference. A passing fixture or existing component establishes only the scope observed. Record closure with dated acceptance and supporting evidence. Unassigned milestones and priorities remain unstated until established. **Mandatory** is recorded for UI-REG-01 only, as directed. In the tables, “Unconfirmed” means the original origin or assignment was not recovered. Acceptance checks are working criteria derived from the supplied description where original wording is unavailable.
+Update this register at each checkpoint. Keep original IDs, cross-link duplicates, record the scope of verification and the acceptance decision, and leave closed rows visible. Use one delivery item for overlapping work while maintaining each historical reference. A passing fixture or existing component establishes only the scope observed. Record closure with dated acceptance and supporting evidence. Unassigned milestones and priorities remain unstated until established. The mandatory UI-REG-01 gate was satisfied by product-owner acceptance. In the tables, “Unconfirmed” means the original origin or assignment was not recovered. Acceptance checks are working criteria derived from the supplied description where original wording is unavailable.
 
 ### Evidence key and recovery scope
 
@@ -75,6 +75,7 @@ Update this register at each checkpoint. Keep original IDs, cross-link duplicate
 | UI-IMP-07 | Navigation | Unconfirmed → Unconfirmed | Partially implemented | AppShell and Chrome navigation coverage provide a starting point. Verify active state for nested routes, workspace changes, both themes and collapsed sidebar. Overlaps UX13. |
 | UI-IMP-08 | Inventory design | Unconfirmed → Unconfirmed | Partially implemented | Reseller inventory and history exist. 017 documents reseller scope and Platform-only provisioning actions. Recover the redesign scope and review lifecycle and history readability with both ready and unready stock. Overlaps UX10, UX11. |
 | UI-IMP-09 | Confirmation copy | Unconfirmed → Unconfirmed | Requires reconciliation | Recover the affected action and repro. Confirm messages identify the current action, target and outcome after retries, cancellation and navigation. Overlaps UX06, UX16, GS11. |
+| UI-IMP-10 | UI/UX defect | UI-REG-01 manual verification; proposed Step 43.5.10 Global Standardization | Open | Medium. In Business Tenant User Management, the signed-in Tenant Administrator's immutable role uses a disabled select with a dropdown arrow. Present it as a read-only role label with an explanation. Preserve interactive controls for authorized changes to other users. Verify Light and Dark presentation and backend self-role and last-active-administrator protections. Related UX16 and provisional GS07 (forms) and GS04 (role label presentation). Those references cover broader consistency work; this distinct self-row defect retains its own acceptance criteria. Evidence: [User Management](frontend/src/pages/UserManagementPage.jsx#L143) and [user routes](backend/src/routes/user.routes.js#L360). |
 
 ## Consolidated UX register
 
@@ -126,13 +127,21 @@ The following is a **provisional identifier mapping** based on the supplied requ
 
 | Reference | Category | Origin → assignment | Status | Evidence, dependencies and remaining acceptance |
 |---|---|---|---|---|
-| AU-F01 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Owner repro on verified branded host: canonical `/login` hides Platform Administrator, while `/login/`, `/LOGIN` and unknown explicit-brand routes can expose it. BrandProvider exact pathname and explicit slug precedence are relevant. Verify aliases and unknown slugs enforce the intended link visibility and branding without changing authorization. UI-REG-01 is the preceding milestone gate. |
-| AU-F02 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Reproduced in office verification. InvitationAcceptance chooses generic `/reseller/login` after branded reseller activation. Confirm continuation retains `/r/<brandSlug>/reseller/login`, branding and slug context. UI-REG-01 precedes implementation. |
-| AU-F03 | Auth submission | 43.5.9.4 → 43.5.9.5 | Open | BrandProvider resolves asynchronously and LoginPage derives the submitted slug from current context. Verify slow or failed resolution and configured reserved hostname validation on representative deployment hosts without weakening scoping. Depends on host/proxy fixtures or representative deployment and the UI-REG-01 gate. |
+| AU-F01 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Owner repro on verified branded host: canonical `/login` hides Platform Administrator, while `/login/`, `/LOGIN` and unknown explicit-brand routes can expose it. BrandProvider exact pathname and explicit slug precedence are relevant. Verify aliases and unknown slugs enforce the intended link visibility and branding without changing authorization. The preceding UI-REG-01 gate is satisfied. |
+| AU-F02 | Auth routing | 43.5.9.4 → 43.5.9.5 | Open | Reproduced in office verification. InvitationAcceptance chooses generic `/reseller/login` after branded reseller activation. Confirm continuation retains `/r/<brandSlug>/reseller/login`, branding and slug context. The preceding UI-REG-01 gate is satisfied. |
+| AU-F03 | Auth submission | 43.5.9.4 → 43.5.9.5 | Open | BrandProvider resolves asynchronously and LoginPage derives the submitted slug from current context. Verify slow or failed resolution and configured reserved hostname validation on representative deployment hosts without weakening scoping. Depends on host/proxy fixtures or representative deployment. The preceding UI-REG-01 gate is satisfied. |
 | AUTH-R12 | Support configuration | 43.5.9.4 → Unconfirmed | Partially implemented | Configured reseller support destinations are supported. Owner to provide an approved SNA destination or explicitly retain the footer without one. Keep working reseller links. |
 | AUTH-V02-12 | Device and performance verification | 43.5.9.4 → Unconfirmed | Partially implemented | Cycle 2 combined browser, zoom, touch emulation, animation and React profiling passed. Measure GPU utilization with hardware acceleration and verify on physical handsets. Keep office browser data and distinguish emulation. |
 | ENH-AUTH-01 | Visual enhancement | 43.5.9.4 → To be decided | Deferred | Owner directs retention of Cycle 2 and deferral of visual fidelity. Compare future work with approved Dashboard-1 (Dark) and Dashboard-2 (Light), including globe realism, point density/coastlines, ocean views, depth, atmosphere, network fidelity, both environments, foreground waves, floor rings/reflections, typography and overall fidelity. Preserve all requirements and obtain explicit visual acceptance. |
-| UI-REG-01 | Sidebar regression | 43.5.9.4 verification/owner brief → Mandatory separate correction before 43.5.9.5 | Open | Recovered description is recurring sidebar background artwork visibility and browser zoom regression. Original verbatim criteria and repro matrix were not located. Working criteria are to reproduce and correct artwork visibility at native browser zoom, preserving shared branding, workspace identity, contrast and usable navigation. Recover affected workspaces, themes, zoom levels and original assertions before acceptance. Related CV06, UX13, GS09. |
+| UI-REG-01 | Sidebar regression | 43.5.9.4 verification/owner brief; gate before 43.5.9.5 | Closed — accepted | Corrected, automated verification passed, and native browser zoom accepted by the product owner. See [closure evidence](#ui-reg-01-closure-evidence). Original verbatim criteria and reproduction matrix remain unrecovered. Related CV06, UX13, GS09. |
+
+### UI-REG-01 closure evidence
+
+- **Baseline:** Home PC, branch main, commit `0de2c69`. Expanded sidebar artwork disappeared at 1092 x 512 and 1024 x 480 CSS pixels in both themes for all six role fixtures (24 of 36 combinations). The Platform/Reseller artwork required 34rem of viewport height and the Tenant artwork required 38rem, while the desktop sidebar itself was width-gated.
+- **Correction:** [Platform and Reseller CSS](frontend/src/components/analytics.css) and [Tenant CSS](frontend/src/components/customer-workspace.css) align artwork visibility with the desktop sidebar width breakpoint and cap artwork height in short viewports. Existing collapsed/mobile behavior, branding and navigation were preserved.
+- **Automated verification:** Focused sidebar Chrome regression 1 passed, existing Chrome navigation/session regression 1 passed, frontend unit tests 18 passed. Production and fixture builds, browser-test syntax and Git diff checks passed. The baseline regression was reproduced before correction. One intermediate browser run timed out in existing sign-out setup; the focused rerun and navigation suite passed. [Chrome tests](backend/test/step42-navigation.browser.test.js).
+- **Owner acceptance, 2 December 2026:** 7/7 checklist tests passed including both REG-07 subchecks. REG-01 Platform Administrator, REG-02 Reseller Administrator, REG-03 Business Tenant Administrator, REG-04 Business Tenant Manager, REG-05 Business Tenant Viewer, REG-06 Personal Customer, REG-07.1 branded Reseller logout/session, and REG-07.2 branded Business Tenant logout/session all passed. Native browser zoom was accepted. The Manager was redirected to the dashboard on direct access to `/users`; Viewer authorization passed.
+- **Historical limitation:** The original verbatim criteria and original repro matrix remain unrecovered. Closure rests on the recovered artwork, native-zoom, branding, identity, contrast and navigation criteria, supplemented by the automated coverage and owner checklist. The 43.5.9.5 gate is satisfied.
 
 ### Authentication requirement traceability
 
@@ -230,10 +239,10 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 - Treat FLT-10, FLT-24 and FLT-31?FLT-34 as one sharing initiative with separate acceptance references. Validate tenant and vehicle ownership and role-based sharing authorization. Use unguessable tokens, revocation, automatic expiration, active and expired link management, PIN attempt limits, restricted public projections, audit logging and reseller-aware branding where applicable. These are SNA design considerations, not Fleetile verification claims.
 - Treat FLT-18?FLT-22 as a telemetry inventory and projection review aligned with Step 44 freshness work. Distinguish unsupported, unavailable, stale and actual zero values. Keep measured and estimated fuel separate, raw speed separate from a configured violation, and historical utilization separate from a live status snapshot.
 - UX17 and UX18 overlap the advanced maps workstream and FLT-25/30/35 at theme level only. Their original scopes remain unrecovered. These links do not assign any specific FLT request to either historical ID.
-- Keep the existing UI-REG-01 and Step 43.5.9.5 sequence. Reconcile Fleetile and AutoTel with independent SNA requirements before submitting the detailed Step 43.6 scope and release classifications for approval. Step 45 remains the comprehensive UAT gate.
+- With the UI-REG-01 gate satisfied, Step 43.5.9.5 is next. Reconcile Fleetile and AutoTel with independent SNA requirements before submitting the detailed Step 43.6 scope and release classifications for approval. Step 45 remains the comprehensive UAT gate.
 
 ## Reconciliation and owner decisions
 
-- Confirm historical registers or supply their original locations. Recovery priorities are BUG-01–BUG-05 original repros and acceptance artifacts, exact UI-IMP and UX wording/criteria, UX17 and UX18 scope, original GS01–GS12 mapping, missing CV-series items, the Finance assignment, and the UI-REG-01 repro and acceptance matrix.
-- Confirm SNA support disposition, future ENH-AUTH-01 timing, and how handset/GPU evidence carries forward. Confirm the disposition of 43.5.9.4 separately from authorization to begin UI-REG-01.
+- Confirm historical registers or supply their original locations. Recovery priorities are BUG-01–BUG-05 original repros and acceptance artifacts, exact UI-IMP and UX wording/criteria, UX17 and UX18 scope, original GS01–GS12 mapping, missing CV-series items, the Finance assignment, and the original UI-REG-01 repro and acceptance matrix for historical traceability.
+- Confirm SNA support disposition, future ENH-AUTH-01 timing, and how handset/GPU evidence carries forward. Confirm the outstanding formal disposition of 43.5.9.4 separately from the accepted UI-REG-01 gate.
 - Keep shared work linked. Customer selectors are UI-IMP-01/UI-IMP-02/UX02/GS05. Reseller and audit selectors are UI-IMP-02/UX03/UX04/GS05. Feedback is UI-IMP-03/04/06/09, UX06 and GS07/09/11. Current versus historical health is UI-IMP-05/UX12. Active navigation is UI-IMP-07/UX13. GPS history is BUG-01/02, UI-IMP-08 and UX11. Grammar is BUG-03/UX15/UX16. Header standardization is CV06/GS02/GS10/GS12. Map deferrals overlap the advanced maps entry with the mapping pending. Physical handset and GPU rows are evidence trackers for AUTH-V02-12. Deployment hostname routing overlaps AU-F03 and Step 46 while keeping the auth fix assigned to 43.5.9.5.

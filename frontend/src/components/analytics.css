@@ -522,9 +522,10 @@
 [data-workspace="platform"] .workspace-nav-link {font-weight:500;}
 [data-workspace="platform"] .workspace-nav-link[aria-current="page"] {font-weight:600;}
 [data-workspace="platform"] .workspace-navigation {scrollbar-color:#34556566 transparent;}
-@media (min-width:64rem) and (min-height:34rem){
+/* Browser zoom can shorten the viewport while the desktop sidebar is still visible. */
+@media (min-width:64rem){
   [data-workspace="platform"][data-collapsed="false"] .workspace-sidebar::before {
-    content:"";position:absolute;z-index:-1;inset:auto 0 0;height:clamp(10rem,29vh,14rem);
+    content:"";position:absolute;z-index:-1;inset:auto 0 0;height:min(clamp(10rem,29vh,14rem),40vh);
     pointer-events:none;background:url("../assets/enterprise/fleet-highway.webp") center bottom / 100% auto no-repeat;
     mask-image:linear-gradient(to bottom,transparent 12%,#0009 52%,#000 83%,transparent);
     mix-blend-mode:screen;opacity:.65;
@@ -737,10 +738,10 @@
   background:var(--reseller-nav-active);
 }
 
-@media (min-width:64rem) and (min-height:34rem){
+@media (min-width:64rem){
   [data-workspace="reseller"][data-collapsed="false"] .workspace-sidebar {isolation:isolate;}
   [data-workspace="reseller"][data-collapsed="false"] .workspace-sidebar::before {
-    content:"";position:absolute;z-index:-1;inset:auto 0 0;block-size:clamp(10rem,31vh,15rem);pointer-events:none;
+    content:"";position:absolute;z-index:-1;inset:auto 0 0;block-size:min(clamp(10rem,31vh,15rem),40vh);pointer-events:none;
     background:url("../assets/enterprise/fleet-highway.webp") center bottom / 100% auto no-repeat;
     mask-image:linear-gradient(transparent 19%,#0009 58%,#000 82%,transparent);
     mix-blend-mode:screen;opacity:.64;

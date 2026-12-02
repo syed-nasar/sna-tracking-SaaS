@@ -30,14 +30,15 @@
 [data-workspace="tenant"] :is(.workspace-sidebar-footer,.workspace-drawer) .ds-button:hover {
   background:var(--customer-nav-selected);
 }
-@media (min-height:38rem) {
+/* Match the desktop sidebar breakpoint at short or zoomed viewport heights. */
+@media (min-width:64rem) {
   [data-workspace="tenant"][data-collapsed="false"] .workspace-sidebar {isolation:isolate;}
   [data-workspace="tenant"][data-collapsed="false"] .workspace-sidebar::before {
     content:"";
     position:absolute;
     inset:auto 0 0;
     z-index:-1;
-    block-size:clamp(7.5rem,24vh,14rem);
+    block-size:min(clamp(7.5rem,24vh,14rem),40vh);
     background:url("../assets/enterprise/fleet-highway.webp") center bottom / cover no-repeat;
     mask-image:linear-gradient(transparent,#000 59%);
     mix-blend-mode:screen;

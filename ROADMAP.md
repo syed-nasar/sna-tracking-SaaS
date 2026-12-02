@@ -15,7 +15,7 @@ On 2 December 2026 the product owner approved **Option B: comprehensive operatio
 | 45 | Comprehensive User Acceptance Testing |
 | 46 | Production Deployment |
 
-The active sequence remains UI-REG-01, Step 43.5.9.5, then the remaining approved Step 43.5 activities. Complete the approved Step 43.6 operational expansion before beginning Step 43.7. Existing checkpoints and acceptance decisions are maintained in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
+UI-REG-01 is closed and accepted. Step 43.5.9.5 is the next authorized checkpoint, followed by the remaining approved Step 43.5 activities. Complete the approved Step 43.6 operational expansion before beginning Step 43.7. Existing checkpoints and acceptance decisions are maintained in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
 
 ## Release priorities
 

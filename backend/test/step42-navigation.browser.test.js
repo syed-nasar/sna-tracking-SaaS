@@ -970,6 +970,86 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       const {data}=await cdp("Page.captureScreenshot",{format:"png"});
       fs.writeFileSync(path.join(process.env.STEP435_SHELL_SCREENSHOTS,name+".png"),Buffer.from(data,"base64"));
     };
+    if(process.env.SNA_SIDEBAR_REGRESSION){
+      const exceptions=[];
+      ws.addEventListener("message",event=>{
+        const message=JSON.parse(event.data);
+        if(message.method==="Runtime.exceptionThrown")exceptions.push(message.params.exceptionDetails.text);
+      });
+      const sidebar="document.querySelector('.workspace-sidebar')";
+      const content="document.querySelector('.workspace-content')";
+      const art=`getComputedStyle(${sidebar},'::before')`;
+      const scenarios=[
+        ["platform","platform","/platform/dashboard","/platform/vehicles"],
+        ["reseller","reseller","/reseller/dashboard","/reseller/inventory"],
+        ["business-admin","tenant","/dashboard","/vehicles","tenant_admin"],
+        ["business-manager","tenant","/dashboard","/vehicles","manager"],
+        ["business-viewer","tenant","/dashboard","/vehicles","viewer"],
+        ["personal","tenant","/dashboard","/vehicles","tenant_admin"],
+      ];
+      const failures=[];
+      for(const [label,kind,home,target,role] of scenarios){
+        if(role)profiles.tenant={...profiles.tenant,role,customerType:label==="personal"?"personal":"business",resellerSlug:null};
+        const storageType=kind==="tenant"?"tenant":kind;
+        await view(1366,641);
+        await seed(kind);
+        await go(home);
+        await wait(label+" sidebar ready",`!!${sidebar} && !!${sidebar}.querySelector('a[aria-current=page]')`);
+        if(role){
+          assert.equal(await ev(`!!${sidebar}.querySelector('a[href="/users"]')`),label==="business-admin");
+          assert.equal(await ev(`!!${sidebar}.querySelector('a[href="/fleet"]')`),label!=="personal");
+          assert.equal(await ev(`!!${sidebar}.querySelector('a[href="/billing"]')`),role==="tenant_admin");
+        }
+        for(const [width,height] of [[1366,641],[1092,512],[1024,480]]){
+          await view(width,height);
+          for(const theme of ["light","dark"]){
+            await setTheme(theme);
+            const result=await ev(`(()=>{const a=${sidebar},p=${art},r=a.getBoundingClientRect();
+              return {width:r.width,paint:p.backgroundImage,content:p.content,pointer:p.pointerEvents,
+                aligned:Math.abs(r.right-${content}.getBoundingClientRect().left)<=1,
+                footer:a.querySelector('.workspace-sidebar-footer').getBoundingClientRect().bottom<=innerHeight+1};})()`);
+            if(!result.paint.includes("fleet-highway")||result.content==="none")failures.push({label,theme,width,height,result});
+            assert.ok(result.width>0 && result.aligned && result.footer,JSON.stringify({label,theme,width,height,result}));
+            if(result.paint!=="none"){
+              assert.equal(result.pointer,"none");
+              const url=result.paint.match(/https?:[^"')]+/)?.[0];
+              assert.ok(url);
+              const image=await cdp("Runtime.evaluate",{expression:`(()=>{const image=new Image();image.src=${JSON.stringify(url)};return image.decode().then(()=>image.naturalWidth>0);})()`,awaitPromise:true,returnByValue:true});
+              assert.equal(image.result.value,true);
+            }
+          }
+          if(width===1092)await screenshot("sidebar-"+label+"-compact-dark");
+        }
+        assert.equal(await ev(`(()=>{const a=${sidebar},nav=a.querySelector('nav');
+          const footer=a.querySelector('.workspace-sidebar-footer'),top=footer.getBoundingClientRect().top;
+          if(nav.scrollHeight<=nav.clientHeight)return true;
+          nav.scrollTop=nav.scrollHeight;
+          const result=nav.scrollTop>0 && footer.getBoundingClientRect().top===top;
+          nav.scrollTop=0;
+          return result;})()`),true,label+" sidebar navigation scrolls independently");
+        const toggle=label=>`document.querySelector('button[aria-label="${label} sidebar"]')`;
+        await ev(toggle("Collapse")+".click()");
+        await wait(label+" collapsed",`${sidebar}.closest('.workspace-shell').dataset.collapsed==='true'`);
+        assert.equal(await ev(`${art}.backgroundImage`),"none");
+        assert.ok(await ev(`!!${sidebar}.querySelector('nav a[title][aria-label] svg')`));
+        await cdp("Page.reload");
+        await wait(label+" collapse persisted",`!!${toggle("Expand")} && sessionStorage.getItem('sna-fleet.${storageType}-sidebar')==='collapsed'`);
+        await ev(toggle("Expand")+".click()");
+        await ev(`${sidebar}.querySelector('a[href="${target}"]').click()`);
+        await wait(label+" module selection",at(target)+` && ${sidebar}.querySelector('a[aria-current=page]')?.getAttribute('href')===${JSON.stringify(target)}`);
+        await view(390,844);
+        await wait(label+" mobile navigation",`!!document.querySelector('button[aria-label="Open sidebar"]')?.getClientRects().length`);
+        await ev("document.querySelector('button[aria-label=\"Open sidebar\"]').click()");
+        await wait(label+" drawer open","!!document.querySelector('.workspace-drawer[open]')");
+        assert.equal(await ev(`!!${sidebar}.getClientRects().length`),false);
+        await keyPress("Escape",27);
+        await wait(label+" drawer closes","!document.querySelector('.workspace-drawer[open]') && document.activeElement?.getAttribute('aria-label')==='Open sidebar'");
+        await clickLogout();await signedOut(kind==="reseller"?"/r/alpha/login":"/login");
+      }
+      assert.deepEqual(failures,[],"Expanded desktop sidebar artwork must survive short desktop layouts");
+      assert.deepEqual(exceptions,[],"No uncaught browser exceptions during sidebar verification");
+      return;
+    }
     if(process.env.STEP435_TRACKING_VISUAL){
       const priorTenantProfile=profiles.tenant, priorTenantBrand=tenantBrand;
       const {PNG}=require("pngjs");
