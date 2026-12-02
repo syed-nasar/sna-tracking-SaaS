@@ -274,16 +274,19 @@ function png(file,assetKind) {
     fail(400,`Image dimensions must be at most ${max} × ${max}.`);
   try{return PNG.sync.write(PNG.sync.read(data,{checkCRC:true}));}catch{fail(400,"Supply a valid PNG image.");}
 }
-function hostname(value) {
+function hostname(value, { lookup = false } = {}) {
   const host=R.text(value,253,true).toLowerCase().replace(/\.$/,"");
   const labels=host.split(".");
   let reserved=[];
   for(const raw of [process.env.PUBLIC_FRONTEND_URL,process.env.TRACCAR_BASE_URL]){
     try{reserved.push(new URL(raw).hostname);}catch{/* optional configuration */}
   }
-  if(labels.length<2||!/[a-z]/.test(labels.at(-1))||labels.some(x=>! /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x))||
-    ["localhost","local","internal","test","invalid","example","onion","arpa"].includes(labels.at(-1))||
-    reserved.includes(host)||host==="sna-fleet.local")fail(400,"Enter a public DNS hostname.");
+  if(labels.length<2||!/[a-z]/.test(labels.at(-1))||labels.some(x=>! /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x)))fail(400,"Enter a public DNS hostname.");
+  if(["localhost","local","internal","test","invalid","example","onion","arpa"].includes(labels.at(-1))||
+    reserved.includes(host)||host==="sna-fleet.local"){
+    if(lookup)return null;
+    fail(400,"Enter a public DNS hostname.");
+  }
   return host;
 }
 function settings(router,path,resellerId) {
@@ -365,7 +368,10 @@ platform.patch("/:id/domain/revoke",run(async(req,res)=>{
   res.sendStatus(204);
 }));
 publicApi.use(clean);
-publicApi.get("/host/:hostname",run(async(req,res)=>res.json({brand:await R.publicBrand(pool,"host",hostname(req.params.hostname))})));
+publicApi.get("/host/:hostname",run(async(req,res)=>{
+  const host=hostname(req.params.hostname,{lookup:true});
+  res.json({brand:host?await R.publicBrand(pool,"host",host):null});
+}));
 publicApi.get("/:slug",run(async(req,res)=>res.json({brand:await R.publicBrand(pool,"slug",R.slug(req.params.slug))})));
 publicApi.get("/:slug/assets/:kind",run(async(req,res)=>{
   const [row]=await q(pool,`SELECT a.png FROM reseller_brand_assets a JOIN resellers r ON r.id=a.reseller_id

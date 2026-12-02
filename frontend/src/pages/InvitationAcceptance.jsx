@@ -1,16 +1,20 @@
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate,useParams } from "react-router-dom";
-import { useBrand,brandLogin } from "../context/brand";
-import AuthLayout, { AuthField } from "../components/auth/AuthLayout";
+import { Link, useNavigate } from "react-router-dom";
+import { useBrand,useBrandResolution,brandLogin } from "../context/brand";
+import AuthLayout, { AuthBrandFeedback, AuthField } from "../components/auth/AuthLayout";
 import { ArrowRight, CheckCircle2, LoaderCircle, LockKeyhole } from "lucide-react";
+import { resellerBrandLogin } from "../context/auth-brand-routing";
 import api from "../services/api";
 
 export default function InvitationAcceptance({reseller=false}) {
   const navigate = useNavigate();
   const brand=useBrand();
-  const {brandSlug}=useParams();
-  const loginPath=reseller?"/reseller/login":brandSlug?`/r/${brandSlug}/login`:brandLogin(brand);
+  const resolution=useBrandResolution();
+  const brandReady=resolution.status==="ready";
+  const brandSlug=brandReady?brand?.slug:undefined;
+  const loginPath=reseller?resellerBrandLogin(brandSlug):brandLogin(brand);
+  const [activatedLogin,setActivatedLogin]=useState(null);
 
   const [form, setForm] = useState(() => ({
     token: new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "",
@@ -42,7 +46,7 @@ export default function InvitationAcceptance({reseller=false}) {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (loading) return;
+    if (loading || !brandReady) return;
 
     setError("");
 
@@ -92,6 +96,7 @@ export default function InvitationAcceptance({reseller=false}) {
         confirmPassword: "",
       });
 
+      setActivatedLogin(loginPath);
       setSuccess(true);
     } catch (err) {
       setError(
@@ -110,7 +115,7 @@ export default function InvitationAcceptance({reseller=false}) {
         "Your account is ready. Sign in with your email address and new password. For Business accounts, use your company slug."}>
       <div className="auth-success">
         <CheckCircle2 size={32} aria-hidden="true" />
-        <button type="button" onClick={() => navigate(loginPath)} className="auth-primary">
+        <button type="button" onClick={() => navigate(activatedLogin)} className="auth-primary">
           {reseller ? "Continue to Reseller Login" : "Continue to Fleet Login"}<ArrowRight size={18} aria-hidden="true" />
         </button>
       </div>
@@ -120,7 +125,7 @@ export default function InvitationAcceptance({reseller=false}) {
   return <AuthLayout brand={brand} title={reseller ? "Activate Your Reseller Account" : "Accept Your Invitation"}
     description={reseller ? "Use your invitation to create your reseller administrator password." :
       "Create a password to activate your fleet account."}
-    navigation={<Link to={loginPath}>Already activated? Sign in</Link>}>
+    navigation={brandReady?<Link to={loginPath}>Already activated? Sign in</Link>:<Link to="/login">Return to Fleet Login</Link>}>
     <form className="auth-form" onSubmit={handleSubmit} aria-busy={loading}>
       <div className="auth-field">
         <label htmlFor="token">Invitation Token</label>
@@ -136,8 +141,9 @@ export default function InvitationAcceptance({reseller=false}) {
       <AuthField id="confirmPassword" name="confirmPassword" label="Confirm Password" password icon={LockKeyhole} required minLength={12}
         autoComplete="new-password" value={form.confirmPassword} onChange={handleChange} disabled={loading}
         placeholder="Re-enter your password" />
+      <AuthBrandFeedback {...resolution} />
       {error && <p className="auth-error" role="alert">{error}</p>}
-      <button type="submit" className="auth-primary" disabled={loading}>
+      <button type="submit" className="auth-primary" disabled={loading || !brandReady}>
         {loading ? <><LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />Activating account&hellip;</> :
           <>Activate Account<ArrowRight size={18} aria-hidden="true" /></>}
       </button>

@@ -61,7 +61,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     profiles.tenant={...profiles.tenant,fullName:req.body.fullName};
     res.json(profiles.tenant);
   });
-  if (process.env.STEP435_AUTH_VISUAL) {
+  if (process.env.STEP435_AUTH_VISUAL || process.env.SNA_AUTH_BRANDING) {
     for (const endpoint of ["/api/auth/invitations/accept","/api/reseller/auth/accept"]) {
       app.post(endpoint,(_req,res)=>res.json({accountActivated:true}));
     }
@@ -85,7 +85,12 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${req.params.slug==="auth-asset-wide"?"192 36":"36 192"}"><rect width="100%" height="100%" rx="8" fill="#2057b5"/></svg>`
       : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="${req.params.kind==="dark-logo"?"#9cbdff":"#2057b5"}"/></svg>`
   ));
-  app.get("/api/brands/host/:hostname",(_req,res)=>res.json({brand:{slug:"alpha",display_name:"Alpha domain"}}));
+  let hostLookup="ready";
+  app.get("/api/brands/host/:hostname",(_req,res)=>{
+    if(hostLookup==="fail")return res.sendStatus(503);
+    const respond=()=>res.json({brand:{slug:"alpha",display_name:"Alpha domain"}});
+    return hostLookup==="slow"?setTimeout(respond,900):respond();
+  });
   app.get("/api/alerts/notifications/unread",(_req,res)=>res.json({count:unreadCount}));
   app.get("/api/alerts/notifications",(_req,res)=>res.json({items:[]}));
   let cappedTrackingFences=false;
@@ -741,6 +746,54 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     }
     const platformLoginLink="Boolean(document.querySelector('main a[href=\"/platform/login\"]'))";
     assert.equal(await ev(platformLoginLink),true);
+    if(process.env.SNA_AUTH_BRANDING){
+      const custom="http://fleet.example.test:"+server.address().port;
+      const submit="document.querySelector('.auth-primary')";
+      for(const path of ["/login/","/LOGIN","/Reseller/Login/"]){
+        await go(custom+path);await loginPage();
+        await wait("alias keeps verified brand","document.title==='Alpha domain' && !"+submit+".disabled");
+        assert.equal(await ev(platformLoginLink),false);
+      }
+      for(const path of ["/r/unknown-brand/login","/r/invalid_slug/login"]){
+        await go(custom+path);await loginPage();
+        await wait("invalid branded address","document.querySelector('.auth-error')?.textContent.includes('unavailable')");
+        assert.equal(await ev(submit+".disabled && !"+platformLoginLink),true);
+      }
+      hostLookup="slow";
+      await go(custom+"/login");await loginPage();
+      await wait("pending context blocks sign in",submit+".disabled && "+`document.querySelector('[role=status]')?.textContent.includes('Checking sign-in context')`);
+      await ev("document.querySelector('.auth-form').dispatchEvent(new SubmitEvent('submit',{bubbles:true,cancelable:true}))");
+      assert.equal(await ev(`sessionStorage.getItem('${storageKey}')`),null);
+      await wait("resolved context enables sign in","document.title==='Alpha domain' && !"+submit+".disabled");
+      hostLookup="fail";
+      await cdp("Page.reload");
+      await wait("lookup error is recoverable",submit+".disabled && document.querySelector('[role=alert]')?.textContent.includes('Unable to verify')");
+      hostLookup="ready";
+      await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent==='Retry Branding Lookup').click()`);
+      await wait("context retry succeeds","document.title==='Alpha domain' && !"+submit+".disabled");
+      hostLookup="slow";
+      await go(custom+"/r/unknown-brand/login");await loginPage();
+      await wait("branded lookup pending",submit+".disabled");
+      await ev("document.querySelector('.auth-links a').click()");
+      await wait("SPA route ignores obsolete reseller lookup",at("/login")+" && document.title==='Alpha domain' && !"+submit+".disabled");
+      await go(custom+"/platform/login");await loginPage();
+      await new Promise(resolve=>setTimeout(resolve,1050));
+      assert.equal(await ev("document.title==='SNA Fleet Management' && !"+submit+".disabled"),true);
+      hostLookup="ready";
+      await go("/r/tracknova/activate-admin#token="+"a".repeat(64));
+      await wait("activation context ready",`document.querySelector('#token')?.value.length===64 && !location.hash && !${submit}.disabled`);
+      await ev(`(()=>{for(const id of ['password','confirmPassword']){
+        const input=document.getElementById(id);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'synthetic-activation-password');
+        input.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("activation confirmation","document.querySelector('#auth-heading')?.textContent==='Account Activated'");
+      await ev(submit+".click()");
+      await wait("branded reseller continuation",at("/r/tracknova/reseller/login")+" && document.querySelector('#tenantSlug')?.value==='tracknova'");
+      await cdp("Page.reload");
+      await wait("branded continuation on reload","document.querySelector('#tenantSlug')?.value==='tracknova' && document.title==='tracknova'");
+      await go("/login");await loginPage();
+    }
     await go("/platform/alerts");await wait("platform guard",at("/platform/login"));
     await go("/reseller/inventory");await wait("reseller guard",at("/reseller/login"));
     await loginPage();

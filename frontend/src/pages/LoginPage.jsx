@@ -13,8 +13,9 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "../context/AuthContext";
-import AuthLayout, { AuthField } from "../components/auth/AuthLayout";
-import { useBrand, useBrandReady } from "../context/brand";
+import AuthLayout, { AuthBrandFeedback, AuthField } from "../components/auth/AuthLayout";
+import { resellerBrandLogin } from "../context/auth-brand-routing";
+import { useBrand, useBrandResolution } from "../context/brand";
 
 export default function LoginPage({ type = "tenant" }) {
   const {brandSlug}=useParams();
@@ -27,11 +28,11 @@ function LoginForm({ type,brandSlug }) {
   const isPlatform = type === "platform";
   const isReseller=type==="reseller";
   const brand=useBrand();
-  const brandReady=useBrandReady();
-  const slug=brandSlug??brand?.slug;
-  const resellerSlug=/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug??"")?slug:undefined;
+  const resolution=useBrandResolution();
+  const brandReady=resolution.status==="ready";
+  const resellerSlug=brandReady?brand?.slug:undefined;
   const fleetLogin=resellerSlug?`/r/${resellerSlug}/login`:"/login";
-  const resellerLogin=resellerSlug?`/r/${resellerSlug}/reseller/login`:"/reseller/login";
+  const resellerLogin=resellerBrandLogin(resellerSlug);
 
   const { session, signInTenant, signInPlatform,signInReseller } = useAuth();
 
@@ -81,7 +82,7 @@ function LoginForm({ type,brandSlug }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (loading) return;
+    if (loading || !brandReady) return;
 
     setError("");
     setLoading(true);
@@ -124,7 +125,7 @@ function LoginForm({ type,brandSlug }) {
     }
   };
 
-  const navigation = isPlatform || isReseller
+  const navigation = !brandReady ? <Link to="/login">Return to Fleet Login</Link> : isPlatform || isReseller
     ? <Link to={isReseller ? fleetLogin : "/login"}>Switch to Fleet Login</Link>
     : <><p>Administrator Access</p><div>
       {brandReady && !brand && <Link to="/platform/login"><ShieldCheck size={17} aria-hidden="true" />Platform Administrator Login</Link>}
@@ -157,8 +158,9 @@ function LoginForm({ type,brandSlug }) {
       <AuthField id="password" name="password" label="Password" icon={LockKeyhole} password required
         autoComplete="current-password" value={form.password} onChange={updateField}
         placeholder="Enter your password" disabled={loading} />
+      <AuthBrandFeedback {...resolution} />
       {error && <p className="auth-error" role="alert">{error}</p>}
-      <button type="submit" className="auth-primary" disabled={loading}>
+      <button type="submit" className="auth-primary" disabled={loading || !brandReady}>
         {loading ? <><LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />Signing in&hellip;</> :
           <><span>Sign in</span><ArrowRight size={19} aria-hidden="true" /></>}
       </button>

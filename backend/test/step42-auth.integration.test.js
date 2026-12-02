@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomBytes, randomUUID } = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const express = require("express");
 
@@ -105,6 +105,26 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     const platformEmail=`platform-${nonce}@example.test`;
     await db("INSERT INTO platform_admins(full_name,email,password_hash) VALUES('Fixture',$1,$2)",[platformEmail,hash]);
     const platform=(await request("/platform/auth/login",{body:{email:platformEmail,password}})).accessToken;
+    await t.test("reseller activation rejects wrong scope, expired and reused invitations",async()=>{
+      const platformAdmin=await db("SELECT id FROM platform_admins WHERE email=$1",[platformEmail]);
+      const invite=async(expired)=>{
+        const email=`activate-${randomUUID()}@example.test`;
+        const admin=await db("INSERT INTO reseller_admins(reseller_id,full_name,email) VALUES($1,'Activation Fixture',$2) RETURNING id",[a.id,email]);
+        const token=randomBytes(32).toString("hex");
+        const digest=createHash("sha256").update(token).digest("hex");
+        await db("INSERT INTO reseller_invitations(reseller_id,admin_id,token_hash,expires_at,created_by) VALUES($1,$2,$3,$4,$5)",
+          [a.id,admin.id,digest,new Date(Date.now()+(expired?-60_000:60_000)),platformAdmin.id]);
+        return {email,token};
+      };
+      const accept=(token,brandSlug,expected)=>request("/reseller/auth/accept",{body:{token,password,brandSlug},expected});
+      await accept("f".repeat(64),a.slug,400);
+      await accept((await invite(true)).token,a.slug,400);
+      const valid=await invite(false);
+      await accept(valid.token,b.slug,400);
+      assert.equal((await accept(valid.token,a.slug,200)).accountActivated,true);
+      await accept(valid.token,a.slug,400);
+      await request("/reseller/auth/login",{body:{slug:a.slug,email:valid.email,password}});
+    });
     const status=next=>request("/platform/resellers/"+a.id,{method:"PATCH",token:platform,expected:204,
       body:{legal_name:"Fixture",contact_email:shared,status:next}});
     const dormant=`dormant-${nonce}@example.test`,disabled=`disabled-${nonce}@example.test`;
@@ -332,6 +352,15 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     const getHost=()=>request("/brands/host/"+host);
     assert.equal((await getHost()).brand,null);
     assert.equal((await request("/brands/host/unknown-"+host)).brand,null);
+    assert.equal((await request("/brands/host/sna-fleet.local")).brand,null);
+    const reservedOrigin=process.env.PUBLIC_FRONTEND_URL;
+    process.env.PUBLIC_FRONTEND_URL="https://reserved.example.com";
+    try {
+      assert.equal((await request("/brands/host/reserved.example.com")).brand,null);
+    } finally {
+      if(reservedOrigin===undefined)delete process.env.PUBLIC_FRONTEND_URL;
+      else process.env.PUBLIC_FRONTEND_URL=reservedOrigin;
+    }
     await db("UPDATE reseller_domains SET status='verified' WHERE hostname=$1",[host]);
     await status("suspended");
     await adminLogin(401);

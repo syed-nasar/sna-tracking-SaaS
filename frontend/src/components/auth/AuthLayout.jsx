@@ -75,3 +75,14 @@ export function AuthField({ label, icon: Icon, password = false, ...props }) {
     </div>
   </div>;
 }
+
+
+export function AuthBrandFeedback({status,retry}) {
+  if (status==="pending") return <p role="status">Checking sign-in context&hellip;</p>;
+  if (status==="invalid") return <p className="auth-error" role="alert">This reseller sign-in link is unavailable on this address. Use your original sign-in link.</p>;
+  if (status==="error") return <div className="auth-error">
+    <p role="alert">Unable to verify this sign-in address. Please try again.</p>
+    <button type="button" className="ds-button" onClick={retry}>Retry Branding Lookup</button>
+  </div>;
+  return null;
+}

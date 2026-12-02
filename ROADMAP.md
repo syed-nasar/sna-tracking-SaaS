@@ -15,7 +15,16 @@ On 2 December 2026 the product owner approved **Option B: comprehensive operatio
 | 45 | Comprehensive User Acceptance Testing |
 | 46 | Production Deployment |
 
-UI-REG-01 is closed and accepted. Step 43.5.9.5 is the next authorized checkpoint, followed by the remaining approved Step 43.5 activities. Complete the approved Step 43.6 operational expansion before beginning Step 43.7. Existing checkpoints and acceptance decisions are maintained in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
+UI-REG-01 and Step 43.5.9.5 are closed and accepted. Step 43.5.10 (Global Standardization) is the next authorized checkpoint and has not started. Complete the approved Step 43.6 operational expansion before beginning Step 43.7. Existing checkpoints and acceptance decisions are maintained in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
+
+## Step 43.5 verification and acceptance policy
+
+The product owner approved this policy on 28 November 2026 and reaffirmed it at Step 43.5.9.5 closure.
+
+- Complete implementation and automated verification for each individual Step 43.5 phase. Protect previously accepted functionality with automated regression coverage.
+- Routine product-owner manual testing is not a per-phase gate. Consolidated product-owner visual and usability acceptance takes place in Step 43.5.12.
+- Require targeted manual testing only when genuinely necessary. Document the reason and specific scope before treating it as a gate.
+- Deployment-dependent checks retain their roadmap placement. Step 44 covers security and connectivity readiness, and Step 46 retains production DNS, reverse proxy, TLS and verified hostname checks through the existing deployment item in the register.
 
 ## Release priorities
 
