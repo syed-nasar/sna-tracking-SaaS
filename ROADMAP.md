@@ -1,4 +1,4 @@
-﻿# SNA Fleet Management Product Roadmap
+# SNA Fleet Management Product Roadmap
 
 ## Approved product strategy
 
@@ -28,15 +28,19 @@ The revised deployment sequence is:
 
 ## Step 43.5.11 scope recovery
 
-No exact Step 43.5.11 title or approved implementation scope is recoverable from tracked roadmap or register documentation. It is not a recorded active milestone, and no implementation scope is assigned in this closure. Step 43.5.12 retains the consolidated product-owner visual and usability acceptance checkpoint. Step 43.5.13 remains subject to separate approval.
+No exact Step 43.5.11 title or approved implementation scope is recoverable from the tracked roadmap, register, evidence, or reachable documentation history. UX02, UX03, UX07–UX09, UX11 and UX19 in the register are candidate or owner-decision references. Their original Step 43.5.11 assignments and acceptance criteria remain unrecovered. Step 43.5.11 is pending scope reconciliation and product-owner authorization. It has not started. Step 43.5.12 retains consolidated product-owner visual and usability acceptance, including actual browser-tab favicon appearance. Step 43.5.13 remains subject to separate approval.
 
-Oracle Cloud infrastructure preparation may continue only when separately authorized. The networking configuration remains pending, and no compute instance or demo environment is considered provisioned by roadmap approval. The demo target is zero recurring PKR infrastructure cost, subject to Always Free capacity and applicable allowances. No paid infrastructure is authorized.
+## Demo deployment checkpoint
 
-UI-REG-01 and Step 43.5.9.5 are closed and accepted. Step 43.5.10 (Global Standardization) was formally closed and accepted, but its acceptance was reopened following product-owner visual inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted; Batch G — Cross-Module Visual Consistency and Layout Optimization — is now authorized. The 70-test corrected baseline passed, 0 failed and 0 skipped. Residual UX requirements remain documented in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
+The owner reports that Mumbai VCN networking, Internet Gateway, route table, security list and public subnet were provisioned and an SSH RSA key pair was generated. The planned Ubuntu 24.04 ARM64 compute instance is VM.Standard.A1.Flex with 2 OCPUs, 12 GB RAM and a 50 GB boot volume. Oracle host capacity blocked launch. No successful instance or public IP is confirmed, and SSH connectivity and server installation remain pending. The approved retry strategy is up to 48 attempts at 15-minute intervals using the existing network. Retry execution is unconfirmed. The PKR 0 recurring infrastructure target depends on eligibility, allowances and capacity. No paid infrastructure is authorized.
 
-## Step 43.5.10 reopened checkpoint
+SMTP-DEMO-01 is approved and pending implementation at this checkpoint. Use a separate Brevo account registered with a different email from the existing SNA Technologies account, dedicated SNA Fleet credentials, and the established Cloudflare DNS, email routing and Brevo outbound approach. Configure SPF, DKIM and DMARC. Select SMTP or HTTPS API based on hosting connectivity. Preserve the existing SNA Technologies mail infrastructure. The sending domain and sender address remain to be finalized. The PKR 0 recurring email target depends on provider eligibility and usage allowances.
 
-Step 43.5.10 is active again as a reopened milestone. The forthcoming Batch G instructions will define the corrective visual implementation scope. No Batch G implementation scope is inferred by this reopen notice. Step 43.5.11 and later milestones remain not started.
+UI-REG-01 and Step 43.5.9.5 are closed and accepted. Step 43.5.10 (Global Standardization) was formally closed and accepted, but its acceptance was reopened following product-owner visual inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted; Batch G — Cross-Module Visual Consistency and Layout Optimization — was authorized and subsequently accepted within its implemented and verified scope. The 70-test corrected baseline passed, 0 failed and 0 skipped. Residual UX requirements remain documented in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md).
+
+## Step 43.5.10 formal closure
+
+On 3 December 2026, the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 — Global Standardization are Closed — Accepted.** The original acceptance, subsequent reopening and corrective continuation remain part of the historical record. Outstanding and deferred items retain their recorded placement. Step 43.5.11 and later milestones have not started.
 
 Batch G corrective implementation now includes:
 
@@ -48,6 +52,7 @@ Batch G corrective implementation now includes:
 - Optimized Audit Logs table presentation.
 - Standardized creation form hierarchy.
 - SNA Fleet default favicon and reseller/custom-customer favicon fallback behavior.
+- Shared button hierarchy, reseller directory spacing and locally hosted, approved symbol-only default favicons.
 
 ## Step 43.5 verification and acceptance policy
 
@@ -57,6 +62,23 @@ The product owner approved this policy on 28 November 2026 and reaffirmed it at 
 - Routine product-owner manual testing is not a per-phase gate. Consolidated product-owner visual and usability acceptance takes place in Step 43.5.12.
 - Require targeted manual testing only when genuinely necessary. Document the reason and specific scope before treating it as a gate.
 - Deployment-dependent checks retain their roadmap placement. Step 44 covers security and connectivity readiness, and Step 46 retains production DNS, reverse proxy, TLS and verified hostname checks through the existing deployment item in the register.
+
+### Impact-based automated verification
+
+Effective from Step 43.5.11. The owner also authorized targeted verification for the remaining Batch G corrections.
+
+| Change category | Required verification |
+|---|---|
+| CSS, spacing and typography | Build, lint and targeted visual/browser verification |
+| Frontend functionality | Relevant frontend unit and browser tests |
+| Navigation and routing | Targeted navigation and authorization regression |
+| Backend functionality | Relevant backend unit and integration tests |
+| Database changes | Relevant PostgreSQL integration tests |
+| Security and isolation | Comprehensive verification of affected security boundaries |
+| Major milestone closure | Consolidated regression |
+| Production readiness | Comprehensive regression and UAT |
+
+Reuse isolated disposable infrastructure safely, parallelize independent checks where practical, and record durations to identify bottlenecks. Avoid repeating unrelated full suites after minor corrections. Preserve assertions, required coverage and reported errors. Keep Step 43.5.12 consolidated owner acceptance and request manual checks only with a specific, justified need.
 
 ## Release priorities
 

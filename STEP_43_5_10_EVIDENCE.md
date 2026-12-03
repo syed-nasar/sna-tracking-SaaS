@@ -399,6 +399,20 @@ The existing Platform Dashboard remains the enterprise benchmark. Representative
 - `git diff --check`: passed.
 - Current unique Batch G total: 71 passed, 0 failed, 0 skipped (23 frontend + 18 backend + 28 PostgreSQL + 2 Chrome).
 
+### Office continuation and count reconciliation
+
+At `ea0c610`, the recorded Batch G count is 71 unique passes. It uses the previously corrected 28 PostgreSQL results, 18 backend unit results, 23 frontend unit results (one additional elapsed-duration test), and two Chrome configurations. The 70-test closure baseline used 22 frontend results and is a separate historical checkpoint. An earlier aggregate of 71 used an incorrect PostgreSQL count. The office continuation reviewed the checked-in accounting; home Copilot capture paths were not accessible on the office PC.
+
+The owner authorized targeted verification for this continuation. The affected surface is shared button presentation, reseller directory layout and favicon resource and branding behavior. Backend and PostgreSQL baseline tests were not replayed. The frontend unit run passed 23 tests (0 failed, 0 skipped), with a Node test-runner duration of 1.32 seconds.
+
+The Platform reseller directory mixed legacy controls with shared pagination and had no explicit gap between the filter, results and pager. It now uses a shared results stack, shared form controls and a primary Create reseller action. Directory Refresh is secondary where a create action is present, while existing dashboard Refresh styling retains its default. Shared buttons use a theme-aware secondary border and distinct disabled surface. Pagination maintains existing offset and cursor behavior and wraps its controls on narrow screens.
+
+The four owner-approved favicon PNGs were retrieved and decoded. The static default set declares 16, 32 and 512 pixel favicons plus the 180 pixel Apple touch icon. Reseller favicons are applied after image validation, with default icons available when retrieval or decoding fails and restored on brand cleanup. The old full-logo PNG was removed after reference checks. Browser content capture verifies resource and DOM state; it does not capture browser chrome.
+
+Final targeted Chrome run passed 1 test, with 0 failed and 0 skipped (7.85 seconds for the test, 8.19 seconds overall). It checked four workspaces in Light and Dark at 1366×768 and 390×844, a 16 px table-to-pagination gap, button borders and enabled/disabled states, page advancement, all four favicon resources, valid branding, branded activation, associated and direct customers, failed or invalid assets, and logout transitions. The table scrolls within its mobile frame. Twenty page and results screenshots, plus an exact inventory and browser log, are at `D:/Excluded/CRM/sna-fleet/batch-g-office-20261203/`.
+
+Final production and fixture builds passed (8.05 and 8.53 seconds). Full frontend ESLint passed (39.31 seconds), as did browser JavaScript syntax and Git whitespace checks. An intermediate Chrome run timed out, a concurrent build reported a memory allocation failure, and a retry on C: hit ENOSPC. The final run used bounded build threads, lower-resource Chrome flags and D: for browser artifacts and profile. The reported historical 71 and the current targeted reruns are separate counts. At the office verification checkpoint, Batch G was recommended for formal acceptance. The final owner disposition is recorded below.
+
 Accepted verification baseline:
 
 - 22 frontend unit tests passed.
@@ -495,7 +509,7 @@ No additional application implementation gap was found that belongs within the r
 | Reseller dashboard | Verified | 390px Light and other responsive captures showed responsive KPI/card wrapping, branded header and retained scrolling. |
 | Tracking, authentication and invoice print | Purpose-specific exception | Compact map, auth composition and printable document density remain intentionally distinct. |
 
-Existing purpose-specific exceptions, deferred authentication artwork/type refinement, historical vehicle image scope and UX17/UX18 remain preserved. The historical Step 43.5.10 closure is retained, while the milestone is reopened for Batch G.
+Existing purpose-specific exceptions, deferred authentication artwork/type refinement, historical vehicle image scope and UX17/UX18 remain preserved. The original Step 43.5.10 closure and reopening for Batch G are retained in the chronological evidence above.
 
 ## Step 43.5.11 scope recovery
 
@@ -509,3 +523,11 @@ Accordingly:
 - The residual UX-02, UX-03, UX-07, UX-08, UX-09, UX-11, UX-14 and UX-19 owner/recovery items retain product-owner decision links.
 - UX-10 remains linked to Step 44.
 - UX-17 and UX-18 remain advanced-map investigations.
+
+## Final product-owner closure — 3 December 2026
+
+- **Batch G — Closed — Accepted** within its implemented and verified scope.
+- **Step 43.5.10 — Global Standardization — Closed — Accepted** by explicit product-owner authorization. The original acceptance of Batches A–F, subsequent reopening and Batch G corrective evidence remain part of the record.
+- Actual browser-tab favicon appearance and consolidated product-owner visual and usability acceptance carry forward to Step 43.5.12. Earlier headless evidence covers resource retrieval, fallback and document state.
+- Step 43.5.11 is pending scope reconciliation and product-owner authorization. The approved impact-based testing policy takes effect from that step. Oracle Cloud capacity, Brevo implementation, Tailwind technical debt and home-PC PostgreSQL cleanup retain their recorded statuses.
+- This documentation closure relies on the existing verification evidence. No additional implementation or regression run was required.

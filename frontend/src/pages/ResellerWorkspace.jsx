@@ -70,14 +70,14 @@ function useResource(client,url,version,retain=false){
   if (result.version===version) return result;
   return retain && result.data ? { data:result.data, refreshing:true } : null;
 }
-function Form({title,description,fields,initial={},submit,label="Save",children,disabled}){
+function Form({title,description,fields,initial={},submit,label="Save",children,disabled,variant}){
   return <form className={`${panel} grid gap-3`} onSubmit={e=>{e.preventDefault();submit(Object.fromEntries(new FormData(e.currentTarget)));}}>
     <h2 className="font-semibold">{title}</h2>
     {description && <p className="text-sm text-muted">{description}</p>}
     <div className="grid gap-2 sm:grid-cols-2">{fields.map(([key,name])=>
       <label key={key} className="grid gap-1 text-sm">{name}<input name={key} className={field} maxLength={500} defaultValue={initial[key]??""} /></label>)}</div>
     {children}
-    <button type="submit" className={`${button} w-fit`} disabled={disabled}>{label}</button>
+    <Button type="submit" className="w-fit" variant={variant} disabled={disabled}>{label}</Button>
   </form>;
 }
 function ManualInvitation({invitation,platform}){
@@ -331,7 +331,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     </BackLink>}
     <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller Details":"Reseller Dashboard"}
       description={list?"Manage reseller organizations and administrator access.":customers?"Search and manage customers assigned to your organization.":customer?"Review the customer account and administrator invitation.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":platform?"Review reseller settings, administrators, and inventory.":"Monitor customer accounts and GPS stock across your workspace."}>
-      {resourceUrl && <RefreshButton busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
+      {resourceUrl && <RefreshButton variant={list || customers ? "secondary" : "primary"} busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
       {customers && <Link to="/reseller/customers/new" className="ds-button" data-variant="primary">Create Customer</Link>}
     </PageHeader>
     {error&&<StateNotice error>{error}</StateNotice>}
@@ -340,15 +340,15 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     {main?.error&&<StateNotice error onRetry={()=>setVersion(value=>value+1)}>{main.error}</StateNotice>}
     {!main&&resourceUrl&&<StateNotice loading>Loading…</StateNotice>}
     {list&&<Form title="Create reseller" description="Register a reseller organization and its first administrator." fields={[["slug","Reseller slug"],...orgFields,["admin_name","Administrator name"],["admin_email","Administrator email"]]}
-      disabled={busy} label="Create reseller" submit={({admin_name,admin_email,...org})=>operate(async()=>
+      disabled={busy} label="Create reseller" variant="primary" submit={({admin_name,admin_email,...org})=>operate(async()=>
         (await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data,null,"Reseller created successfully.")} />}
-    {list&&<section className={panel}>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();setQuery(search);setOffset(0);}}>
-        <label className="grid grow gap-1 text-sm">Search<input className={field} value={search} onChange={e=>setSearch(e.target.value)} /></label>
-        {list&&<label className="grid gap-1 text-sm">Status<select className={button} value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}>
-          <option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>}
-        <button className={button}>Search</button>
-      </form>
+    {list&&<Panel className="ds-results-stack">
+      <FilterBar as="form" role="search" onSubmit={e=>{e.preventDefault();setQuery(search);setOffset(0);}}>
+        <label className="grid min-w-0 grow gap-1 text-sm">Search<input className="field-control" value={search} onChange={e=>setSearch(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm">Status<select className="field-control" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}>
+          <option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
+        <Button type="submit">Search</Button>
+      </FilterBar>
       {list && main?.data && <Table rows={listed} empty="No resellers match these filters." columns={[
         ["Reseller",row=><Link className="font-medium text-accent" to={`${base}/${row.id}`}>{row.display_name}</Link>],
         ["Organization",row=>row.legal_name],
@@ -357,7 +357,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
         ["GPS Devices",row=>row.devices??"Unavailable"],
       ]}/>}
       {main?.data?.pagination&&<Paging pagination={main.data.pagination} change={setOffset}/>}
-    </section>}
+    </Panel>}
     {customer&&data&&<div className="grid items-start gap-4 lg:grid-cols-2">
       <DetailSection title="Customer Overview" values={[
         ["Customer Type",platformLabel(data.customer_type)],["Account Status",<StatusBadge domain="lifecycle" status={data.status}/>],

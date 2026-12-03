@@ -119,8 +119,8 @@ export function Button({ variant = "secondary", type = "button", className = "",
   return <button {...props} type={type} data-variant={variant} className={`ds-button ${className}`} />;
 }
 
-export function RefreshButton({ busy, onRefresh, children = "Refresh" }) {
-  return <Button className="dashboard-refresh ds-refresh" variant="primary" disabled={busy}
+export function RefreshButton({ busy, onRefresh, children = "Refresh", variant = "primary" }) {
+  return <Button className={variant === "primary" ? "dashboard-refresh ds-refresh" : "ds-refresh"} variant={variant} disabled={busy}
     aria-busy={busy || undefined} onClick={onRefresh}>
     <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
     {children}

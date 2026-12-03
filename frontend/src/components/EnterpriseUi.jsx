@@ -22,8 +22,8 @@ export function FormField({ label, hint, error, children }) {
   </div>;
 }
 
-export function FilterBar({ children, className = "", ...props }) {
-  return <div {...props} className={`ds-filter-bar flex flex-wrap items-end gap-3 ${className}`}>{children}</div>;
+export function FilterBar({ as: Element = "div", children, className = "", ...props }) {
+  return <Element {...props} className={`ds-filter-bar flex flex-wrap items-end gap-3 ${className}`}>{children}</Element>;
 }
 
 export function DataTable({ columns, rows, empty = "No records found.", rowKey = row => row.id,
@@ -52,7 +52,7 @@ export function DetailSection({ title, values }) {
 
 export function Pagination({ pageData, onOffsetChange, onPageSizeChange, sizes = [10,25,50,100],
   cursor, busy, label = "Pagination" }) {
-  if (cursor) return <nav aria-label={label} className="flex flex-wrap items-center gap-2">
+  if (cursor) return <nav aria-label={label} className="ds-pagination">
     <Button disabled={busy || !cursor.canPrevious} onClick={cursor.onPrevious}>Previous</Button>
     <Button disabled={busy || !cursor.canNext} onClick={cursor.onNext}>Next</Button>
   </nav>;
@@ -60,7 +60,7 @@ export function Pagination({ pageData, onOffsetChange, onPageSizeChange, sizes =
   const { offset = 0, limit, total } = pageData;
   const { counted, page, pages, start, end, canPrevious, canNext } = paginationDetails(pageData);
   const outside = counted && total > 0 && page > pages;
-  return <nav aria-label={label} className="flex flex-wrap items-center gap-2">
+  return <nav aria-label={label} className="ds-pagination">
     <p aria-live="polite" className="me-auto text-sm text-muted">
       {counted && !total ? "0 Records" : <>
         {outside ? "This page is no longer available" : counted ? `Page ${page} of ${pages}` : `Page ${page}`}

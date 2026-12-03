@@ -52,17 +52,31 @@ export default function BrandProvider({children}){
   const brand=matches?value.brand:null;
   const status=invalid?"invalid":!source?"ready":matches&&value.revision===revision?value.status:"pending";
   useEffect(()=>{
-    const icon=document.querySelector('link[rel="icon"]');
-    const defaultIcon="/sna-fleet-favicon.png";
     const custom=brandAsset(brand,"favicon");
     document.title=brand?.display_name
       ? `${brand.display_name} | SNA Fleet Management`
       : "SNA Fleet Management";
-    if (!icon) return;
-    const fallback=()=>{icon.setAttribute("href",defaultIcon);};
-    icon.addEventListener("error",fallback);
-    icon.setAttribute("href",custom||defaultIcon);
-    return ()=>icon.removeEventListener("error",fallback);
+    if (!custom) return;
+    const defaults=document.querySelectorAll("link[data-default-favicon]");
+    const icon=document.createElement("link");
+    icon.rel="icon";
+    icon.href=custom;
+    const restore=()=>{
+      icon.remove();
+      defaults.forEach(link=>link.rel="icon");
+    };
+    icon.addEventListener("error",restore);
+    const image=new Image();
+    image.onload=()=>{
+      defaults.forEach(link=>link.removeAttribute("rel"));
+      document.head.append(icon);
+    };
+    image.src=custom;
+    return ()=>{
+      image.onload=null;
+      icon.removeEventListener("error",restore);
+      restore();
+    };
   },[brand]);
   const style=brand?{"--brand-primary":brand.primary_color??"#2459bf","--brand-highlight":brand.accent_color??brand.primary_color??"#2459bf"}:undefined;
   return <BrandResolutionContext.Provider value={{status,retry}}><BrandContext.Provider value={brand}>

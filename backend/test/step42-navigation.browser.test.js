@@ -80,11 +80,16 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       welcome:"Welcome to your organization's fleet and vehicle operations workspace. Use the credentials provided by your administrator to sign in.",
       primary_color:"#ffffff",accent_color:"#ffff00",support_email:"support@example.test",
     })}}));
-  app.get("/api/brands/:slug/assets/:kind",(req,res)=>res.type("svg").send(
+  let faviconFixture="valid";
+  app.get("/api/brands/:slug/assets/:kind",(req,res)=>{
+    if(req.params.kind==="favicon" && faviconFixture==="missing")return res.sendStatus(404);
+    if(req.params.kind==="favicon" && faviconFixture==="invalid")return res.type("png").send("invalid image");
+    return res.type("svg").send(
     req.params.slug==="auth-asset-wide"||req.params.slug==="auth-asset-tall"
       ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${req.params.slug==="auth-asset-wide"?"192 36":"36 192"}"><rect width="100%" height="100%" rx="8" fill="#2057b5"/></svg>`
       : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><circle cx="18" cy="18" r="14" fill="${req.params.kind==="dark-logo"?"#9cbdff":"#2057b5"}"/></svg>`
-  ));
+    );
+  });
   let hostLookup="ready";
   app.get("/api/brands/host/:hostname",(_req,res)=>{
     if(hostLookup==="fail")return res.sendStatus(503);
@@ -248,7 +253,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     state:"open",deliveryStatus:"smtp_disabled",expiresAt:"2027-01-01T00:00:00Z",
   }}));
   const resellerFixture={id:"8",display_name:"Fixture Reseller",legal_name:"Fixture Reseller Ltd",slug:"fixture-reseller",status:"active"};
-  app.get("/api/platform/resellers",(_req,res)=>res.json({items:[resellerFixture],pagination:{limit:10,offset:0,hasMore:false}}));
+  app.get("/api/platform/resellers",(req,res)=>res.json({items:[resellerFixture],pagination:{
+    limit:10,offset:Number(req.query.offset)||0,hasMore:!!process.env.SNA_BATCH_G_CONTINUATION&&!Number(req.query.offset),
+  }}));
   app.get("/api/platform/resellers/8",(_req,res)=>res.json({
     reseller:resellerFixture,counts:{total:1,suspended:0},inventory:{total:2,ready_available:1,unverified:1},
     admins:[],audit:[],brand:null,domain:null,
@@ -592,12 +599,95 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if(process.env.SNA_BATCH_G_CONTINUATION){
+      const directory=process.env.SNA_BATCH_G_CONTINUATION;
+      const defaultIcons="document.querySelectorAll('link[data-default-favicon][rel=icon]').length===3";
+      const brandedIcon="document.querySelector('link[rel=icon]')?.href.includes('/brands/fleetorbit/assets/favicon')";
+      const capture=async name=>{
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(directory,name+".png"),Buffer.from(data,"base64"));
+      };
+      await go("/login"); await loginPage();
+      assert.ok(await ev(defaultIcons));
+      const assets=await cdp("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:`Promise.all(
+        [...document.querySelectorAll('link[data-default-favicon],link[rel=apple-touch-icon]')].map(async link=>{
+          const response=await fetch(link.href);
+          const bitmap=await createImageBitmap(await response.blob());
+          return [response.status,bitmap.width,bitmap.height,link.sizes.value];
+        }))`});
+      assert.deepEqual(assets.result.value,[[200,32,32,"32x32"],[200,16,16,"16x16"],[200,512,512,"512x512"],[200,180,180,"180x180"]]);
+      for(const mode of ["missing","invalid","valid"]){
+        faviconFixture=mode;
+        await go("/r/fleetorbit/login?favicon="+mode);
+        await wait("branded login",`location.search==='?favicon=${mode}' && document.title==='fleetorbit | SNA Fleet Management'`);
+        if(mode==="valid")await wait("decoded branded favicon",brandedIcon);
+        else{
+          await wait("custom favicon requested","performance.getEntriesByType('resource').some(entry=>entry.name.includes('/assets/favicon'))");
+          assert.ok(await ev(defaultIcons));
+        }
+      }
+      await go("/r/fleetorbit/activate-admin");
+      await wait("branded activation favicon",at("/r/fleetorbit/activate-admin")+" && "+brandedIcon);
+      await go("/login"); await wait("default branding",at("/login")+" && "+defaultIcons);
+      tenantBrand={...fixtureBrand("fleetorbit"),display_name:"FleetOrbit"};
+      profiles.tenant={...profiles.tenant,customerType:"business",resellerSlug:"fleetorbit",role:"tenant_admin"};
+      await seed("tenant"); await go("/vehicles"); await wait("associated customer favicon",brandedIcon);
+      await clickLogout(); await signedOut("/r/fleetorbit/login"); await wait("branded logout destination",brandedIcon);
+      tenantBrand=null;
+      profiles.tenant={...profiles.tenant,resellerSlug:null};
+      await seed("tenant"); await go("/vehicles"); await wait("direct customer branding",at("/vehicles")+" && "+defaultIcons);
+      await clickLogout(); await signedOut("/login");
+      inventoryDevice={id:"10"};
+      const routes=[
+        ["platform","platform","/platform/resellers"],
+        ["reseller","reseller","/reseller/inventory"],
+        ["business","tenant","/vehicles"],
+        ["personal","tenant","/vehicles"],
+      ];
+      for(const [workspace,kind,route] of routes){
+        if(kind==="tenant")profiles.tenant={...profiles.tenant,customerType:workspace};
+        await seed(kind); await go(route);
+        await wait("workspace "+workspace,at(route)+" && !!document.querySelector('.workspace-content .ds-button')");
+        if(workspace==="platform")await wait("reseller results","!!document.querySelector('.ds-results-stack .ds-pagination')");
+        for(const [width,height] of [[1366,768],[390,844]])for(const theme of ["light","dark"]){
+          await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+          await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+            select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+          await wait("viewport and theme",`innerWidth===${width} && document.documentElement.dataset.theme==='${theme}'`);
+          const metrics=await ev(`(()=>{
+            const content=document.querySelector('.workspace-content');
+            const nav=document.querySelector('.ds-results-stack .ds-pagination');
+            if(!nav)return {fits:content.scrollWidth<=content.clientWidth};
+            const table=document.querySelector('.ds-results-stack .ds-table-frame');
+            const [previous,next]=[...nav.querySelectorAll('button')].filter(button=>/^(Previous|Next)$/.test(button.textContent));
+            const create=[...document.querySelectorAll('button')].find(button=>button.textContent==='Create reseller');
+            return {fits:content.scrollWidth<=content.clientWidth, gap:nav.getBoundingClientRect().top-table.getBoundingClientRect().bottom,
+              previousDisabled:previous.disabled,nextEnabled:!next.disabled,border:getComputedStyle(next).borderTopWidth,
+              primary:create.dataset.variant, sameHeight:previous.offsetHeight===next.offsetHeight};
+          })()`);
+          assert.ok(metrics.fits,JSON.stringify({workspace,width,theme,metrics}));
+          if(workspace==="platform")assert.deepEqual(metrics,{fits:true,gap:16,previousDisabled:true,nextEnabled:true,border:"1px",primary:"primary",sameHeight:true});
+          await ev("window.scrollTo(0,0)");
+          await capture(`${workspace}-${theme}-${width}x${height}`);
+          if(workspace==="platform"){
+            await ev("document.querySelector('.ds-results-stack .ds-pagination').scrollIntoView({block:'end'})");
+            await capture(`platform-results-${theme}-${width}x${height}`);
+          }
+        }
+        if(workspace==="platform"){
+          await ev("[...document.querySelectorAll('.ds-pagination button')].find(button=>button.textContent==='Next').click()");
+          await wait("pagination advanced","document.querySelector('.ds-pagination').textContent.includes('Page 2')");
+        }
+        await clickLogout(); await loginPage();
+      }
+      return;
+    }
     if(process.env.SNA_SIDEBAR_REGRESSION){
       await go("/login");
       await loginPage();
       assert.equal(await ev("document.title"),"SNA Fleet Management","Generic login uses the SNA Fleet title");
-      assert.equal(await ev("document.querySelector('link[rel=icon]').href.endsWith('/sna-fleet-favicon.png')"),true,"Generic login uses the SNA Fleet favicon");
-      const faviconLoaded=await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(true);image.onerror=()=>resolve(false);image.src='/sna-fleet-favicon.png';})",awaitPromise:true,returnByValue:true});
+      assert.equal(await ev("document.querySelector('link[rel=icon]').href.endsWith('/sna-favicon-32.png')"),true,"Generic login uses the SNA Fleet favicon");
+      const faviconLoaded=await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(true);image.onerror=()=>resolve(false);image.src='/sna-favicon-32.png';})",awaitPromise:true,returnByValue:true});
       assert.equal(faviconLoaded.result.value,true,"Default SNA favicon resource loads");
       const setTheme=async theme=>ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
         if(select){select.value=${JSON.stringify(theme)};select.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
@@ -939,10 +1029,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       const customerPath=`/r/${slug}/login`,adminPath=`/r/${slug}/reseller/login`;
       await go(customerPath);
       await wait("customer branding "+slug,`document.title===${JSON.stringify(slug+" | SNA Fleet Management")}`);
-      assert.equal(await ev(slug==="fleetorbit"
+      await wait("favicon for "+slug,slug==="fleetorbit"
         ? "document.querySelector('link[rel=icon]').href.includes('/brands/fleetorbit/assets/favicon')"
-        : "document.querySelector('link[rel=icon]').href.endsWith('/sna-fleet-favicon.png')"),
-        true, slug==="fleetorbit"?"Resolved reseller favicon loads":"Missing branded favicon falls back to SNA Fleet");
+        : "document.querySelector('link[rel=icon]').href.endsWith('/sna-favicon-32.png')");
       assert.equal(await ev(platformLoginLink),false);
       await wait("branded administrator link "+slug,`!!document.querySelector('a[href="${adminPath}"]')`);
       await clickLoginLink("Reseller Administrator Login");

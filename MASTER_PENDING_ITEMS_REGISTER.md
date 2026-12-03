@@ -4,19 +4,19 @@
 
 **Step 43.5.9.4 · Cycle 2 delivered and retained by product owner decision.** Further authentication visual refinement is halted. Full visual fidelity was not accepted and is deferred under ENH-AUTH-01. The latest reported combined browser regression passed under the lower-resource Chrome configuration. UI-REG-01 is closed and accepted. Step 43.5.9.5 is completed and accepted. Step 43.5.10 is in progress. Its implementation and review remain open.
 
-Step 43.5.10 (Global Standardization) was formally closed and accepted on 3 December 2026 within the recovered and authorized implementation scope. The historical closure and all completed implementation, acceptance evidence and the 70-test corrected baseline are preserved. The acceptance was subsequently reopened following product-owner inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted. Batch G — Cross-Module Visual Consistency and Layout Optimization — is authorized. The forthcoming Batch G instructions define its corrective scope; no visual finding or implementation is assumed before those instructions.
+Step 43.5.10 (Global Standardization) was formally closed and accepted on 3 December 2026 within the recovered and authorized implementation scope. The historical closure and all completed implementation, acceptance evidence and the 70-test corrected baseline are preserved. The acceptance was subsequently reopened following product-owner inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted. Batch G — Cross-Module Visual Consistency and Layout Optimization — was authorized after reopening. The office continuation refined shared controls, directory spacing and approved local favicons. On 3 December 2026 the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 are Closed — Accepted.** Step 43.5.11 is pending scope reconciliation and product-owner authorization.
 
-The accepted unique baseline remains 70 passed, 0 failed, 0 skipped: 22 frontend unit, 18 backend unit, 7 Auth PostgreSQL, 15 Platform PostgreSQL, 6 GPS PostgreSQL, 1 consolidated Chrome and 1 dedicated UI-REG-01 Chrome. Residual visual usability acceptance remains tied to the reopened Step 43.5.10 work; Step 43.5.12 remains the later consolidated visual/usability checkpoint.
+The accepted unique baseline remains 70 passed, 0 failed, 0 skipped: 22 frontend unit, 18 backend unit, 7 Auth PostgreSQL, 15 Platform PostgreSQL, 6 GPS PostgreSQL, 1 consolidated Chrome and 1 dedicated UI-REG-01 Chrome. Actual browser-tab favicon appearance and consolidated visual and usability acceptance carry forward to Step 43.5.12. The impact-based testing policy remains effective from Step 43.5.11.
 
 Formal closure remains for explicit owner approval. Record the disposition of 43.5.9.4 as delivered with fidelity deferred, confirm whether AUTH-R12 and AUTH-V02-12 can carry forward without holding formal closure, and authorize the next work separately. Retention is neither visual acceptance nor a Git checkpoint commit. Preserve the approved mockups, Cycle 2 evidence and this handoff.
 
 ### Approved strategy and roadmap
 
-On 2 December 2026 the owner approved **Option B** and **Step 43.6 ? Comprehensive Operational Feature Expansion**, between Step 43.5 and Step 43.7. See the [approved roadmap](ROADMAP.md) for the sequence, preliminary workstreams, release priority framework and pilot gates. UI-REG-01 is complete. Step 43.5.10 is reopened following product-owner visual findings, while the historical closure and completed work remain documented. The register retains **77 historical references, 35 Fleetile references, and one newly identified UI defect**; roadmap approval does not alter item status or assign individual launch priorities.
+On 2 December 2026 the owner approved **Option B** and **Step 43.6 ? Comprehensive Operational Feature Expansion**, between Step 43.5 and Step 43.7. See the [approved roadmap](ROADMAP.md) for the sequence, preliminary workstreams, release priority framework and pilot gates. UI-REG-01 is complete. Step 43.5.10 was reopened following product-owner visual findings and is now Closed — Accepted after the Batch G corrective continuation. The register retains **77 historical references, 35 Fleetile references, and one newly identified UI defect**; roadmap approval does not alter item status or assign individual launch priorities.
 
 ### Register totals
 
-The register has **116 rows** after adding one approved vehicle-imagery roadmap reference, one approved Oracle Cloud demo checkpoint reference, and the reopened Batch G authorization. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
+The register has **119 rows** including the demo email decision and two Batch G technical-debt trackers. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
 
 | Group | Rows |
 |---|---:|
@@ -25,22 +25,23 @@ The register has **116 rows** after adding one approved vehicle-imagery roadmap 
 | Consolidated UX | 19 |
 | Global standardization, CV and Finance | 16 |
 | Authentication and next gate | 7 |
-| Historical deferred work and roadmap | 19 |
+| Historical deferred work and roadmap | 22 |
 | Verification | 5 |
 | Fleetile assessment | 35 |
 
 | Status | Rows |
 |---|---:|
 | Open | 11 |
-| Deferred | 13 |
+| Deferred | 14 |
 | Partially implemented | 25 |
-| Implemented — verification pending | 3 |
+| Implemented — verification pending | 2 |
 | Implemented — acceptance pending | 0 |
-| Blocked | 1 |
-| Closed — accepted | 19 |
+| Blocked | 2 |
+| Closed — accepted | 20 |
 | Closed — not a defect | 1 |
 | Requires reconciliation | 20 |
 | Implemented | 3 |
+| Approved — Pending Implementation | 1 |
 | Missing | 17 |
 | Requires investigation | 3 |
 
@@ -98,7 +99,7 @@ Update this register at each checkpoint. Keep original IDs, cross-link duplicate
 | UX11 | GPS history | Unconfirmed → Owner decision / 43.5.11 | Partially implemented | Platform attempt history and reseller history exist. Remaining original layout acceptance and BUG-01/02 separator repros require recovery before closure. |
 | UX12 | System Health | Unconfirmed → Unconfirmed | Partially implemented | PlatformHealth and 018 describe independent probes. Confirm current status and historical failures are clearly separate and timestamps are understandable. UI-IMP-05. |
 | UX13 | Active navigation | Unconfirmed → Batch G / 43.5.10 | Implemented for recovered module navigation | Sidebar creation actions removed from Platform and Reseller; Customers remains active on directory, creation and customer detail. Nested routes use parent-module resolution and breadcrumbs. Remaining full mobile route sweep stays in Chrome evidence. |
-| UX14 | Footer and favicon | Unconfirmed → Batch G / 43.5.10 | Implemented and verified for the recovered scope | Default SNA favicon, reseller favicon resolution/fallback and browser titles are standardized in `index.html` and `BrandProvider.jsx`; logout and branding transitions remain browser-verified. Remaining platform handset and complete asset matrix limitations stay in scope evidence. |
+| UX14 | Footer and favicon | Unconfirmed → Batch G / 43.5.10 | Implemented and verified for the recovered scope | Default SNA favicon, reseller favicon resolution/fallback and browser titles are standardized in `index.html` and `BrandProvider.jsx`; logout and branding transitions remain browser-verified. Actual browser-tab favicon appearance carries forward to Step 43.5.12. Remaining platform handset and complete asset matrix limitations stay in scope evidence. |
 | UX15 | Dashboard language | Unconfirmed → Unconfirmed (related global work in 43.5.10) | Partially implemented | Customer dashboards and design-system formatters provide local examples. Verify terminology and singular/plural language across workspaces. BUG-03, UX16. |
 | UX16 | Global visual/copy consistency | Unconfirmed → 43.5.10 | Partially implemented | Known templates and primitives cover selected screens. Verify a workspace-wide review against all GS categories. |
 | UX17 | Map enhancement | Unconfirmed → Advanced Live Tracking investigation | Deferred | Owner brief identifies a deferred map item only. Recover original text, dependencies and acceptance criteria before Step 43.6 planning. |
@@ -125,7 +126,7 @@ The product owner confirmed the implementation scope for GS01 through GS12 in th
 | GS10 | Typography | Owner-approved Step 43.5.10 scope | Closed — accepted | Product-owner acceptance, 3 December 2026. Heading, description, label, status and representative dashboard copy are standardized for the recovered scope. Authentication and historical catalog/type exceptions remain deferred. |
 | GS11 | Loading, error and success | Owner-approved Step 43.5.10 scope | Closed — accepted | Product-owner acceptance, 3 December 2026. Loading, retry, empty and outcome patterns cover representative read/mutation routes. A successful committed alert mutation followed by reload failure reports separate warning feedback, not failed-mutation feedback. |
 | GS12 | Spacing | Owner-approved Step 43.5.10 scope | Closed — accepted | Product-owner acceptance, 3 December 2026. Shared page, panel, filter, form, table, card, drawer and action spacing is accepted for the recovered scope. Purpose-specific tracking, authentication and printable layouts remain preserved. |
-| Batch G | Cross-module visual consistency and layout optimization | Owner-authorized reopened Step 43.5.10 scope | Implemented — verification pending | Corrected module-oriented sidebar navigation, canonical `/platform/customers` and `/platform/customers/:id` frontend routing, Reseller customer creation routing, parent-module highlighting, full-width structured GPS inventory, human-readable operation durations, compact audit table layout, creation form hierarchy and SNA/reseller favicon/title branding. Before/after browser captures, Chrome and UI-REG evidence are recorded. Acceptance remains pending. |
+| Batch G | Cross-module visual consistency and layout optimization | Owner-authorized reopened Step 43.5.10 scope | Closed — Accepted | Corrected module-oriented sidebar navigation, canonical `/platform/customers` and `/platform/customers/:id` frontend routing, Reseller customer creation routing, parent-module highlighting, full-width structured GPS inventory, human-readable operation durations, compact audit table layout, creation form hierarchy and SNA/reseller favicon/title branding. Before/after browser captures, Chrome and UI-REG evidence are recorded. The office continuation verified shared buttons, 16 px reseller directory pagination spacing and approved local favicon transitions. Product-owner acceptance recorded on 3 December 2026 for the implemented and verified scope. Actual browser-tab favicon appearance and consolidated visual and usability acceptance carry forward to Step 43.5.12. |
 | CV06 | Global headers | Unconfirmed → 43.5.10 | Closed — accepted | Product-owner acceptance, 3 December 2026. Global page headers accepted for the recovered scope. Consolidated visual and usability acceptance remains at Step 43.5.12. See [Batch A evidence](STEP_43_5_10_EVIDENCE.md#batch-a-gate-result). |
 | CV series, other IDs unrecovered | Historical gap | Unconfirmed → Unconfirmed | Requires reconciliation | No other CV identifier or exact wording located. Recover the source register. Preserve workspace-specific identity and shared sidebar branding while distinguishing CV06 from UI-REG-01. |
 | Finance navigation separation, original ID unrecovered | Navigation enhancement | Unconfirmed → Unconfirmed | Partially implemented | BillingPage and billing modules provide overview, plans, subscriptions and invoices. Recover assigned step and verify five deliberate navigation destinations and permission scope, including Payments. Related billing mutation verification and UX13. |
@@ -190,7 +191,10 @@ These are the historical design and verification requirements referenced by ENH-
 | iOS application | Product development | Unconfirmed → Step 43.7 | Deferred | Confirm original roadmap placement, supported devices, sign-in/branding behavior and release acceptance. Reuse the shared backend vehicle imagery hierarchy and catalog rather than maintaining a separate mobile catalog. Physical handset verification of the web app is separate. |
 | Production infrastructure planning | Architecture | Unconfirmed → Related to Step 46, assignment unconfirmed | Open | Agree topology, operations responsibilities, capacity, backups, observability and recovery. 016 documents deployment routing/TLS dependencies. |
 | IMG-CATALOG-01 | Vehicle imagery roadmap | Owner-approved Step 43.6 P2 scope → Step 43.6 | Deferred | Lightweight intelligent central catalog, make/model/generation matching, category illustrations, Platform Administrator management and customer-image override. Resolution order: authorized upload, catalog match, category illustration, generic fallback. Legal assets and PKR 0 recurring target. Comprehensive global exact coverage remains post-launch. |
-| ORACLE-DEMO-01 | Oracle Cloud demo checkpoint | Owner-approved revised deployment sequence → Before Step 43.6 | Open | Internal Oracle Cloud demo only. Target PKR 0 through Always Free capacity and applicable allowances. No paid infrastructure or cloud provisioning authorized in Batch F. Networking remains pending and no instance is considered provisioned. |
+| ORACLE-DEMO-01 | Oracle Cloud demo checkpoint | Owner-approved sequence → After Step 43.5, before Step 43.6 | Blocked | Owner reports Mumbai VCN, Internet Gateway, route table, security list and public subnet provisioned and SSH RSA key generated. VM.Standard.A1.Flex, 2 OCPUs, 12 GB RAM, 50 GB boot, Ubuntu 24.04 ARM64 launch blocked by capacity. No confirmed instance or IP. SSH and software installation pending. Approved retry ceiling is 48 attempts at 15-minute intervals with existing networking, execution unconfirmed. PKR 0 target depends on eligibility, allowances and capacity. No paid infrastructure authorized. |
+| SMTP-DEMO-01 | Email infrastructure | Owner-approved decision → Demo deployment checkpoint | Approved — Pending Implementation | Separate Brevo account using another registration email, dedicated fleet credentials, established Cloudflare DNS and routing approach, SPF/DKIM/DMARC and SMTP or HTTPS API as hosting permits. Preserve existing SNA Technologies mail. Sender domain and address unresolved. PKR 0 target depends on eligibility and usage allowances. |
+| Batch G Tailwind editor suggestions | Technical debt | 43.5.10 Batch G → Unassigned | Deferred | Owner observed approximately 31 canonical-class suggestions such as break-words versus wrap-break-word. Purely stylistic suggestions are non-blocking and distinct from compilation, accessibility, security and functional defects. |
+| Batch G home fixture cleanup | Test infrastructure cleanup | 43.5.10 Batch G → Home PC | Open | Git-excluded .tmp-batch-g-pg/ remains pending cleanup on the home PC. The office continuation leaves it alone. |
 | AutoTel operational feature parity | Product assessment | Unconfirmed → Unconfirmed | Open | Recover comparison scope and reconcile confirmed workflows with Fleetile and independent SNA requirements before finalizing Step 43.6. Detailed placement and release priority remain unassigned. |
 | Production hostname routing/proxy/TLS | Deployment dependency | 42 → 46 | Deferred | Additional finding explicitly documented in 016. Verify real hostname routing and TLS, correct tenant presentation and revoked/pending domain behavior. Related AU-F03, Step 46. |
 | Step 42.5 owner-approved provider verification | Operational verification | 42.5 → 42.5 verification | Blocked | Additional finding from 017. Verify disposable provisioning/reuse, controlled conflicts and retries, readiness, tenant scope, trusted telemetry cutoffs and polling lifecycle. Depends on owner approval and a disposable provider. Office Traccar was unavailable in prior verification. |
