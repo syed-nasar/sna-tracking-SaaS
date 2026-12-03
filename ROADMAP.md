@@ -26,9 +26,19 @@ The revised deployment sequence is:
 6. Step 45 Comprehensive UAT.
 7. Step 46 Production Deployment.
 
-## Step 43.5.11 scope recovery
+## Step 43.5.11 Responsive Layouts and Accessibility
 
-No exact Step 43.5.11 title or approved implementation scope is recoverable from the tracked roadmap, register, evidence, or reachable documentation history. UX02, UX03, UX07–UX09, UX11 and UX19 in the register are candidate or owner-decision references. Their original Step 43.5.11 assignments and acceptance criteria remain unrecovered. Step 43.5.11 is pending scope reconciliation and product-owner authorization. It has not started. Step 43.5.12 retains consolidated product-owner visual and usability acceptance, including actual browser-tab favicon appearance. Step 43.5.13 remains subject to separate approval.
+The product owner confirmed the historical title and authorized a focused remediation milestone on 3 December 2026. Review representative mobile, tablet, desktop and short-height layouts, zoom/reflow, keyboard navigation, focus, semantic controls and visual accessibility across Platform, Reseller, Business and Personal workspaces. Target applicable WCAG 2.2 AA criteria. Credit accepted Step 43.5.10 and UI-REG-01 work and preserve authorization, branding and existing operational behavior.
+
+The original detailed criteria for UX02, UX03, UX07–UX09, UX11 and UX19 remain unrecovered. The current authorization covers responsive and accessibility gaps in applicable workflows. Broader redesign and recovery requirements remain in the register. On 3 December 2026 the product owner accepted the implemented and verified scope. **Step 43.5.11 is Closed — Accepted.** Step 43.5.12 subsequently closed with product-owner acceptance. See [Step 43.5.11 evidence](STEP_43_5_11_EVIDENCE.md).
+
+## Step 43.5.12 consolidated visual and usability acceptance
+
+The consolidated office cycle passed targeted and broader browser configurations, the native login zoom check, frontend and backend unit suites, and all three isolated PostgreSQL integration suites. The Audit Logs word-wrap issue was corrected and verified with a targeted follow-up in both themes. The product owner passed all 10 manual checks, including the actual default SNA browser-tab symbol and the TrackNova fallback. Custom reseller favicon coverage remains automated. The final Live Tracking count wording and Reseller Dashboard self-link corrections passed focused Chrome verification. Minor breadcrumb truncation is deferred. Physical devices, screen readers, live GPS and comprehensive accessibility auditing remain outside the verified scope. **Step 43.5.12 is Closed — Accepted.** See [consolidated evidence and manual results](STEP_43_5_12_EVIDENCE.md).
+
+## Step 43.5.13 final Git review and publication
+
+**Step 43.5 — Enterprise UI/UX Modernization is Closed — Accepted** within the implemented and verified scope. Final acceptance included all 10 manual checks and 76 passing TAP results representing 71 de-duplicated registered results, with zero failures or skips in the final runs. Approved deferrals and unresolved requirements remain in the register. The product owner authorized Step 43.5.13 — Final Git Review, Commit and Push. Publication is complete upon verification that local and GitHub main point to the reviewed commit. The Oracle Cloud demo deployment checkpoint is next, pending separate authorization.
 
 ## Demo deployment checkpoint
 
@@ -40,7 +50,7 @@ UI-REG-01 and Step 43.5.9.5 are closed and accepted. Step 43.5.10 (Global Standa
 
 ## Step 43.5.10 formal closure
 
-On 3 December 2026, the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 — Global Standardization are Closed — Accepted.** The original acceptance, subsequent reopening and corrective continuation remain part of the historical record. Outstanding and deferred items retain their recorded placement. Step 43.5.11 and later milestones have not started.
+On 3 December 2026, the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 — Global Standardization are Closed — Accepted.** The original acceptance, subsequent reopening and corrective continuation remain part of the historical record. Outstanding and deferred items retain their recorded placement.
 
 Batch G corrective implementation now includes:
 
@@ -65,7 +75,7 @@ The product owner approved this policy on 28 November 2026 and reaffirmed it at 
 
 ### Impact-based automated verification
 
-Effective from Step 43.5.11. The owner also authorized targeted verification for the remaining Batch G corrections.
+Effective from Step 43.5.11 and applied successfully during that milestone. The frontend changes received targeted browser and unit checks, build, lint and syntax verification, and a consolidated frontend Chrome run for closure. Unaffected backend and PostgreSQL suites were outside the verification impact. The owner also authorized targeted verification for the remaining Batch G corrections.
 
 | Change category | Required verification |
 |---|---|

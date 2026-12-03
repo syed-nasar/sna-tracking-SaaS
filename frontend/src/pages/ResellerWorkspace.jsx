@@ -326,7 +326,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const data=main?.data;
   const content=<main className={platform?"mx-auto grid max-w-6xl gap-4 p-4 sm:p-6":
     `reseller-page mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6 ${detailUrl&&!settings?"reseller-dashboard-page":""}`}>
-    {(customer||detailUrl)&&<BackLink to={platform?"/platform/resellers":customer?"/reseller/customers":"/reseller/dashboard"}>
+    {(customer||(detailUrl&&(platform||settings)))&&<BackLink to={platform?"/platform/resellers":customer?"/reseller/customers":"/reseller/dashboard"}>
       {platform?"Back to Reseller Directory":customer?"Back to Customer Directory":"Back to Reseller Dashboard"}
     </BackLink>}
     <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller Details":"Reseller Dashboard"}

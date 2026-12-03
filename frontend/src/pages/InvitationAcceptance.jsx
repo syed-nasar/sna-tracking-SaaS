@@ -30,6 +30,7 @@ export default function InvitationAcceptance({reseller=false}) {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [invalidField, setInvalidField] = useState(null);
   const [success, setSuccess] = useState(false);
 
   const handleChange = (event) => {
@@ -41,6 +42,7 @@ export default function InvitationAcceptance({reseller=false}) {
     }));
 
     setError("");
+    setInvalidField(null);
   };
 
   const handleSubmit = async (event) => {
@@ -49,28 +51,34 @@ export default function InvitationAcceptance({reseller=false}) {
     if (loading || !brandReady) return;
 
     setError("");
+    setInvalidField(null);
+    function fieldError(name, message) {
+      setError(message);
+      setInvalidField(name);
+      event.currentTarget.elements.namedItem(name)?.focus();
+    }
 
     const token = form.token.trim();
 
     if (!/^[a-f0-9]{64}$/.test(token)) {
-      setError("Enter a valid 64-character invitation token.");
+      fieldError("token", "Enter a valid 64-character invitation token.");
       return;
     }
 
     if (form.password.length < 12) {
-      setError("Password must contain at least 12 characters.");
+      fieldError("password", "Password must contain at least 12 characters.");
       return;
     }
 
     if (
       new TextEncoder().encode(form.password).length > 72
     ) {
-      setError("Password must not exceed 72 UTF-8 bytes.");
+      fieldError("password", "Password must not exceed 72 UTF-8 bytes.");
       return;
     }
 
     if (form.password !== form.confirmPassword) {
-      setError("Passwords do not match.");
+      fieldError("confirmPassword", "Passwords do not match.");
       return;
     }
 
@@ -131,18 +139,23 @@ export default function InvitationAcceptance({reseller=false}) {
         <label htmlFor="token">Invitation Token</label>
         <textarea id="token" name="token" required rows={2} spellCheck={false} autoComplete="off"
           value={form.token} onChange={handleChange} placeholder="Paste your invitation token"
-          aria-describedby="invitation-guidance" disabled={loading} />
+          aria-invalid={invalidField === "token" || undefined}
+          aria-describedby={invalidField === "token" ? "invitation-guidance invitation-error" : "invitation-guidance"} disabled={loading} />
         <p className="auth-guidance" id="invitation-guidance">Invitation tokens expire after 24 hours and work once.
           To recover a cleared token, reopen your invitation link or paste it here.</p>
       </div>
       <AuthField id="password" name="password" label="New Password" password icon={LockKeyhole} required minLength={12}
+        aria-invalid={invalidField === "password" || undefined}
+        aria-describedby={invalidField === "password" ? "invitation-error" : undefined}
         autoComplete="new-password" value={form.password} onChange={handleChange} disabled={loading}
         placeholder="Minimum 12 characters" />
       <AuthField id="confirmPassword" name="confirmPassword" label="Confirm Password" password icon={LockKeyhole} required minLength={12}
+        aria-invalid={invalidField === "confirmPassword" || undefined}
+        aria-describedby={invalidField === "confirmPassword" ? "invitation-error" : undefined}
         autoComplete="new-password" value={form.confirmPassword} onChange={handleChange} disabled={loading}
         placeholder="Re-enter your password" />
       <AuthBrandFeedback {...resolution} />
-      {error && <p className="auth-error" role="alert">{error}</p>}
+      {error && <p id="invitation-error" className="auth-error" role="alert">{error}</p>}
       <button type="submit" className="auth-primary" disabled={loading || !brandReady}>
         {loading ? <><LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden="true" />Activating account&hellip;</> :
           <>Activate Account<ArrowRight size={18} aria-hidden="true" /></>}

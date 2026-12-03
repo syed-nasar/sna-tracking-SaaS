@@ -395,7 +395,7 @@ function TrackingWorkspace({personal,brand}) {
       </CustomerPageHeader>
 
       <FleetSummary vehicles={vehicles} loaded={loaded} positionUnavailable={positionUnavailable}/>
-      <p className="tracking-scope">All authorized vehicles{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position")}`:""}. Connectivity and motion are separate.</p>
+      <p className="tracking-scope">All authorized vehicles{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position","vehicles with GPS positions")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position","vehicles without GPS positions")}`:""}. Connectivity and motion are separate.</p>
       {(error||positionError) && <p role="alert" className="tracking-warning">{error||positionError}{error&&loaded?" Showing the last successful vehicle data.":""}</p>}
 
       <div className="tracking-grid" ref={workspace} data-roster={listOpen} data-expanded={expanded}

@@ -158,6 +158,8 @@ export default function AppShell({ children, title, workspace, workspaceLabel, e
     <dialog id="workspace-navigation-drawer" ref={drawer} aria-label="Workspace Navigation"
       onClick={event => { if (event.target === event.currentTarget) closeDrawer(); }}
       onClose={() => {
+        const focused = document.activeElement;
+        if (focused && focused !== document.body && !drawer.current?.contains(focused) && focused.getClientRects().length) return;
         const target = openDrawer.current?.getClientRects().length ? openDrawer : desktopToggle;
         target.current?.focus();
       }}

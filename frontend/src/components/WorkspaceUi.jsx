@@ -36,7 +36,7 @@ export function MetricCard({ title, value, description, icon: Icon, busy, tone =
         <Icon size={17} aria-hidden="true" />
       </span>}
     </div>
-    {busy ? <p role="status" className="mt-2 h-8 w-16 animate-pulse rounded bg-hover"><span className="sr-only">Loading {title}</span></p>
+    {busy ? <p role="status" className="mt-2 h-8 w-16 motion-safe:animate-pulse rounded bg-hover"><span className="sr-only">Loading {title}</span></p>
       : <p data-value-kind={typeof value === "number" ? "number" : "text"} className="ds-metric-value mt-1 break-words text-2xl font-semibold tracking-tight tabular-nums">{value ?? "Unavailable"}</p>}
     {description && <p className="ds-metric-description mt-1 text-xs text-muted">{description}</p>}
   </Component>;
@@ -85,7 +85,7 @@ export function StateNotice({ children, error = false, loading = false, onRetry 
 }
 
 export function Skeleton({ className = "" }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded bg-hover ${className}`} />;
+  return <div aria-hidden="true" className={`motion-safe:animate-pulse rounded bg-hover ${className}`} />;
 }
 
 export function Modal({ labelId, descriptionId, onClose, busy, children, className = "", placement = "center" }) {

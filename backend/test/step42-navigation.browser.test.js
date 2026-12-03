@@ -100,7 +100,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const notificationQueries=[];
   app.get("/api/alerts/notifications",(req,res)=>{
     notificationQueries.push({...req.query});
-    res.json({items:[]});
+    res.json({items:process.env.SNA_RESPONSIVE_A11Y ? Array.from({length:5},(_,index)=>({
+      id:String(index+1),event_id:String(index+1),vehicle_name:"Fixture vehicle",
+      message:`Notification ${index+1}: ${"longunbrokenidentifier".repeat(5)}`,
+    })) : []});
   });
   let cappedTrackingFences=false;
   const createMapFixtureFences=()=>[
@@ -599,6 +602,186 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if(process.env.SNA_RESPONSIVE_A11Y){
+      const directory=process.env.SNA_RESPONSIVE_A11Y;
+      const results=[];
+      const view=async(width,height)=>{
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await wait("viewport",`innerWidth===${width} && innerHeight===${height}`);
+      };
+      const capture=async name=>{
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(directory,name+".png"),Buffer.from(data,"base64"));
+      };
+      const theme=async value=>{
+        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+          select.value='${value}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("theme",`document.documentElement.dataset.theme==='${value}'`);
+      };
+      const keyboard=async(selector,key,code)=>{
+        const control=`document.querySelector(${JSON.stringify(selector)})`;
+        await wait("keyboard control visible",`!!${control}?.getClientRects().length`);
+        await ev(control+".focus()");
+        assert.ok(await ev(`document.activeElement===${control}`),selector);
+        await cdp("Input.dispatchKeyEvent",{type:"keyDown",key,code:key,windowsVirtualKeyCode:code,
+          text:key==="Enter"?"\r":undefined});
+        await cdp("Input.dispatchKeyEvent",{type:"keyUp",key,code:key,windowsVirtualKeyCode:code});
+      };
+      const geometry=async(label,width,height,mode)=>{
+        await cdp("Runtime.evaluate",{awaitPromise:true,expression:"new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))"});
+        const metrics=await ev(`(()=>{
+          const root=document.documentElement;
+          const main=document.querySelector('.workspace-page main, main.auth-layout');
+          const footer=document.querySelector('.workspace-page footer, .auth-footer');
+          const overflow=root.scrollWidth>root.clientWidth+1
+            ? [...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>root.clientWidth+1 &&
+              !el.closest('.ds-table-frame,.overflow-x-auto,.leaflet-container')).slice(0,12).map(el=>[el.tagName,String(el.className)])
+            : [];
+          const title=document.querySelector('header nav [aria-current="page"]');
+          return {viewport:root.clientWidth,document:root.scrollWidth,heading:!!main?.querySelector('h1'),overflow,
+            titleFits:!title||title.scrollWidth<=title.clientWidth+1,
+            footerFits:!footer||footer.getBoundingClientRect().right<=root.clientWidth+1};
+        })()`);
+        assert.ok(metrics.document<=metrics.viewport+1 && metrics.heading && metrics.footerFits,
+          JSON.stringify({label,width,height,mode,metrics}));
+        if(width<=360)assert.ok(metrics.titleFits,JSON.stringify({label,width,mode,metrics}));
+        results.push({label,width,height,mode,...metrics});
+      };
+      const contrast=async label=>{
+        const ratios=await ev(`(()=>{
+          const shell=document.querySelector('.workspace-shell');
+          const probe=document.createElement('span');
+          shell.append(probe);
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=1;
+          const context=canvas.getContext('2d');
+          function luminance(color){
+            probe.style.color=color;
+            context.fillStyle=getComputedStyle(probe).color;
+            context.fillRect(0,0,1,1);
+            const [r,g,b]=[...context.getImageData(0,0,1,1).data].map(value=>{
+              const s=value/255;
+              return s<=.04045?s/12.92:((s+.055)/1.055)**2.4;
+            });
+            return .2126*r+.7152*g+.0722*b;
+          }
+          const ratio=(a,b)=>{
+            const values=[a,b].map(luminance).sort((first,second)=>second-first);
+            return (values[0]+.05)/(values[1]+.05);
+          };
+          const result={
+            text:ratio('var(--ui-ink)','var(--ui-canvas)'),
+            muted:ratio('var(--ui-muted)','var(--ui-panel)'),
+            primary:ratio('white','var(--ui-action)'),
+            focus:ratio('var(--ui-focus)','var(--ui-panel)')
+          };
+          probe.remove();
+          return result;
+        })()`);
+        assert.ok(ratios.text>=4.5 && ratios.muted>=4.5 && ratios.primary>=4.5 && ratios.focus>=3,
+          JSON.stringify({label,ratios}));
+        results.push({label,contrast:ratios});
+      };
+      const layoutMatrix=[[320,480],[360,640],[390,844],[768,800],[1024,680],[1280,600],[1366,641],[1920,1080]];
+      const roles=[
+        ["platform","platform","/platform/resellers"],
+        ["reseller","reseller","/reseller/customers"],
+        ["business-admin","tenant","/vehicles","tenant_admin"],
+        ["business-manager","tenant","/vehicles","manager"],
+        ["business-viewer","tenant","/vehicles","viewer"],
+        ["personal","tenant","/vehicles","tenant_admin"],
+      ];
+      await go("/login"); await loginPage();
+      unreadCount=124;
+      profiles.reseller={...profiles.reseller,slug:"fleetorbit"};
+      for(const [label,type,route,role] of roles){
+        if(role)profiles.tenant={...profiles.tenant,role,
+          customerType:label==="personal"?"personal":"business",
+          resellerSlug:label==="business-manager"?"fleetorbit":null};
+        tenantBrand=label==="business-manager"?fixtureBrand("fleetorbit"):null;
+        await seed(type); await go(route);
+        await wait("workspace "+label,at(route)+" && !!document.querySelector('.workspace-page main h1')");
+        for(const [width,height] of layoutMatrix)for(const mode of ["light","dark"]){
+          await view(width,height); await theme(mode); await geometry(label,width,height,mode);
+          if(width===390)await contrast(label+"-"+mode);
+          if((width===390&&mode==="dark")||(width===1366&&mode==="light"))
+            await capture(`${label}-${mode}-${width}`);
+        }
+        await view(320,480);
+        await keyboard('[aria-label="Open sidebar"]',"Enter",13);
+        await wait("drawer and initial focus","document.querySelector('.workspace-drawer').matches(':modal') && document.activeElement.getAttribute('aria-label')==='Close navigation'");
+        await keyPress("Tab",9);
+        await wait("tab stays in drawer","document.querySelector('.workspace-drawer').contains(document.activeElement)");
+        await keyPress("Escape",27);
+        await wait("drawer Escape focus return","!document.querySelector('.workspace-drawer').open && document.activeElement.getAttribute('aria-label')==='Open sidebar'");
+        await keyboard('a[href="#workspace-content"]',"Enter",13);
+        await wait("skip target focus","document.activeElement.id==='workspace-content'");
+        if(type==="platform"){
+          await go("/platform/connectivity");
+          const lookup="document.querySelector('main form input[role=combobox]')";
+          await wait("operator filter ready",`!!${lookup}`);
+          await ev(`${lookup}.focus();${lookup}.click()`);
+          await wait("operator results page","!![...document.querySelectorAll('[role=option]')].find(option=>option.textContent==='First Page Operator')");
+          await ev("[...document.querySelectorAll('button')].find(b=>b.textContent==='Next Results').focus()");
+          await keyPress("Escape",27);
+          await wait("Escape from lookup pager restores focus",`document.activeElement===${lookup} && ${lookup}.getAttribute('aria-expanded')==='false'`);
+          await geometry("platform-connectivity",320,480,"dark");
+        }
+        if(type==="tenant"){
+          const bell='summary[aria-label^="Notifications"]';
+          await wait("unread capped notification badge",`document.querySelector('${bell}')?.textContent.includes('99+')`);
+          await keyboard(bell,"Enter",13);
+          await wait("notification panel open","!!document.querySelector('details[open] .workspace-notification-panel')");
+          await wait("notification content","document.querySelectorAll('.workspace-notification-panel li').length===5");
+          assert.ok(await ev(`(()=>{const element=document.querySelector('.workspace-notification-panel'),panel=element.getBoundingClientRect();
+            return panel.left>=0 && panel.right<=document.documentElement.clientWidth && panel.height>0 && panel.bottom<=innerHeight &&
+              element.scrollWidth<=element.clientWidth && element.scrollHeight>element.clientHeight;})()`));
+          await keyPress("Tab",9);
+          await wait("notification history receives focus","document.activeElement.getAttribute('href')==='/notifications'");
+          if(label==="business-manager")await capture("branded-manager-notifications-320");
+          await keyPress("Escape",27);
+          await wait("notification Escape focus return",`document.activeElement===document.querySelector('${bell}') && !document.activeElement.parentElement.open`);
+        }
+        if(label==="business-viewer"){
+          assert.equal(await ev("[...document.querySelectorAll('main button')].some(b=>b.textContent.includes('Add Vehicle'))"),false);
+        }
+        if(label==="business-admin" || label==="personal"){
+          await go("/tracking");
+          await wait("tracking workspace",at("/tracking")+" && !!document.querySelector('.tracking-workspace h1')");
+          await geometry(label+"-tracking",320,480,"dark");
+          await capture(label+"-tracking-dark-320");
+        }
+        await clickLogout(); await loginPage();
+      }
+      await go("/accept-invitation"); await wait("invitation form","!!document.querySelector('#token')");
+      for(const [width,height] of [[320,480],[360,640],[390,844],[1366,641]]){
+        await view(width,height);
+        for(const mode of ["light","dark"]){
+          await ev(`[...document.querySelectorAll('.auth-theme button')].find(b=>b.textContent.trim().toLowerCase()==='${mode}').click()`);
+          await wait("invitation theme",`document.documentElement.dataset.theme==='${mode}'`);
+          await geometry("invitation",width,height,mode);
+        }
+      }
+      await view(360,640);
+      await ev(`(()=>{for(const [id,value] of [["token","invalid"],["password","fixture-password"],["confirmPassword","fixture-password"]]){
+        const field=document.getElementById(id),proto=Object.getPrototypeOf(field);
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(field,value);
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      }})()`);
+      await ev("document.querySelector('.auth-form').requestSubmit()");
+      await wait("invalid invitation field is focused and described",`document.activeElement.id==='token' &&
+        document.activeElement.getAttribute('aria-invalid')==='true' &&
+        document.activeElement.getAttribute('aria-describedby').includes('invitation-error') &&
+        document.querySelector('#invitation-error').textContent.includes('64-character')`);
+      await capture("invitation-field-error-360");
+      await view(390,844);
+      await go("/r/fleetorbit/activate-admin");
+      await wait("branded activation",at("/r/fleetorbit/activate-admin")+" && document.title==='fleetorbit | SNA Fleet Management'");
+      await geometry("branded-activation",390,844,"dark");
+      await capture("branded-activation-dark-390");
+      fs.writeFileSync(path.join(directory,"viewport-metrics.json"),JSON.stringify(results,null,2));
+      return;
+    }
     if(process.env.SNA_BATCH_G_CONTINUATION){
       const directory=process.env.SNA_BATCH_G_CONTINUATION;
       const defaultIcons="document.querySelectorAll('link[data-default-favicon][rel=icon]').length===3";

@@ -66,11 +66,6 @@ export default function AsyncCombobox({ label, value, onChange, search, hint, er
   }
 
   function handleKey(event) {
-    if (event.key === "Escape" && visible) {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    }
     if (event.key === "Enter" && visible) {
       event.preventDefault();
       if (highlighted) choose(highlighted);
@@ -86,11 +81,17 @@ export default function AsyncCombobox({ label, value, onChange, search, hint, er
     }
   }
 
-  return <div className="relative min-w-0" onBlur={event=>{
+  return <div className="relative min-w-0" onKeyDown={event=>{
+    if (event.key !== "Escape" || !visible) return;
+    event.preventDefault();
+    event.stopPropagation();
+    input.current?.focus();
+    close();
+  }} onBlur={event=>{
     if (!event.currentTarget.contains(event.relatedTarget)) close();
   }}>
     <FormField label={label} hint={hint} error={error}>{props=>
-      <input {...props} ref={input} aria-required={required || undefined} className="field-control" role="combobox" aria-autocomplete="list"
+      <input {...props} ref={input} required={required} className="field-control" role="combobox" aria-autocomplete="list"
         aria-expanded={visible} aria-controls={visible ? listId : undefined}
         aria-activedescendant={highlighted ? listId+"-"+active : undefined} autoComplete="off"
         value={draft ?? value?.label ?? ""} maxLength={150} disabled={disabled}
@@ -108,8 +109,7 @@ export default function AsyncCombobox({ label, value, onChange, search, hint, er
       {!options.length && <p role="status" className="px-3 py-2 text-sm text-muted">
         {!current ? "Searching…" : current.error ? "Search is unavailable. Try again." : "No matching records."}
       </p>}
-      {current?.error && <button type="button" className="ds-button m-2" onClick={retry}
-        onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();input.current?.focus();close();}}}>
+      {current?.error && <button type="button" className="ds-button m-2" onClick={retry}>
         Retry Search
       </button>}
       {(offset > 0 || current?.pagination?.hasMore) && <div className="flex flex-wrap gap-2 border-t border-line p-2">
