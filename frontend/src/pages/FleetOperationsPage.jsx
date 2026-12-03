@@ -1,17 +1,20 @@
+import { DataTable } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
-import { Button, Modal, SearchField, StatusBadge } from "../components/WorkspaceUi";
-import { useAuth } from "../context/AuthContext";
+import { Button, Modal, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
 const panel = "min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
 const field = "field-control";
 const action = "control";
-const primary = "rounded-lg bg-action px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
 
 function useFleetDirectory(resource) {
+  const [revision, setRevision] = useState(0);
+  const [completed, setCompleted] = useState(-1);
+  const reading = revision !== completed;
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -20,12 +23,14 @@ function useFleetDirectory(resource) {
   useEffect(() => {
     const controller = new AbortController();
     tenantApi.get(`/fleet/${resource}`, { signal: controller.signal }).then(({ data }) => {
-      if (!controller.signal.aborted) setItems(data);
+      if (!controller.signal.aborted) { setItems(data); setError(""); }
     }).catch((error) => {
       if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load records.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setCompleted(revision);
     });
     return () => controller.abort();
-  }, [resource]);
+  }, [resource, revision]);
 
   async function mutate(method, suffix, body, update, success) {
     setSaving(true);
@@ -44,11 +49,11 @@ function useFleetDirectory(resource) {
     }
   }
 
-  return { items, error, notice, saving, mutate };
+  return { items, error, notice, saving: saving || reading, mutate, refresh: () => setRevision(value => value + 1) };
 }
 
 function Groups({ canManage }) {
-  const { items, error, notice, saving, mutate } = useFleetDirectory("groups");
+  const { items, error, notice, saving, mutate, refresh } = useFleetDirectory("groups");
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState("");
@@ -80,6 +85,7 @@ function Groups({ canManage }) {
   return (
     <section className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Vehicle Groups</h2>
+        <RefreshButton busy={saving} onRefresh={refresh}>Refresh Groups</RefreshButton>
         {canManage && items && <Button variant="primary" onClick={() => setEditing({})}>Create Group</Button>}
       </div>
       {canManage && editing && (
@@ -90,7 +96,7 @@ function Groups({ canManage }) {
             <input className={field} name="name" maxLength={100} required defaultValue={editing?.name ?? ""} />
           </label>
           <div className="flex flex-wrap gap-2">
-            <button className={primary} disabled={saving}>{editing.id ? "Save Group" : "Create Group"}</button>
+            <Button variant="primary" type="submit" disabled={saving}>{editing.id ? "Save Group" : "Create Group"}</Button>
             {editing && <button type="button" className={action} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>}
           </div>
           {error && <p role="alert" className="text-negative">{error}</p>}
@@ -110,7 +116,7 @@ function Groups({ canManage }) {
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 <button className={action} disabled={saving} onClick={() => setEditing(group)}>Edit</button>
-                <button className={action} disabled={saving} onClick={() => setDeleting(group)}>Delete</button>
+                <Button variant="danger" disabled={saving} onClick={() => setDeleting(group)}>Delete</Button>
               </div>
             )}
           </li>
@@ -124,7 +130,7 @@ function Groups({ canManage }) {
             {error && <p role="alert" className="text-negative">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button className={action} disabled={saving} onClick={() => setDeleting(null)}>Cancel</button>
-              <button className="control border-negative-line text-negative" disabled={saving} onClick={remove}>Delete Group</button>
+              <Button variant="danger" disabled={saving} onClick={remove}>Delete Group</Button>
             </div>
           </div>
         </Modal>
@@ -149,7 +155,7 @@ function DriverForm({ driver, saving, onSave, onCancel }) {
         </label>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button className={primary} disabled={saving}>{driver ? "Save driver" : "Create driver"}</button>
+        <Button variant="primary" type="submit" disabled={saving}>{driver ? "Save driver" : "Create driver"}</Button>
         {driver && <button type="button" className={action} disabled={saving} onClick={onCancel}>Cancel</button>}
       </div>
     </form>
@@ -161,6 +167,8 @@ function AssignmentHistory({ driver, onClose }) {
   const [nextCursor, setNextCursor] = useState(null);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
+  const labelId = useId();
+  const request = useRef(null);
   const url = `/fleet/drivers/${driver.id}/assignments`;
 
   useEffect(() => {
@@ -173,49 +181,53 @@ function AssignmentHistory({ driver, onClose }) {
     }).catch((error) => {
       if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load assignment history.");
     });
-    return () => controller.abort();
+    return () => { controller.abort(); request.current?.abort(); };
   }, [url]);
 
   async function loadMore() {
+    if (!nextCursor || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoadingMore(true);
     setError("");
     try {
-      const { data } = await tenantApi.get(url, { params: { before: nextCursor } });
+      const { data } = await tenantApi.get(url, { params: { before: nextCursor }, signal: controller.signal });
+      if (controller.signal.aborted) return;
       setRecords((current) => [...current, ...data.assignments]);
       setNextCursor(data.nextCursor);
     } catch (error) {
-      setError(error.response?.data?.message || "Could not load more assignments.");
+      if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load more assignments.");
     } finally {
-      setLoadingMore(false);
+      request.current = null;
+      if (!controller.signal.aborted) setLoadingMore(false);
     }
   }
 
   return (
-    <section className="space-y-3 rounded-lg border border-line p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="break-words font-semibold">{driver.fullName} assignment history</h3>
-        <button className={action} onClick={onClose}>Close history</button>
-      </div>
-      {error && <p role="alert" className="text-negative">{error}</p>}
-      {!records && !error && <p role="status">Loading history…</p>}
-      {records?.length === 0 && <p className="text-sm text-muted">No assignments yet.</p>}
-      <ul className="divide-y divide-line">
-        {records?.map((entry) => (
-          <li key={entry.id} className="space-y-1 py-2">
-            <p className="break-words font-medium">{entry.vehicleName}</p>
-            <p className="text-sm text-muted">
-              {new Date(entry.startedAt).toLocaleString()} · {entry.endedAt ? new Date(entry.endedAt).toLocaleString() : "Current assignment"}
-            </p>
-          </li>
-        ))}
-      </ul>
-      {nextCursor && <button className={action} disabled={loadingMore} onClick={loadMore}>Load more</button>}
-    </section>
+    <Modal labelId={labelId} onClose={onClose} placement="end">
+      <section className="space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={labelId} className="break-words font-semibold">{driver.fullName} assignment history</h3>
+          <Button autoFocus onClick={onClose}>Close history</Button>
+        </div>
+        {error && <p role="alert" className="text-negative">{error}</p>}
+        {!records && !error && <StateNotice loading>Loading assignment history…</StateNotice>}
+        {records && <DataTable rows={records} label="Vehicle Assignments" rowHeader="Vehicle" empty="No assignments yet."
+          columns={[
+            ["Vehicle",entry=>entry.vehicleName],
+            ["Started",entry=><time dateTime={entry.startedAt}>{new Date(entry.startedAt).toLocaleString()}</time>],
+            ["Ended",entry=>entry.endedAt ? <time dateTime={entry.endedAt}>{new Date(entry.endedAt).toLocaleString()}</time> : "Current assignment"],
+          ]} />}
+        {nextCursor && <Button disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={loadMore}>
+          {loadingMore ? "Loading assignments…" : "Load More Assignments"}
+        </Button>}
+      </section>
+    </Modal>
   );
 }
 
 function Drivers({ canManage }) {
-  const { items, error, notice, saving, mutate } = useFleetDirectory("drivers");
+  const { items, error, notice, saving, mutate, refresh } = useFleetDirectory("drivers");
   const [editing, setEditing] = useState(null);
   const [historyId, setHistoryId] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
@@ -252,6 +264,7 @@ function Drivers({ canManage }) {
   return (
     <section className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Drivers</h2>
+        <RefreshButton busy={saving} onRefresh={refresh}>Refresh Drivers</RefreshButton>
         {canManage && items && <Button variant="primary" onClick={() => setEditing({})}>Add Driver</Button>}
       </div>
       {canManage && editing && (
@@ -279,16 +292,14 @@ function Drivers({ canManage }) {
           <li key={driver.id} className="space-y-2 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 break-words font-medium">{driver.fullName}</span>
-              <StatusBadge tone={driver.isActive ? "positive" : "neutral"}>
-                {driver.isActive ? "Active" : "Inactive"}
-              </StatusBadge>
+              <StatusBadge domain="lifecycle" status={driver.isActive ? "active" : "inactive"} />
             </div>
             {driver.phone && <p className="break-words text-sm text-muted">Phone {driver.phone}</p>}
             {driver.licenseNumber && <p className="break-words text-sm text-muted">License {driver.licenseNumber}</p>}
             <div className="flex flex-wrap gap-2">
               <button className={action} onClick={() => setHistoryId(driver.id)}>Assignment History</button>
               {canManage && <button className={action} disabled={saving} onClick={() => setEditing(driver)}>Edit</button>}
-              {canManage && driver.isActive && <button className={action} disabled={saving} onClick={() => setDeactivating(driver)}>Deactivate</button>}
+              {canManage && driver.isActive && <Button variant="danger" disabled={saving} onClick={() => setDeactivating(driver)}>Deactivate</Button>}
             </div>
           </li>
         ))}
@@ -301,7 +312,7 @@ function Drivers({ canManage }) {
             {error && <p role="alert" className="text-negative">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button className={action} disabled={saving} onClick={() => setDeactivating(null)}>Cancel</button>
-              <button className="control border-caution-line text-caution" disabled={saving} onClick={deactivate}>Deactivate driver</button>
+              <Button variant="danger" disabled={saving} onClick={deactivate}>Deactivate Driver</Button>
             </div>
           </div>
         </Modal>

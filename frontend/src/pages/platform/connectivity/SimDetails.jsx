@@ -1,3 +1,4 @@
+import { Button, StatusBadge } from "../../../components/WorkspaceUi";
 import { date } from "../platform-operations-data";
 import { auditActionLabel } from "../audit-action-label";
 import { useRef, useState } from "react";
@@ -41,16 +42,16 @@ function AssignmentForm({ sim, submit, busy }) {
         <Input name="reason" label="Assignment Reason" maxLength={500} required disabled={busy} />
       )}
       <div className="flex flex-wrap gap-2">
-        {canPlace && <button className={primaryClass} disabled={busy || !selected}>{label}</button>}
+        {canPlace && <Button type="submit" variant={action==="replace"?"danger":"primary"} disabled={busy || !selected}>{label}</Button>}
         {sim.deviceId && (
-          <button type="button" className={buttonClass} disabled={busy} onClick={(event) => {
+          <Button variant="danger" disabled={busy} onClick={(event) => {
             const form = event.currentTarget.form;
             if (!form.reportValidity()) return;
             submit("put", "/assignment", {
               action: "remove", deviceId: sim.deviceId, expectedAssignmentId: sim.assignmentId,
               reason: new FormData(form).get("reason"),
             }, "Remove this SIM from its GPS device?");
-          }}>Remove Assignment</button>
+          }}>Remove Assignment</Button>
         )}
       </div>
       {!canPlace && !sim.deviceId && <p className="text-sm text-muted">This lifecycle does not allow a new assignment.</p>}
@@ -205,7 +206,7 @@ export default function SimDetails({ id, onClose, onChanged }) {
       {sim && <>
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           {[
-            ["Lifecycle", sim.lifecycle], ["Operator", sim.operatorName], ["ICCID", sim.maskedIccid],
+            ["Lifecycle", <StatusBadge domain="lifecycle" status={sim.lifecycle} />], ["Operator", sim.operatorName], ["ICCID", sim.maskedIccid],
             ["IMSI", sim.maskedImsi], ["SIM phone number", sim.maskedMsisdn], ["GPS device", sim.deviceName || (sim.deviceId && `#${sim.deviceId}`)],
             ["Activation date", day(sim.activatedAt)], ["Plan", sim.planName], ["Plan start", day(sim.planStartsAt)],
             ["Planned expiry", day(sim.expiresAt)], ["Days remaining", sim.daysRemaining == null ? "Unrecorded" : Math.max(0, sim.daysRemaining)],

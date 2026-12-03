@@ -1,13 +1,13 @@
+import { Button } from "../components/WorkspaceUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import TenantLayout from "../components/TenantLayout";
 import ThemeSelector from "../components/ThemeSelector";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
-const inputClass = "w-full rounded-lg border border-line-strong bg-canvas px-3 py-2 text-ink";
+const inputClass = "field-control";
 const panelClass = "space-y-4 rounded-xl border border-line bg-panel p-5";
-const buttonClass = "rounded-lg bg-action px-4 py-2 font-semibold text-white disabled:opacity-50";
 
 export default function AccountPage() {
   const { session, logout, refreshTenantProfile } = useAuth();
@@ -109,9 +109,9 @@ export default function AccountPage() {
                 <input className={inputClass} autoComplete="name" required maxLength={150}
                   value={fullName} onChange={(event) => setFullName(event.target.value)} />
               </label>
-              <button className={buttonClass} disabled={savingProfile || !fullName.trim()}>
+              <Button type="submit" variant="primary" disabled={savingProfile || !fullName.trim()}>
                 {savingProfile ? "Saving…" : "Save profile"}
-              </button>
+              </Button>
               {profileResult && (
                 <p role={profileResult.success ? "status" : "alert"}
                   className={profileResult.success ? "text-positive" : "text-negative"}>
@@ -135,7 +135,7 @@ export default function AccountPage() {
                   <span>Confirm New Password</span>
                   <input className={inputClass} name="confirmPassword" type="password" autoComplete="new-password" required />
                 </label>
-                <button className={buttonClass}>{savingPassword ? "Changing…" : "Change Password"}</button>
+                <Button type="submit" variant="primary">{savingPassword ? "Changing…" : "Change Password"}</Button>
               </fieldset>
               {passwordError && <p role="alert" className="text-negative">{passwordError}</p>}
             </form>

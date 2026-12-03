@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { CircleAlert, Search } from "lucide-react";
+import { ArrowLeft, CircleAlert, RefreshCw, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { statusPresentation } from "./design-system-format";
 
@@ -44,26 +44,37 @@ export function MetricCard({ title, value, description, icon: Icon, busy, tone =
 
 export function PageHeader({ title, description, children, compact = false }) {
   return <div className={`ds-page-heading flex flex-wrap items-end justify-between gap-3 ${compact ? "mb-4" : "mb-6"}`}>
-    <div className="min-w-0">
+    <div className="ds-page-heading-copy min-w-0">
       <h1 className="break-words text-(length:--ui-text-heading) font-semibold tracking-tight">{title}</h1>
       {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
     </div>
-    {children}
+    {children && <div className="ds-page-actions">{children}</div>}
   </div>;
 }
 
-export function SearchField({ label, value, onChange, placeholder }) {
-  return <label className="relative block min-w-0">
-    <span className="sr-only">{label}</span>
+export function BackLink({ to, children }) {
+  return <Link to={to}
+    className="mb-1 inline-flex items-center gap-2 text-sm font-medium text-muted transition hover:text-ink">
+    <ArrowLeft size={17} aria-hidden="true" />
+    {children}
+  </Link>;
+}
+
+export function SearchField({ label, value, onChange, placeholder, maxLength, showLabel = false }) {
+  return <label className="grid min-w-0 gap-1 text-sm">
+    <span className={showLabel ? undefined : "sr-only"}>{label}</span>
+    <span className="relative block">
     <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
-    <input type="search" className="field-control ps-9" value={value}
+    <input type="search" className="field-control ps-9" value={value} maxLength={maxLength}
       onChange={(event) => onChange(event.target.value)} placeholder={placeholder || label} />
+    </span>
   </label>;
 }
 
-export function StateNotice({ children, error = false, loading = false }) {
-  if (error) return <div role="alert" className="flex items-start gap-2 rounded-lg border border-negative-line bg-negative-soft p-3 text-sm text-negative">
-    <CircleAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" />{children}
+export function StateNotice({ children, error = false, loading = false, onRetry }) {
+  if (error) return <div role="alert" className="flex flex-wrap items-start gap-2 rounded-lg border border-negative-line bg-negative-soft p-3 text-sm text-negative">
+    <CircleAlert size={17} className="mt-0.5 shrink-0" aria-hidden="true" /><div className="min-w-0 grow">{children}</div>
+    {onRetry && <Button onClick={onRetry}>Retry</Button>}
   </div>;
   if (loading) return <div role="status" className="space-y-2 p-4 text-sm text-muted">
     <span>{children || "Loading…"}</span>
@@ -106,6 +117,14 @@ export function Drawer(props) {
 
 export function Button({ variant = "secondary", type = "button", className = "", ...props }) {
   return <button {...props} type={type} data-variant={variant} className={`ds-button ${className}`} />;
+}
+
+export function RefreshButton({ busy, onRefresh, children = "Refresh" }) {
+  return <Button className="dashboard-refresh ds-refresh" variant="primary" disabled={busy}
+    aria-busy={busy || undefined} onClick={onRefresh}>
+    <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
+    {children}
+  </Button>;
 }
 
 export function IconButton({ label, icon: Icon, ...props }) {

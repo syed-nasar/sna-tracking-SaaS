@@ -27,13 +27,15 @@ export function FilterBar({ children, className = "", ...props }) {
 }
 
 export function DataTable({ columns, rows, empty = "No records found.", rowKey = row => row.id,
-  label = "Results", density = "regular" }) {
+  label = "Results", density = "regular", rowHeader, className = "" }) {
   if (!rows.length) return <StateNotice>{empty}</StateNotice>;
-  return <div className="ds-table-frame max-w-full overflow-x-auto" role="region" tabIndex={0} aria-label={label}>
+  return <div className={`ds-table-frame max-w-full overflow-x-auto ${className}`} role="region" tabIndex={0} aria-label={label}>
     <table className="ds-table w-full text-left text-sm" data-density={density} aria-label={label}>
       <thead className="bg-hover"><tr>{columns.map(([title])=><th key={title} scope="col">{title}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={rowKey(row)} className="border-b border-line">
-        {columns.map(([title,render])=><td key={title}>{render(row)}</td>)}
+        {columns.map(([title,render])=>title===rowHeader
+          ? <th key={title} scope="row" className="font-medium">{render(row)}</th>
+          : <td key={title}>{render(row)}</td>)}
       </tr>)}</tbody>
     </table>
   </div>;

@@ -1,17 +1,17 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, RefreshCw, Users, Wifi, WifiOff } from "lucide-react";
+import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
 import { divIcon } from "leaflet";
 import { Circle, MapContainer, Marker, Polygon, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import "./live-tracking.css";
 
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import TenantLayout from "../components/TenantLayout";
 import FleetGroupFilter from "../components/FleetGroupFilter";
 import VehicleImage from "../components/VehicleImage";
 import CustomerPageHeader from "../components/CustomerPageHeader";
-import { Button, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { Button, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { Pagination } from "../components/EnterpriseUi";
 import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
@@ -43,7 +43,7 @@ function VehicleStatuses({ vehicle, installation = false, inline = false }) {
   const Container = inline?"span":"div";
   return <Container className="tracking-statuses">
     {installation && installed(vehicle) && <StatusBadge tone="neutral">GPS Installed</StatusBadge>}
-    <StatusBadge tone={({online:"positive",offline:"negative"})[connectivity(vehicle)] ?? "neutral"}>{statusOf(vehicle)}</StatusBadge>
+    <StatusBadge domain="connectivity" status={connectivity(vehicle)}>{statusOf(vehicle)}</StatusBadge>
     {connectivity(vehicle)==="online" && <StatusBadge tone={tone}>{motion==="Unknown"?"Motion Unknown":motion}</StatusBadge>}
     {vehicle.position && (vehicle.positionDegraded || !freshPosition(vehicle.position)) && <StatusBadge tone="caution">Last Known</StatusBadge>}
   </Container>;
@@ -390,7 +390,7 @@ function TrackingWorkspace({personal,brand}) {
             <span>Last Successful Refresh</span><time dateTime={lastSuccess ?? undefined}>{lastSuccess?formatTimestamp(lastSuccess):"Awaiting Data"}</time>
           </div></div>
           <label className="tracking-auto"><input type="checkbox" role="switch" checked={automatic} onChange={event=>setAutomatic(event.target.checked)}/>Auto Refresh <small>{automatic?"15 seconds":"Paused"}</small></label>
-          <Button className="dashboard-refresh" variant="primary" onClick={()=>void refresh()} disabled={busy} aria-busy={busy}><RefreshCw size={16} aria-hidden="true" className={busy?"motion-safe:animate-spin":undefined}/>{busy?"Refreshing…":"Refresh"}</Button>
+          <RefreshButton busy={busy} onRefresh={() => void refresh()} />
         </div>
       </CustomerPageHeader>
 
@@ -418,7 +418,7 @@ function TrackingWorkspace({personal,brand}) {
             </div></details>}
             {filtersActive && <Button onClick={clearFilters}>Clear Filters</Button>}
           </div>
-          <div className="tracking-roster-scroll">
+          <div className="tracking-roster-scroll" tabIndex={0} role="region" aria-label="Scrollable Vehicle Roster">
             {busy&&!loaded ? <StateNotice loading>Loading vehicles…</StateNotice> : !loaded&&error ? <StateNotice>Unable to display vehicles. Use Refresh to retry.</StateNotice> :
               !filtered.length ? <StateNotice>{filtersActive?"No vehicles match your search or filters.":personal?
                 `No vehicles available for tracking yet. Contact ${brand?.display_name || "SNA Technologies"} to register your first vehicle.`:"No fleet vehicles available for tracking yet."}</StateNotice> :

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { ChartNoAxesCombined, ClipboardList, Cpu, LayoutDashboard, MapPinned, Receipt, Truck, UserRound, Users } from "lucide-react";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import AppShell from "./AppShell";
 import { Bell, ShieldAlert } from "lucide-react";
 import { detailPaths } from "./workspace-navigation";

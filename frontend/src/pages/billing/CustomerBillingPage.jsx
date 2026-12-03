@@ -1,8 +1,8 @@
 import CustomerPageHeader from "../../components/CustomerPageHeader";
 import { useState } from "react";
-import { Button } from "../../components/WorkspaceUi";
+import { Button, RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import TenantLayout from "../../components/TenantLayout";
-import { useAuth } from "../../context/AuthContext";
+import { useAuth } from "../../context/auth-context";
 import { InvoiceDetails } from "./BillingInvoices";
 import { DataList,Pagination,Panel,ReadState } from "./BillingUi";
 import { money,title,useBillingGet } from "./billing-data";
@@ -21,7 +21,10 @@ export default function CustomerBillingPage() {
   const label = personal ? "My Billing" : "Company Billing";
   return <TenantLayout title={label}>
     <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
-      <CustomerPageHeader title={label} description="Review your subscription, renewal dates, and issued invoices." />
+      <CustomerPageHeader title={label} description="Review your subscription, renewal dates, and issued invoices.">
+        {allowed && <RefreshButton busy={(!subscriptions.data && !subscriptions.error) || (!invoices.data && !invoices.error)}
+          onRefresh={() => { retrySubscription(value => value + 1); retryInvoices(value => value + 1); }} />}
+      </CustomerPageHeader>
       {!allowed ? <Panel><p>Only your account administrator can view billing records.</p></Panel> : <>
         <p className="text-sm text-muted">Online payments are not integrated. Recorded payments appear in each invoice.</p>
         <Panel>
@@ -29,7 +32,7 @@ export default function CustomerBillingPage() {
           <ReadState {...subscriptions} empty={!sub} emptyText="No subscription recorded." />
           {subscriptions.error && <Button onClick={() => retrySubscription(value => value + 1)}>Retry Subscription</Button>}
           {sub && <DataList values={[
-            ["Plan",sub.plan_name],["Status",title(sub.effective_status)],
+            ["Plan",sub.plan_name],["Status",<StatusBadge domain="subscription" status={sub.effective_status}>{title(sub.effective_status)}</StatusBadge>],
             ["Next Billing Date (UTC)",["active","trialing","past_due"].includes(sub.status) ? sub.next_bill_on : "—"],
             ["Price",money(sub.effective_base,sub.currency)],
             ...(!personal ? [["Included Devices",sub.included_devices],["User Limit",sub.user_limit]] : []),
@@ -40,7 +43,7 @@ export default function CustomerBillingPage() {
           {sub && ["active","trialing","past_due"].includes(sub.status) && sub.days_to_renewal <= sub.notice_days &&
             <p role="status" className="text-sm text-accent">{sub.days_to_renewal <= 0
               ? "The scheduled billing date has been reached."
-              : `Renewal is scheduled in ${sub.days_to_renewal} day(s).`}</p>}
+              : `Renewal is scheduled in ${sub.days_to_renewal} ${sub.days_to_renewal === 1 ? "day" : "days"}.`}</p>}
         </Panel>
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <Panel>
@@ -52,7 +55,7 @@ export default function CustomerBillingPage() {
                 <button className="w-full break-words text-left font-semibold hover:text-accent" onClick={() => setSelected(row.id)}>
                   {row.invoice_number}
                 </button>
-                <p className="text-sm text-muted">{row.issued_on} UTC · {title(row.status)} · {money(row.total,row.currency)}</p>
+                <p className="text-sm text-muted">{row.issued_on} UTC · <StatusBadge domain="invoice" status={row.status} /> · {money(row.total,row.currency)}</p>
               </li>)}
             </ul>
             <Pagination result={invoices.data} offset={offset} onChange={setOffset} />

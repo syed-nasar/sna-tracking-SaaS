@@ -78,15 +78,15 @@ export function History({ resource,id,revision }) {
   </section>;
 }
 
-export function ReasonForm({ label, busy,onSave }) {
+export function ReasonForm({ label, busy,onSave, destructive = false }) {
   const [confirm,setConfirm] = useState(false);
-  if (!confirm) return <Button disabled={busy} onClick={() => setConfirm(true)}>{label}</Button>;
+  if (!confirm) return <Button type="button" variant={destructive?"danger":"secondary"} disabled={busy} onClick={() => setConfirm(true)}>{label}</Button>;
   return <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
     event.preventDefault();
     onSave(dataFrom(event),() => setConfirm(false));
   }}>
     <Input name="reason" label={`Reason to ${label.toLowerCase()}`} required maxLength={500} />
-    <Button primary disabled={busy}>Confirm {label.toLowerCase()}</Button>
-    <Button type="button" onClick={() => setConfirm(false)}>Cancel</Button>
+    <Button variant={destructive?"danger":"primary"} disabled={busy}>Confirm {label.toLowerCase()}</Button>
+    <Button type="button" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button>
   </form>;
 }

@@ -178,6 +178,12 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     const viewerEmail=`viewer-${nonce}@example.test`;
     const managerEmail=`manager-${nonce}@example.test`;
     await t.test("customer user and account mutations retain role and reseller scope",async()=>{
+      const actor=await request("/users/me",tenantAuth);
+      for(const body of [{role:"viewer"},{isActive:false}]){
+        await request("/users/"+actor.id,{...tenantAuth,method:"PATCH",body,expected:403});
+      }
+      const activeAdmins=(await request("/users",tenantAuth)).filter(user=>user.isActive&&user.role==="tenant_admin");
+      assert.deepEqual(activeAdmins.map(user=>String(user.id)),[String(actor.id)]);
       for(const [email,role] of [[viewerEmail,"viewer"],[managerEmail,"manager"]]){
         const user=await request("/users",{...tenantAuth,body:{fullName:"Disposable user",email,password,role},expected:201});
         assert.equal(user.role,role);

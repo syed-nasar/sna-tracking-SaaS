@@ -7,7 +7,8 @@ import {
 } from "react-router-dom";
 import { lazy, Suspense } from "react";
 
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthProvider } from "./context/AuthContext";
+import { useAuth } from "./context/auth-context";
 import ProtectedRoute from "./components/ProtectedRoute";
 import PlatformAlertDiagnostics from "./pages/platform/PlatformAlertDiagnostics";
 import PlatformLayout from "./components/PlatformLayout";

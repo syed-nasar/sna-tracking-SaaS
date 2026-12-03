@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RefreshButton } from "../../../components/WorkspaceUi";
 import { ActionFeedback } from "../../../components/EnterpriseUi";
 import { platformApi } from "../../../services/api";
 import {
@@ -16,6 +17,8 @@ export default function ConnectivityCatalog({ type, onChanged }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const { data, error: listError } = useConnectivityGet(`/${type}`, filter, revision);
+
+  const refresh = () => setRevision(value => value + 1);
 
   async function save(event) {
     event.preventDefault();
@@ -49,9 +52,12 @@ export default function ConnectivityCatalog({ type, onChanged }) {
     <section className={panelClass}>
       <header className="flex flex-wrap justify-between gap-3">
         <h2 className="text-xl font-semibold">{title}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+        <RefreshButton busy={busy || (!data && !listError)} onRefresh={refresh} />
         <button type="button" className={primaryClass} onClick={() => setEditing(null)}>
           {operators ? "New operator" : "New plan"}
         </button>
+        </div>
       </header>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault();

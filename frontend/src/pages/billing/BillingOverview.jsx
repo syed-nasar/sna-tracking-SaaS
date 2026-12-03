@@ -1,3 +1,4 @@
+import { RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, CreditCard, ReceiptText } from "lucide-react";
@@ -7,11 +8,13 @@ import { dataFrom,money,title,useBillingGet,useBillingWrite,utcDay } from "./bil
 export function BillingReport({ onCustomer,compact = false }) {
   const [query,setQuery] = useState({});
   const [customer,setCustomer] = useState(null);
-  const result = useBillingGet("/report",query);
+  const [reportRevision, setReportRevision] = useState(0);
+  const result = useBillingGet("/report",query,reportRevision);
   const report = result.data;
   return <Panel className={compact?"dashboard-billing-panel":undefined}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">{compact&&<CreditCard aria-hidden="true" size={22}/>}Billing Overview</h2>
+      {!compact && <RefreshButton busy={!result.data && !result.error} onRefresh={() => setReportRevision(value => value + 1)} />}
       {compact && <Link className="text-sm text-accent" to="/platform/billing">Manage Billing</Link>}
     </header>
     {!compact && <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
@@ -31,12 +34,14 @@ export function BillingReport({ onCustomer,compact = false }) {
         <div><ReceiptText aria-hidden="true" size={20}/><dt>Active Subscriptions</dt><dd>{report.active ?? "Unavailable"}</dd></div>
         <div><CalendarDays aria-hidden="true" size={20}/><dt>Renewals Due or Upcoming</dt><dd>{report.upcoming ?? "Unavailable"}</dd></div>
       </dl>:<DataList values={[["Active Subscriptions",report.active],["Renewals Due or Upcoming",report.upcoming]]} />}
-      <div className="overflow-x-auto">
-        {report.currencies.length ? <table className="w-full min-w-[510px] text-left text-sm">
+      <div className={report.currencies.length ? "ds-table-frame max-w-full overflow-x-auto" : undefined}
+        role={report.currencies.length ? "region" : undefined} tabIndex={report.currencies.length ? 0 : undefined}
+        aria-label={report.currencies.length ? "Billing Totals by Currency" : undefined}>
+        {report.currencies.length ? <table className="ds-table finance-table w-full min-w-[510px] text-left text-sm">
           <thead><tr>{["Currency","Invoiced","Recorded Payments, Net","Outstanding","Overdue Invoices"].map((label) =>
-            <th key={label} className="p-2">{label}</th>)}</tr></thead>
+            <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
           <tbody>{report.currencies.map((row) => <tr key={row.currency} className="border-t border-line">
-            <td className="p-2">{row.currency}</td><td className="p-2">{money(row.invoiced,row.currency)}</td>
+            <th scope="row" className="p-2 font-medium">{row.currency}</th><td className="p-2">{money(row.invoiced,row.currency)}</td>
             <td className="p-2">{money(row.collected,row.currency)}</td><td className="p-2">{money(row.outstanding,row.currency)}</td>
             <td className="p-2">{row.overdue}</td>
           </tr>)}</tbody>
@@ -65,6 +70,7 @@ export function BillingLicenses() {
   return <Panel>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-lg font-semibold">Enterprise licensing metadata</h2>
+        <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
       <Button primary onClick={() => setCreating((value) => !value)}>New license record</Button>
     </div>
     <p className="text-sm text-muted">Hosted and self-hosted records are tracked separately. Limits are informational.</p>
@@ -94,7 +100,7 @@ export function BillingLicenses() {
           <p className="text-muted">{title(row.deployment)} · {row.starts_on} to {row.ends_on || "open ended"} · {row.archived ? "Archived" : "Current"}</p>
           <p className="text-muted">Device limit {row.device_limit ?? "—"} · User limit {row.user_limit ?? "—"}</p>
           {row.notes && <p className="text-muted">{row.notes}</p>}</div>
-        <Button disabled={write.busy} onClick={() => write.submit("patch",`/licenses/${row.id}`,{ archived:!row.archived })}>
+        <Button type="button" variant={row.archived?"secondary":"danger"} disabled={write.busy} onClick={() => write.submit("patch",`/licenses/${row.id}`,{ archived:!row.archived })}>
           {row.archived ? "Restore record" : "Archive record"}
         </Button>
       </li>)}

@@ -1,7 +1,16 @@
 import { Link, useSearchParams } from "react-router-dom";
-import { PageHeader, StateNotice } from "../../components/WorkspaceUi";
+import { RefreshButton, PageHeader, StateNotice } from "../../components/WorkspaceUi";
 import { Filter, Paging, ReadState, Table } from "./PlatformOperationsUi";
 import { date, field, label, panel, usePlatformRead } from "./platform-operations-data";
+import { formatElapsedMinutes } from "../../components/design-system-format";
+
+function Duration(seconds) {
+  if (!Number.isSafeInteger(seconds) || seconds < 0) return "Unavailable";
+  const minutes = Math.floor(seconds / 60);
+  return <span title={`${minutes} ${minutes === 1 ? "minute" : "minutes"}`}>
+    {formatElapsedMinutes(minutes)}
+  </span>;
+}
 
 export default function PlatformOperations() {
   const [params,setParams]=useSearchParams();
@@ -18,11 +27,11 @@ export default function PlatformOperations() {
   }
   const columns=mail?[
     ["Target",r=><Link className="text-accent" to={r.kind==="customer"?
-      `/platform/tenants/${r.tenant_id}`:`/platform/resellers/${r.reseller_id}`}>{r.target}</Link>],
+      `/platform/customers/${r.tenant_id}`:`/platform/resellers/${r.reseller_id}`}>{r.target}</Link>],
     ["Invitation",r=>`${label(r.kind)} #${r.id}`],["Delivery",r=>label(r.status)],
     ["Attempts",r=>r.attempts],["Last Update",r=>date(r.updated_at)],
     ["Next Delivery",r=>["pending","retry"].includes(r.status)?date(r.available_at):"None"],
-    ["Expires",r=>date(r.expires_at)],["Age (Minutes)",r=>Math.floor(r.age_seconds/60)],
+    ["Expires",r=>date(r.expires_at)],["Age",r=>Duration(r.age_seconds)],
   ]:[
     ["Tracker",r=><Link className="text-accent" to={`/platform/devices?deviceId=${r.id}`}>
       {r.device_name??r.unique_identifier??`Device #${r.id}`}</Link>],
@@ -30,10 +39,10 @@ export default function PlatformOperations() {
     ["Ownership",r=>r.reseller_name??"Direct SNA"],["Customer",r=>r.customer_name??"Unallocated"],
     ["Last Attempt",r=>date(r.last_attempt_at)],["Next Scheduled",r=>date(r.next_retry_at)],
     ["Outcome",r=>label(r.outcome_code)],["Recovery",r=>r.stale_claim?"Expired Claim":r.can_retry?"Retry Available":"—"],
-    ["Age (Minutes)",r=>Math.floor(r.age_seconds/60)],
+    ["Age",r=>Duration(r.age_seconds)],
   ];
   return <main className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
-    <PageHeader title="Operations Center"><button className="control" onClick={()=>{result.refresh();signals.refresh();}}>Refresh</button></PageHeader>
+    <PageHeader title="Operations Center" description="Monitor provisioning, invitation delivery, and operational signals."><RefreshButton busy={result.loading || signals.loading} onRefresh={()=>{result.refresh();signals.refresh();}} /></PageHeader>
     <section className={panel}>
       <div className="flex flex-wrap gap-2">
         <Link className="control aria-current:bg-selected" to="/platform/operations" aria-current={!mail?"page":undefined}>GPS Provisioning</Link>

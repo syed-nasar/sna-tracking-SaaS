@@ -17,8 +17,6 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
-  RefreshCw,
-  Search,
   Trash2,
   Truck,
   Upload,
@@ -31,8 +29,8 @@ import VehicleImage from "../components/VehicleImage";
 import VehicleOperations from "../components/VehicleOperations";
 import VehicleGpsInstallation from "../components/VehicleGpsInstallation";
 import { Pagination } from "../components/EnterpriseUi";
-import { Button, Modal } from "../components/WorkspaceUi";
-import { useAuth } from "../context/AuthContext";
+import { Button, Modal, RefreshButton, SearchField, StatusBadge } from "../components/WorkspaceUi";
+import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import { tenantApi } from "../services/api";
 
@@ -47,40 +45,13 @@ const EMPTY_FORM = {
   status: "active",
 };
 
-const inputClass =
-  "w-full rounded-xl border border-line bg-field px-4 py-3 text-sm text-ink outline-none placeholder:text-subtle focus:border-accent-line";
+const inputClass = "field-control";
 
 function getErrorMessage(error, fallback) {
   return (
     error.response?.data?.message ||
     error.message ||
     fallback
-  );
-}
-
-function StatusBadge({ value, type = "vehicle" }) {
-  const status = String(value || "unknown").toLowerCase();
-
-  let style = "bg-hover text-muted";
-
-  if (status === "active" || status === "online") {
-    style = "bg-positive-soft text-positive";
-  } else if (
-    status === "offline" ||
-    status === "inactive"
-  ) {
-    style =
-      type === "gps"
-        ? "bg-caution-soft text-caution"
-        : "bg-hover text-muted";
-  }
-
-  return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold capitalize ${style}`}
-    >
-      {status}
-    </span>
   );
 }
 
@@ -151,6 +122,7 @@ export default function VehiclesPage() {
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const imagePicker = useRef(null);
+  const vehicleSubmission = useRef(false);
   const [success, setSuccess] = useState("");
 
   const [search, setSearch] = useState("");
@@ -456,7 +428,8 @@ export default function VehiclesPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (!canManage || saving) return;
+    if (!canManage || saving || vehicleSubmission.current) return;
+    vehicleSubmission.current = true;
 
     setSaving(true);
     setFormError("");
@@ -535,6 +508,7 @@ export default function VehiclesPage() {
         )
       );
     } finally {
+      vehicleSubmission.current = false;
       setSaving(false);
     }
   };
@@ -552,33 +526,20 @@ export default function VehiclesPage() {
       <main className="mx-auto max-w-screen-2xl px-4 py-5 sm:px-7 sm:py-7">
         <CustomerPageHeader title={labels.heading} description={labels.description}>
           <div className="flex flex-wrap items-center gap-3">
-            <Link to="/devices" className="rounded-xl border border-line bg-panel px-4 py-3 text-sm text-secondary">
+            <Link to="/devices" className="ds-button">
               Device Connectivity
             </Link>
-            <button
-              type="button"
-              onClick={() => void refreshVehicles()}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm font-medium text-secondary transition hover:bg-hover disabled:opacity-50"
-            >
-              <RefreshCw
-                size={17}
-                className={
-                  loading ? "animate-spin" : ""
-                }
-              />
-              Refresh
-            </button>
+            <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
 
             {canManage && (
-              <button
+              <Button
                 type="button"
                 onClick={openAddModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-action px-4 py-3 text-sm font-semibold text-white transition hover:bg-action-hover"
+                variant="primary"
               >
                 <Plus size={18} />
                 Add Vehicle
-              </button>
+              </Button>
             )}
           </div>
         </CustomerPageHeader>
@@ -629,20 +590,9 @@ export default function VehiclesPage() {
             {(search || activeGroup || sort !== "default") && <Button onClick={() => {
               setSearch(""); setGroupFilter(""); setSort("default"); setVehiclePage(0);
             }}>Clear Filters</Button>}
-            <div className="relative w-full sm:w-72">
-              <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
-              />
-
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => { setSearch(event.target.value); setVehiclePage(0); }}
-                aria-label="Search vehicles"
-                placeholder={labels.searchPlaceholder}
-                className={`${inputClass} pl-10`}
-              />
+            <div className="w-full sm:w-72">
+              <SearchField label="Search vehicles" value={search} placeholder={labels.searchPlaceholder}
+                onChange={value => { setSearch(value); setVehiclePage(0); }} />
             </div>
           </div>
 
@@ -680,7 +630,7 @@ export default function VehiclesPage() {
             </ul>
           ) : (
             <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Fleet Vehicles Table">
-              <table className="w-full min-w-[900px] text-left">
+              <table className="ds-table w-full min-w-[900px] text-left">
                 <thead className="bg-hover text-xs text-subtle">
                   <tr>
                     {[
@@ -693,6 +643,7 @@ export default function VehiclesPage() {
                     ].map((heading) => (
                       <th
                         key={heading}
+                        scope="col"
                         className="px-6 py-4 font-semibold"
                       >
                         {heading}
@@ -707,7 +658,7 @@ export default function VehiclesPage() {
                       key={vehicle.id}
                       className="border-t border-line hover:bg-hover"
                     >
-                      <td className="px-4 py-3">
+                      <th scope="row" className="px-4 py-3 font-normal">
                         <div className="flex items-center gap-3">
                           <VehicleImage
                             vehicleId={vehicle.id}
@@ -737,7 +688,7 @@ export default function VehiclesPage() {
                             </p>
                           </div>
                         </div>
-                      </td>
+                      </th>
 
                       <td className="px-4 py-3 text-sm text-muted">
                         {vehicle.registrationNumber ||
@@ -750,14 +701,13 @@ export default function VehiclesPage() {
 
                       <td className="px-4 py-3">
                         <StatusBadge
-                          value={vehicle.gpsStatus}
-                          type="gps"
+                          domain="connectivity" status={vehicle.gpsStatus}
                         />
                       </td>
 
                       <td className="px-4 py-3">
                         <StatusBadge
-                          value={vehicle.status}
+                          domain="lifecycle" status={vehicle.status}
                         />
                       </td>
 
@@ -781,7 +731,7 @@ export default function VehiclesPage() {
       </main>
 
       {modalOpen && (
-        <Modal labelId="vehicle-modal-title" onClose={closeModal} busy={saving || removingImage}>
+        <Modal labelId="vehicle-modal-title" descriptionId={formError ? "vehicle-form-error" : undefined} onClose={closeModal} busy={saving || removingImage}>
             <div className="flex items-center justify-between border-b border-line p-6">
               <div>
                 <h3
@@ -800,15 +750,15 @@ export default function VehiclesPage() {
                 </p>
               </div>
 
-              <button
+              <Button
                 type="button"
                 onClick={closeModal}
                 disabled={saving || removingImage}
                 aria-label="Close form"
-                className="text-muted hover:text-ink disabled:opacity-50"
+                variant="ghost" className="aspect-square"
               >
                 <X size={22} />
-              </button>
+              </Button>
             </div>
 
             <form
@@ -817,7 +767,7 @@ export default function VehiclesPage() {
             >
               {formError && (
                 <div
-                  role="alert"
+                  id="vehicle-form-error" role="alert"
                   className="rounded-xl border border-negative-line bg-negative-soft p-3 text-sm text-negative"
                 >
                   {formError}
@@ -978,26 +928,8 @@ export default function VehiclesPage() {
                 </div>
 
                 <div className="mb-4 overflow-hidden rounded-xl border border-line">
-                  {previewUrl ? (
-                    <img
-                      src={previewUrl}
-                      alt="Selected vehicle preview"
-                      className="h-44 w-full object-contain bg-black/20"
-                    />
-                  ) : editingVehicle?.imageUrl ? (
-                    <VehicleImage
-                      vehicleId={editingVehicle.id}
-                      imageUrl={editingVehicle.imageUrl}
-                      className="h-44 w-full"
-                    />
-                  ) : (
-                    <div className="flex h-44 flex-col items-center justify-center gap-3 bg-hover text-subtle">
-                      <Truck size={40} />
-                      <p className="text-xs">
-                        No vehicle image selected
-                      </p>
-                    </div>
-                  )}
+                  <VehicleImage vehicleId={editingVehicle?.id} imageUrl={editingVehicle?.imageUrl}
+                    previewUrl={previewUrl} fit="contain" className="h-44 w-full" />
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -1044,27 +976,27 @@ export default function VehiclesPage() {
                       {selectedImage.name}
                     </p>
 
-                    <button
+                    <Button
                       type="button"
                       onClick={() => { setSelectedImage(null); setPreviewUrl(null); }}
                       disabled={saving}
                       aria-label="Clear selected image"
-                      className="text-muted hover:text-ink"
+                      variant="ghost" className="aspect-square"
                     >
                       <X size={16} />
-                    </button>
+                    </Button>
                   </div>
                 )}
 
                 {editingVehicle?.imageUrl &&
                   !selectedImage && (
-                    <button
+                    <Button
                       type="button"
                       onClick={handleRemoveImage}
                       disabled={
                         saving || removingImage
                       }
-                      className="mt-3 inline-flex items-center gap-2 text-xs text-negative hover:text-negative disabled:opacity-50"
+                      variant="danger" className="mt-3"
                     >
                       {removingImage ? (
                         <LoaderCircle
@@ -1076,7 +1008,7 @@ export default function VehiclesPage() {
                       )}
 
                       Remove Current Image
-                    </button>
+                    </Button>
                   )}
 
                 <p className="mt-3 text-xs text-subtle">
@@ -1086,22 +1018,22 @@ export default function VehiclesPage() {
                 </p>
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-line pt-5">
-                <button
+              <div className="flex flex-wrap justify-end gap-3 border-t border-line pt-5">
+                <Button
                   type="button"
                   onClick={closeModal}
                   disabled={saving || removingImage}
-                  className="rounded-xl border border-line px-5 py-3 text-sm text-secondary hover:bg-hover disabled:opacity-50"
+
                 >
                   Cancel
-                </button>
+                </Button>
 
-                <button
+                <Button
                   type="submit"
                   disabled={
                     saving || removingImage
                   }
-                  className="inline-flex items-center gap-2 rounded-xl bg-action px-5 py-3 text-sm font-semibold hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  variant="primary"
                 >
                   {saving && (
                     <LoaderCircle
@@ -1115,7 +1047,7 @@ export default function VehiclesPage() {
                     : editingVehicle
                       ? "Save Changes"
                       : "Create Vehicle"}
-                </button>
+                </Button>
               </div>
             </form>
         </Modal>

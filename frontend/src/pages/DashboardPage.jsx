@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, Clock3, Cpu, MapPinned, Receipt, RefreshCw, Truck } from "lucide-react";
+import { Activity, Clock3, Cpu, MapPinned, Receipt, Truck } from "lucide-react";
 import VehicleImage from "../components/VehicleImage";
 import CustomerVehicleCard, { VehicleGpsBadges } from "../components/CustomerVehicleCard";
 import { gpsOnlineValue, hasInstalledGps } from "../components/customer-vehicle-metrics";
@@ -8,9 +8,9 @@ import { formatCount, formatTimestamp } from "../components/design-system-format
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { AnalyticsPanel, CountDonut } from "../components/AnalyticsCharts";
 import { countDistribution } from "../components/analytics-data";
-import { Button, MetricCard, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { MetricCard, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { Pagination, Panel, SectionHeading } from "../components/EnterpriseUi";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import TenantLayout from "../components/TenantLayout";
 import { tenantApi } from "../services/api";
@@ -115,10 +115,7 @@ export default function DashboardPage() {
               ? <time dateTime={lastRefresh}>{formatTimestamp(lastRefresh)}</time>
               : <span>Awaiting Data</span>}</div>
           </div>
-          <Button className="dashboard-refresh" onClick={() => void refreshVehicles()} disabled={loading} aria-busy={loading}>
-            <RefreshCw size={18} className={loading ? "motion-safe:animate-spin" : ""} aria-hidden="true" />
-            {loading ? "Refreshing?" : "Refresh"}
-          </Button>
+          <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
         </div>
       </CustomerPageHeader>
       {error && <StateNotice error>{error}</StateNotice>}
@@ -134,7 +131,7 @@ export default function DashboardPage() {
       </div>
       <div className={personal ? "grid items-start gap-4" : "customer-fleet-overview grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"}>
         {!personal && <AnalyticsPanel title="GPS Installation Coverage" icon={Cpu} description="Installation recorded on vehicles in this workspace.">
-          {loading ? <StateNotice loading>Loading GPS installation coverage?</StateNotice> :
+          {loading ? <StateNotice loading>Loading GPS installation coverage…</StateNotice> :
             <CountDonut distribution={error ? null : coverage} centerLabel="Vehicles" />}
         </AnalyticsPanel>}
         <Panel className="min-w-0 space-y-3" aria-label={personal ? "My Vehicles" : "Fleet Vehicles"}>

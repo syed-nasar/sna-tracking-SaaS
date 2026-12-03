@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { platformApi } from "../../services/api";
-import { Button, PageHeader } from "../../components/WorkspaceUi";
+import { Button, PageHeader, RefreshButton, SearchField, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import AsyncCombobox from "../../components/AsyncCombobox";
 
 import { auditActionLabel } from "./audit-action-label";
@@ -9,7 +9,7 @@ import { formatCount } from "../../components/design-system-format";
 import DirectorySelector from "./DirectorySelector";
 import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
 import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
-import { ActionFeedback, FilterBar, Pagination } from "../../components/EnterpriseUi";
+import { ActionFeedback, DataTable, FilterBar, Pagination } from "../../components/EnterpriseUi";
 
 const inventoryFilters = [
   ["lifecycle", "Inventory Lifecycle", ["available","reserved","installed","faulty","retired"]],
@@ -24,9 +24,9 @@ const provisioningLabels = { legacy: "Unverified Legacy Mapping", pending: "Pend
   retry: "Retry Scheduled", provisioned: "Provisioned", failed: "Failed", conflict: "Conflict Requires Review" };
 const provisioningActive = (status) => ["pending", "processing", "retry"].includes(status);
 const input = "field-control";
-const panel = "min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
+const panel = "ds-panel min-w-0 space-y-4 shadow-panel";
 const action = "control";
-const primary = "inline-flex min-h-10 items-center justify-center rounded-lg bg-action px-4 py-2 text-sm font-semibold hover:bg-action-hover disabled:opacity-50";
+const primary = "control control-primary";
 const attributes = [
   ["uniqueId", "IMEI or unique identifier", 100],
   ["deviceName", "Device name", 150],
@@ -162,7 +162,7 @@ function InstallationControls({ device, url, busy, mutate }) {
           })}>Remove Installation</button>
         )}
       </div>
-      {error && <p role="alert" className="text-negative">{error}</p>}
+      {error && <StateNotice error>{error}</StateNotice>}
     </section>
   );
 }
@@ -250,11 +250,11 @@ function DeviceDetails({ id, onClose, onChanged }) {
       {device && (
         <>
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="text-muted">Inventory Lifecycle</dt><dd >{label(device.lifecycleStatus)}</dd></div>
+            <div><dt className="text-muted">Inventory Lifecycle</dt><dd ><StatusBadge domain="lifecycle" status={device.lifecycleStatus} /></dd></div>
             <div><dt className="text-muted">GPS Connectivity</dt><dd >{label(device.gpsStatus)}</dd></div>
             <div><dt className="text-muted">Allocated Customer</dt><dd className="break-words">{device.tenantName || "Unallocated"}</dd></div>
             <div><dt className="text-muted">Installed Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
-            <div><dt className="text-muted">Provisioning</dt><dd role="status">{provisioningLabels[device.provisioningStatus]}</dd></div>
+            <div><dt className="text-muted">Provisioning</dt><dd role="status"><StatusBadge domain="provisioning" status={device.provisioningStatus} /></dd></div>
             <div><dt className="text-muted">Last Verified (UTC)</dt><dd>{date(device.providerVerifiedAt)}</dd></div>
             <div><dt className="text-muted">Traccar ID</dt><dd>{device.traccarDeviceId || "Unlinked"}</dd></div>
             <div><dt className="text-muted">Installed At (UTC)</dt><dd>{date(device.installedAt)}</dd></div>
@@ -392,22 +392,20 @@ export default function DeviceInventoryPage() {
 
   return (
     <main className="min-h-[calc(100dvh-4rem)] bg-canvas text-ink">
-      <div className="mx-auto max-w-7xl space-y-5 p-5 sm:p-8">
-        <Link className="text-sm text-accent" to="/platform/dashboard">Platform Dashboard</Link>
-        <PageHeader title="GPS Device Inventory" compact>
+      <div className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
+        <PageHeader title="GPS Device Inventory" description="Review device stock, provisioning, and allocations." compact>
+          <RefreshButton busy={list.loading} onRefresh={list.refresh} />
           <button className={primary} onClick={() => { setCreating(true); setSelected(null); }}>New Device</button>
         </PageHeader>
         <ActionFeedback messages={registrationNotice?[{id:"registered",tone:"success",text:registrationNotice}]:[]}
           onDismiss={()=>setRegistrationNotice("")}/>
-        {error && <p role="alert" className="text-negative">{error}</p>}
+        {error && <StateNotice error>{error}</StateNotice>}
         {result?.traccarAvailable === false && <p role="status" className="text-caution">Traccar is unavailable. Inventory records are still accessible.</p>}
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className={`grid items-start gap-5 ${selected || creating ? "xl:grid-cols-[minmax(20rem,.72fr)_minmax(32rem,1.28fr)]" : "grid-cols-1"}`}>
           <section className={panel}>
-            <FilterBar>
-              <label className="grid gap-1 text-sm">Search Devices
-                <input className={input} value={params.get("q")??""} onChange={e=>setFilter("q",e.target.value)}
-                  maxLength={150} placeholder="Name, IMEI or unique ID"/>
-              </label>
+            <FilterBar className="device-inventory-filters">
+              <SearchField showLabel label="Search Devices" value={params.get("q")??""} maxLength={150}
+          placeholder="Name, IMEI or unique ID" onChange={value=>setFilter("q",value)} />
               {inventoryFilters.map(([key,title,values])=><Filter key={key} title={title} value={params.get(key)}
                 values={values} onChange={event=>setFilter(key,event.target.value)}/>)}
               {["manufacturer","model"].map(key=><label key={key} className="grid gap-1 text-sm">
@@ -420,18 +418,41 @@ export default function DeviceInventoryPage() {
               <span className="text-sm text-muted">{activeFilters(query)}</span>
             </FilterBar>
             <p className="text-sm text-muted">GPS connectivity is shown per device when Traccar status is available.</p>
-            <ReadState result={list}>{data=>data.data.length===0?<p className="text-sm text-muted">No devices match these filters.</p>:null}</ReadState>
-            <ul className="divide-y divide-line">
+            <ReadState result={list}>{data=>data.data.length===0?<StateNotice>No devices match these filters.</StateNotice>:null}</ReadState>
+            <div className="hidden lg:block">
+              <DataTable className="ds-device-table" density="compact" label="GPS Device Inventory"
+                rows={result?.data ?? []} empty="No devices match these filters." columns={(selected || creating) ? [
+                  ["Device", device => <button className="text-left font-semibold text-accent hover:underline"
+                    onClick={() => { setSelected(device.id); setCreating(false); }}>{device.deviceName || `Device #${device.id}`}</button>],
+                  ["Inventory", device => <StatusBadge domain="lifecycle" status={device.lifecycleStatus} />],
+                  ["Provisioning", device => <StatusBadge domain="provisioning" status={device.provisioningStatus} />],
+                ] : [
+                  ["Device", device => <button className="text-left font-semibold text-accent hover:underline"
+                    onClick={() => { setSelected(device.id); setCreating(false); }}>{device.deviceName || `Device #${device.id}`}</button>],
+                  ["IMEI / Unique ID", device => <span className="break-all text-sm">{device.uniqueId || "Unavailable"}</span>],
+                  ["Ownership", device => <span className="break-words">{device.resellerName ? `Reseller · ${device.resellerName}` : device.tenantName || "Direct SNA"}</span>],
+                  ["Vehicle", device => <span className="break-words">{device.vehicleName || "Unassigned"}</span>],
+                  ["Inventory", device => <StatusBadge domain="lifecycle" status={device.lifecycleStatus} />],
+                  ["Provisioning", device => <StatusBadge domain="provisioning" status={device.provisioningStatus} />],
+                  ["Connectivity", device => <StatusBadge domain="connectivity" status={device.gpsStatus || "unknown"} />],
+                  ["Details", device => <Button variant="secondary" className="min-h-8 whitespace-nowrap"
+                    onClick={() => { setSelected(device.id); setCreating(false); }}>View Details</Button>],
+                ]} />
+            </div>
+            <ul className="grid gap-3 lg:hidden">
               {result?.data.map((device) => (
-                <li key={device.id} className="py-3">
-                  <button className="flex w-full flex-wrap items-start justify-between gap-2 text-left hover:text-accent"
+                <li key={device.id} className="min-w-0 rounded-xl border border-line bg-field p-4">
+                  <button className="flex w-full flex-wrap items-start justify-between gap-2 text-left"
                     onClick={() => { setSelected(device.id); setCreating(false); }}>
-                    <span className="min-w-0 break-words font-medium">{device.deviceName || device.uniqueId || `Device #${device.id}`}</span>
-                    <span className="text-sm text-accent">{label(device.lifecycleStatus)}{separator}{provisioningLabels[device.provisioningStatus]}</span>
+                    <span className="min-w-0 break-words font-semibold text-accent">{device.deviceName || `Device #${device.id}`}</span>
+                    <span className="flex flex-wrap gap-2"><StatusBadge domain="lifecycle" status={device.lifecycleStatus} /><StatusBadge domain="provisioning" status={device.provisioningStatus} /></span>
                   </button>
-                  <p className="break-words text-sm text-muted">
-                    {[device.uniqueId, device.tenantName, device.vehicleName].filter(Boolean).join(" · ") || "Unallocated"}
-                  </p>
+                  <dl className="mt-3 grid gap-2 text-sm">
+                    <div><dt className="text-muted">IMEI / Unique ID</dt><dd className="break-all">{device.uniqueId || "Unavailable"}</dd></div>
+                    <div><dt className="text-muted">Customer</dt><dd className="break-words">{device.resellerName ? `Reseller · ${device.resellerName}` : device.tenantName || "Unallocated"}</dd></div>
+                    <div><dt className="text-muted">Assigned Vehicle</dt><dd className="break-words">{device.vehicleName || "Unassigned"}</dd></div>
+                  </dl>
+                  <Button className="mt-3" onClick={() => { setSelected(device.id); setCreating(false); }}>View Details</Button>
                 </li>
               ))}
             </ul>

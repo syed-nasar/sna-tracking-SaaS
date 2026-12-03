@@ -2,13 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ActionFeedback, FormField, Panel, SectionHeading } from "../../components/EnterpriseUi";
-import { Button, Modal, StatusBadge } from "../../components/WorkspaceUi";
+import { BackLink, Button, Modal, PageHeader, RefreshButton, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import { date as formatDate, label } from "./platform-operations-data";
 import { auditActionLabel } from "./audit-action-label";
 import InvitationDelivery from "./InvitationDelivery";
 import useInvitationStatus from "./useInvitationStatus";
 import {
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Copy,
@@ -48,9 +47,21 @@ export default function TenantDetails() {
   return <CustomerDetails key={id} id={id} />;
 }
 
+function profileFields(item) {
+  return {
+    name: item.name || "",
+    email: item.email || "",
+    phone: item.phone || "",
+    customer_type: item.customer_type || "business",
+  };
+}
+
 function CustomerDetails({ id }) {
   const [tenant, setTenant] = useState(null);
   const lifecycleRequest = useRef(null);
+  const detailRequest = useRef(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [readError, setReadError] = useState("");
 
   const [form, setForm] = useState({
     name: "",
@@ -76,54 +87,46 @@ function CustomerDetails({ id }) {
   const [reason,setReason]=useState("");
 
   useEffect(() => {
-    let cancelled = false;
-
-    const loadTenant = async () => {
-      setLoading(true);
-      setError("");
-      setSuccess("");
-      setReissuedInvitation(null);
-      setCopied(false);
-
-      try {
-        const response = await platformApi.get(
-          `/platform/tenants/${id}`
-        );
-
-        if (cancelled) return;
-
-        const item = response.data;
-
-        setTenant(item);
-
-        setForm({
-          name: item.name || "",
-          email: item.email || "",
-          phone: item.phone || "",
-          customer_type: item.customer_type || "business",
-        });
-      } catch (err) {
-        if (!cancelled) {
-          setTenant(null);
-          setError(
-            err.response?.data?.message ||
-              "Unable to load customer details"
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadTenant();
-
+    const controller = new AbortController();
+    platformApi.get(`/platform/tenants/${id}`, { signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setTenant(data);
+      setForm(profileFields(data));
+    }).catch(err => {
+      if (!controller.signal.aborted) setReadError(err.response?.data?.message || "Unable to load customer details.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
+      detailRequest.current?.abort();
       lifecycleRequest.current?.abort();
     };
   }, [id]);
+
+  async function refreshDetails() {
+    if (detailRequest.current || loading || saving || updatingStatus || reissuing || statusDialog) return;
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setRefreshing(true);
+    setReadError("");
+    try {
+      const { data } = await platformApi.get(`/platform/tenants/${id}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const previous = tenant && profileFields(tenant);
+      const next = profileFields(data);
+      setForm(draft => Object.fromEntries(Object.keys(next).map(field =>
+        [field, previous && draft[field] !== previous[field] ? draft[field] : next[field]])));
+      setTenant(data);
+    } catch (err) {
+      if (!controller.signal.aborted) setReadError(err.response?.data?.message || "Unable to refresh customer details.");
+    } finally {
+      if (!controller.signal.aborted) {
+        detailRequest.current = null;
+        setRefreshing(false);
+      }
+    }
+  }
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -137,6 +140,7 @@ function CustomerDetails({ id }) {
   const handleSave = async (event) => {
     event.preventDefault();
 
+    if (detailRequest.current) return;
     if (!form.name.trim()) {
       setError("Customer name is required.");
       return;
@@ -294,20 +298,19 @@ function CustomerDetails({ id }) {
     );
   }
 
-  const isPersonal = tenant?.customer_type === "personal";
-  const CustomerIcon = isPersonal ? UserRound : Building2;
 
   return (
     <main className="min-h-[calc(100dvh-4rem)] bg-canvas px-5 py-10 text-ink sm:px-8">
       <div className="mx-auto max-w-5xl">
-        <Link
-          to="/platform/customers"
-          className="mb-8 inline-flex items-center gap-2 text-sm text-muted transition hover:text-ink"
-        >
-          <ArrowLeft size={17} />
-          Back to Customers
-        </Link>
+        <BackLink to="/platform/customers">Back to Customer Directory</BackLink>
 
+        <PageHeader title={tenant?.name || "Customer Details"} description={tenant
+          ? `Review account, fleet, and administrator information for ${tenant.slug}.`
+          : "Review the customer account and its administrator access."}>
+          {tenant && <><CustomerTypeBadge type={tenant.customer_type} /><StatusBadge domain="lifecycle" status={tenant.status} /></>}
+          <RefreshButton busy={refreshing || saving || updatingStatus || reissuing || statusDialog} onRefresh={refreshDetails} />
+        </PageHeader>
+        {readError && <StateNotice error>{readError}</StateNotice>}
         {error && (
           <div
             role="alert"
@@ -342,41 +345,6 @@ function CustomerDetails({ id }) {
           </div>
         ) : (
           <>
-            <div className="mb-8 flex flex-wrap items-center justify-between gap-5">
-              <div className="flex items-center gap-4">
-                <div
-                  className={`rounded-panel p-4 ${
-                    isPersonal
-                      ? "bg-special-soft text-special"
-                      : "bg-accent-soft text-accent"
-                  }`}
-                >
-                  <CustomerIcon size={30} />
-                </div>
-
-                <div>
-                  <p className="mb-1 text-sm text-accent">
-                    Customer Management
-                  </p>
-
-                  <h1 className="text-3xl font-bold">
-                    {tenant.name}
-                  </h1>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <p className="text-sm text-subtle">
-                      {tenant.slug}
-                    </p>
-
-                    <CustomerTypeBadge
-                      type={tenant.customer_type}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <StatusBadge domain="lifecycle" status={tenant.status}/>
-            </div>
 
             <div className="mb-6 grid gap-3 lg:grid-cols-2">
             <Panel className="space-y-2"><SectionHeading>Ownership and Fleet</SectionHeading>
@@ -477,7 +445,7 @@ function CustomerDetails({ id }) {
                   <button
                     type="submit"
                     disabled={
-                      saving ||
+                      refreshing || saving ||
                       updatingStatus ||
                       reissuing
                     }
@@ -574,7 +542,7 @@ function CustomerDetails({ id }) {
                     onClick={()=>{setReason("");setStatusDialog(true);}}
                     disabled={
                       updatingStatus ||
-                      saving ||
+                      refreshing || saving ||
                       reissuing
                     }
                     className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition disabled:opacity-50 ${
@@ -628,7 +596,7 @@ function CustomerDetails({ id }) {
                 type="button"
                 onClick={handleReissueInvitation}
                 disabled={
-                  reissuing ||
+                  refreshing || reissuing ||
                   saving ||
                   updatingStatus ||
                   tenant.status !== "active" ||

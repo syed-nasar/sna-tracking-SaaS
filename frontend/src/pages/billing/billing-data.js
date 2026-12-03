@@ -16,7 +16,7 @@ export function money(value,currency) {
 export const dataFrom = (event) => Object.fromEntries(new FormData(event.currentTarget));
 export const errorMessage = (error) => error.response?.data?.message || "Could not complete the billing request.";
 
-export function useBillingGet(path, params, revision = 0, platform = true) {
+export function useBillingGet(path, params, revision = 0, platform = true, retainOnRefresh = false) {
   const [result,setResult] = useState({ key:null,data:null,error:"" });
   const key = path ? JSON.stringify([path,params,revision,platform]) : null;
   useEffect(() => {
@@ -28,7 +28,11 @@ export function useBillingGet(path, params, revision = 0, platform = true) {
       .catch((error) => { if (!controller.signal.aborted) setResult({ key,data:null,error:errorMessage(error) }); });
     return () => controller.abort();
   },[key]);
-  return result.key === key ? result : { data:null,error:"" };
+  if (result.key === key) return { ...result, loading: false };
+  const previous = result.key && JSON.parse(result.key);
+  const sameScope = previous && previous[0] === path && previous[3] === platform &&
+    JSON.stringify(previous[1]) === JSON.stringify(params ?? null);
+  return { data: retainOnRefresh && sameScope ? result.data : null, error: "", loading: Boolean(key) };
 }
 
 const billingFeedback = {

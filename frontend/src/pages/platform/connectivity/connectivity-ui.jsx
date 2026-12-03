@@ -1,20 +1,20 @@
 import { useCallback, useState } from "react";
 import { Pagination as SharedPagination } from "../../../components/EnterpriseUi";
 import AsyncCombobox from "../../../components/AsyncCombobox";
-import { Button } from "../../../components/WorkspaceUi";
+import { Button, StateNotice } from "../../../components/WorkspaceUi";
 import { platformApi } from "../../../services/api";
 import { root } from "./connectivity-data";
 
 export const fieldClass = "field-control";
 export const panelClass = "platform-surface min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
 export const buttonClass = "control";
-export const primaryClass = "inline-flex min-h-10 items-center justify-center rounded-lg bg-action px-4 py-2 text-sm font-semibold hover:bg-action-hover disabled:opacity-50";
+export const primaryClass = "control control-primary";
 
 
-export function ReadState({ data, error, empty = false, emptyText = "No records found." }) {
-  if (error) return <p role="alert" className="break-words text-sm text-negative">{error}</p>;
-  if (!data) return <p role="status" className="text-sm text-muted">Loading…</p>;
-  if (empty) return <p className="text-sm text-muted">{emptyText}</p>;
+export function ReadState({ data, error, empty = false, emptyText = "No records found.", onRetry }) {
+  if (error) return <StateNotice error onRetry={onRetry}>{error}</StateNotice>;
+  if (!data) return <StateNotice loading>Loading records</StateNotice>;
+  if (empty) return <StateNotice>{emptyText}</StateNotice>;
   return null;
 }
 

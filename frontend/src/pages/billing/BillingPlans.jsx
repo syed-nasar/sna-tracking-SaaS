@@ -1,3 +1,4 @@
+import { RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select } from "./BillingUi";
 import { dataFrom,money,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
@@ -16,7 +17,7 @@ function PlanDetails({ plan,onChanged }) {
     <Feedback {...write} />
     <div className="flex flex-wrap gap-2">
       <Button onClick={() => setEditing((value) => !value)}>Edit plan</Button>
-      <Button disabled={write.busy} onClick={() => write.submit("patch",root,{ archived:!plan.archived_at })}>
+      <Button type="button" variant={plan.archived_at?"secondary":"danger"} disabled={write.busy} onClick={() => write.submit("patch",root,{ archived:!plan.archived_at })}>
         {plan.archived_at ? "Unarchive plan" : "Archive plan"}
       </Button>
       <Button disabled={Boolean(plan.archived_at)} onClick={() => setPublishing((value) => !value)}>Publish price</Button>
@@ -70,12 +71,13 @@ export default function BillingPlans() {
   const [selected,setSelected] = useState(null);
   const [creating,setCreating] = useState(false);
   const refresh = () => setRevision((value) => value+1);
-  const result = useBillingGet("/plans",query,revision);
+  const result = useBillingGet("/plans",query,revision,true,true);
   const write = useBillingWrite(refresh);
   const plan = result.data?.data.find((item) => item.id===selected);
   return <div className="grid items-start gap-5 xl:grid-cols-2">
     <Panel>
       <div className="flex flex-wrap justify-between gap-3"><h2 className="text-lg font-semibold">Subscription plans</h2>
+        <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
         <Button primary onClick={() => setCreating(true)}>New plan</Button></div>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault(); setQuery({ ...dataFrom(event),limit:query.limit,offset:0 });

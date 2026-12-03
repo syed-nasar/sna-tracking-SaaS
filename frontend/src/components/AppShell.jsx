@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, UserRound, X } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import BrandMark from "./BrandMark";
 import NotificationBell from "./NotificationBell";
@@ -15,10 +15,10 @@ const roleLabels = { tenant_admin: "Administrator", manager: "Manager", viewer: 
 
 function Navigation({ groups, active, collapsed = false, onNavigate, id }) {
   return <nav id={id} aria-label="Workspace Navigation" className="workspace-navigation min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
-    {groups.filter(group => group.items.length).map(({ name, items }) => (
+    {groups.filter(group => group.items.some(item => !item.hidden)).map(({ name, items }) => (
       <div key={name} className="space-y-1">
         {!collapsed && <p className="px-2 pb-1 text-xs font-semibold text-muted">{name}</p>}
-        {items.map(({ to, label, icon: Icon }) => (
+        {items.filter(item => !item.hidden).map(({ to, label, icon: Icon }) => (
           <Link key={to} to={to} title={collapsed ? label : undefined}
             aria-label={collapsed ? label : undefined} aria-current={to === active ? "page" : undefined}
             onClick={onNavigate}

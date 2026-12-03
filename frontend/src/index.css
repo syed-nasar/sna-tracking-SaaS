@@ -178,6 +178,22 @@ button, select { touch-action: manipulation; }
 dialog::backdrop { background: var(--ui-overlay); }
 
 @layer components {
+  .device-inventory-filters {
+    display: flex;
+    align-items: end;
+  }
+  .device-inventory-filters > :is(label, div, button, span) {
+    min-width: 0;
+  }
+  .device-inventory-filters > :first-child {
+    grid-column: 1 / -1;
+  }
+  .ds-audit-table .ds-table { table-layout: auto; min-width: 900px; }
+  .ds-device-table .ds-table { table-layout: auto; min-width: 940px; }
+  .ds-audit-table .ds-table :is(th, td) {
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
   .ds-panel {
     min-width: 0;
     padding: var(--ui-space-4);
@@ -259,7 +275,11 @@ html:has(.workspace-shell) { scroll-padding-top: calc(3.5rem + 0.5rem); }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.workspace-notification-panel { width: min(17rem, calc(100vw - 6rem)); }
+.workspace-notification-panel {
+  width: min(17rem, calc(100vw - 6rem));
+  max-block-size: min(25rem, 65dvh);
+  overflow-y: auto;
+}
 .workspace-menu-action {
   display: flex;
   align-items: center;
@@ -384,3 +404,55 @@ meter::-moz-meter-bar { background: var(--ui-positive); border-radius: 1rem; }
   .invoice-print table { min-width: 0; }
   .invoice-print tr { break-inside: avoid; }
 }
+
+/* Shared authenticated page headers. */
+.workspace-page .ds-page-heading { position: relative; isolation: isolate; align-items: center; padding-block: .38rem; }
+.ds-page-heading-copy { flex: 1 1 18rem; border-inline-start: 4px solid var(--ui-accent); padding-inline-start: .8rem; }
+.workspace-page .ds-page-heading h1 { font-size: clamp(1.45rem, 2vw, 2.15rem); letter-spacing: -.035em; }
+.workspace-page .tracking-workspace .ds-page-heading { padding-block: .15rem; }
+.workspace-page .tracking-workspace .ds-page-heading h1 { font-size: clamp(1.38rem, 2vw, 1.7rem); }
+.ds-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; min-width: 0; margin-inline-start: auto; }
+.ds-refresh { white-space: nowrap; }
+.workspace-page .ds-refresh:not(:disabled) { background: linear-gradient(125deg, var(--ui-action), color-mix(in srgb, var(--ui-action), #061629 24%)); }
+:root[data-theme="dark"] .workspace-page .ds-refresh:not(:disabled) { background: var(--ui-accent-soft); border-color: var(--ui-accent-line); color: var(--ui-ink); }
+:root[data-theme="dark"] .workspace-page .ds-refresh:not(:disabled) svg { color: var(--ui-accent); }
+.workspace-page .ds-refresh:not(:disabled):hover { filter: brightness(1.1); }
+.workspace-shell :is(.ds-table-frame, .overflow-x-auto, .overflow-y-auto, .ds-drawer, .tracking-roster-scroll, .tracking-details-body, .workspace-disclosure) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ui-muted) 68%, transparent) transparent;
+}
+
+.workspace-page :is(.control, .field-control) {
+  min-height: var(--ui-control-height);
+  border-radius: var(--ui-control-radius);
+}
+.workspace-page .field-control:disabled {
+  background: var(--ui-disabled);
+  color: var(--ui-muted);
+}
+.workspace-page .ds-filter-bar { gap: var(--ui-space-3); }
+.workspace-page .ds-table :is(th, td) { vertical-align: middle; }
+@media (min-width: 640px) {
+  .device-inventory-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .device-inventory-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@utility control-primary {
+  background: var(--ui-action);
+  color: white;
+  &:hover:not(:disabled) { background: var(--ui-action-hover); }
+}
+
+.workspace-page :is(.ds-button, .control, .field-control):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.finance-table :is(th, td):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }

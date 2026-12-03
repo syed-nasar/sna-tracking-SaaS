@@ -4,7 +4,7 @@ import { field, label } from "./platform-operations-data";
 
 export function ReadState({ result, children }) {
   if (result.loading) return <StateNotice loading>Loading…</StateNotice>;
-  if (result.error) return <StateNotice error>{result.error} <button className="control" onClick={result.refresh}>Retry</button></StateNotice>;
+  if (result.error) return <StateNotice error onRetry={result.refresh}>{result.error}</StateNotice>;
   return children(result.data);
 }
 
@@ -20,6 +20,6 @@ export function Filter({ name,title,value,onChange,values,blank="All" }) {
   </select>}</FormField>;
 }
 
-export function Table({ columns, rows, empty, rowKey = row => row.id }) {
-  return <DataTable columns={columns} rows={rows} empty={empty} rowKey={rowKey}/>;
+export function Table({ columns, rows, empty, rowKey = row => row.id, className, density }) {
+  return <DataTable columns={columns} rows={rows} empty={empty} rowKey={rowKey} className={className} density={density}/>;
 }

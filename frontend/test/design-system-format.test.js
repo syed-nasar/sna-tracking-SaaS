@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { auditActionLabel } from "../src/pages/platform/audit-action-label.js";
 import { test } from "node:test";
-import { formatCount, formatTimestamp, kpiLabel, paginationDetails, statusPresentation } from "../src/components/design-system-format.js";
+import { formatCount, formatElapsedMinutes, formatTimestamp, kpiLabel, paginationDetails, statusPresentation } from "../src/components/design-system-format.js";
 
 test("maps operational labels without leaking unknown enum keys", () => {
   assert.deepEqual(statusPresentation("provisioning", "legacy"), { label: "Unverified Legacy Mapping", tone: "neutral" });
@@ -12,10 +12,36 @@ test("maps operational labels without leaking unknown enum keys", () => {
   assert.equal(kpiLabel("vehicles", "total"), "Total Vehicles");
 });
 
+test("distinguishes invoice, subscription, and connectivity states", () => {
+  assert.deepEqual(statusPresentation("invoice", "void"), { label: "Voided", tone: "neutral" });
+  assert.deepEqual(statusPresentation("invoice", "paid"), { label: "Paid", tone: "positive" });
+  assert.deepEqual(statusPresentation("subscription", "past_due"), { label: "Past Due", tone: "caution" });
+  assert.deepEqual(statusPresentation("connectivity", "unavailable"), { label: "Unavailable", tone: "neutral" });
+  assert.equal(statusPresentation("subscription", "void").label, "Unknown");
+});
+
+test("keeps rule state and alert severity distinct from connectivity and lifecycle", () => {
+  assert.deepEqual(statusPresentation("alertSeverity", "critical"), { label: "Critical", tone: "negative" });
+  assert.deepEqual(statusPresentation("alertSeverity", "warning"), { label: "Warning", tone: "caution" });
+  assert.deepEqual(statusPresentation("rule", "disabled"), { label: "Disabled", tone: "neutral" });
+  assert.equal(statusPresentation("connectivity", "critical").label, "Unknown");
+});
+
 test("formats counts including irregular plurals", () => {
   assert.deepEqual([0, 1, 2, 5].map(count => formatCount(count, "Run", "Runs", "en-US")),
     ["0 Runs", "1 Run", "2 Runs", "5 Runs"]);
   assert.equal(formatCount(2, "Company", "Companies", "en-US"), "2 Companies");
+});
+
+test("formats elapsed minutes in compact readable duration units", () => {
+  assert.equal(formatElapsedMinutes(0), "0 min");
+  assert.equal(formatElapsedMinutes(5), "5 min");
+  assert.equal(formatElapsedMinutes(65), "1h 5m");
+  assert.equal(formatElapsedMinutes(180), "3h");
+  assert.equal(formatElapsedMinutes(1440), "1d");
+  assert.equal(formatElapsedMinutes(24937), "17d 7h 37m");
+  assert.equal(formatElapsedMinutes(-1), "Unavailable");
+  assert.equal(formatElapsedMinutes(1.5), "Unavailable");
 });
 
 test("formats instants in explicit timezones across daylight-saving transitions", () => {

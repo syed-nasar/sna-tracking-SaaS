@@ -35,7 +35,6 @@
 .tracking-roster-header h2 {font-weight:680;}
 .tracking-roster-filters summary {font-size:.8rem;color:var(--ui-muted);cursor:pointer;}
 .tracking-roster-filters[open] summary {margin-bottom:.3rem;}
-.tracking-roster-scroll,.tracking-details-body {scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ui-muted) 56%,transparent) transparent;}
 .tracking-roster-image,.tracking-popup-image {inline-size:3.35rem;block-size:2.6rem;border-radius:.45rem;}
 .tracking-workspace .customer-vehicle-fallback {background:radial-gradient(ellipse at 50% 64%,var(--ui-accent-soft),var(--ui-hover) 76%);}
 .tracking-workspace .customer-vehicle-fallback span {inline-size:72%;aspect-ratio:auto;border:0;background:none;box-shadow:none;}

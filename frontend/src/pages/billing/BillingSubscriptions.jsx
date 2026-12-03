@@ -1,3 +1,4 @@
+import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select,TenantLookup,VersionLookup } from "./BillingUi";
 import { dataFrom,money,title,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
@@ -31,7 +32,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
     <ReadState data={sub} error={error} />
     <Feedback {...write} />
     {sub && <>
-      <DataList values={[["Plan",sub.plan_name],["Status",title(sub.effective_status)],["Start (UTC)",sub.starts_on],
+      <DataList values={[["Plan",sub.plan_name],["Status",<StatusBadge domain="subscription" status={sub.effective_status} />],["Start (UTC)",sub.starts_on],
         ["Next Billing Date (UTC)",sub.next_bill_on],["Trial Ends",sub.trial_ends_on],["Grace Through",sub.grace_until],
         ["Base price",money(sub.effective_base,sub.currency)],["Extra device",money(sub.effective_excess,sub.currency)],
         ["Device / user limits",`${sub.device_limit ?? "Unspecified"} / ${sub.user_limit ?? "Unspecified"}`],
@@ -93,6 +94,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
   return <div className="grid items-start gap-5 xl:grid-cols-2">
     <Panel>
       <h2 className="text-lg font-semibold">Customer subscriptions</h2>
+        <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
       <div className="flex flex-wrap gap-2">
         <Button primary onClick={() => setCreating(true)}>New subscription</Button>
         <Button disabled={write.busy} onClick={() => write.submit("post","/subscriptions/generate-due",{ limit:25 },setBatch)}>
@@ -125,7 +127,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
         {result.data?.data.map((row) => <li key={row.id} className="py-2">
           <button className="w-full break-words text-left font-semibold hover:text-accent"
             onClick={() => { setSelected(row.id);setCreating(false); }}>{row.tenant_name} · #{row.id}</button>
-          <p className="text-sm text-muted">{row.plan_name} · {title(row.effective_status)} · {row.next_bill_on} UTC</p>
+          <p className="text-sm text-muted">{row.plan_name} · <StatusBadge domain="subscription" status={row.effective_status} /> · {row.next_bill_on} UTC</p>
         </li>)}
       </ul>
       <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}

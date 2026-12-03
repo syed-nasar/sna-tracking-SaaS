@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { auditActionLabel, auditActionOptions } from "./audit-action-label";
 import DirectorySelector from "./DirectorySelector";
 import { Pagination } from "../../components/EnterpriseUi";
-import { PageHeader } from "../../components/WorkspaceUi";
+import { PageHeader, RefreshButton } from "../../components/WorkspaceUi";
 import { activeFilters, date,field,label,panel,usePlatformRead } from "./platform-operations-data";
 import { Filter, ReadState, Table } from "./PlatformOperationsUi";
 
@@ -21,7 +21,7 @@ export default function PlatformAudit() {
   if(cursors.at(-1)) params.set("cursor",cursors.at(-1));
   const result=usePlatformRead("/platform/ops/audit",params.toString());
   return <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
-    <PageHeader title="Audit Logs" description="Administrative activity. Event times and date filters use UTC." />
+    <PageHeader title="Audit Logs" description="Administrative activity. Event times and date filters use UTC."><RefreshButton busy={result.loading} onRefresh={result.refresh} /></PageHeader>
     <section className={panel}>
       <form key={formRevision} className="flex flex-wrap items-end gap-3" onSubmit={event=>{
         event.preventDefault();
@@ -45,7 +45,7 @@ export default function PlatformAudit() {
         <span className="text-sm text-muted">{activeFilters(new URLSearchParams(filters))}</span>
       </form>
       <ReadState result={result}>{({data,nextCursor})=><>
-        <Table rows={data} empty="No matching audit events." columns={[
+        <Table className="ds-audit-table" density="compact" rows={data} empty="No matching audit events." columns={[
           ["Event Time (UTC)",e=>date(e.at)],["Event",e=>e.id],["Domain",e=>label(e.domain)],
           ["Action",e=><span title={e.action}>{auditActionLabel(e.action,e.resource)}</span>],
           ["Resource",e=>`${label(e.resource)} ${e.resource_id??""}`],

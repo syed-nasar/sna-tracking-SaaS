@@ -1,5 +1,5 @@
 import { Panel, SectionHeading } from "../../components/EnterpriseUi";
-import { PageHeader, StatusBadge } from "../../components/WorkspaceUi";
+import { RefreshButton, PageHeader, StatusBadge } from "../../components/WorkspaceUi";
 import { ReadState } from "./PlatformOperationsUi";
 import { date,label,panel,usePlatformRead } from "./platform-operations-data";
 
@@ -10,7 +10,7 @@ const counts = data => Object.entries(data??{}).map(([key,value])=>`${label(key)
 export default function PlatformHealth() {
   const result=usePlatformRead("/platform/ops/health");
   return <main className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
-    <PageHeader title="System Health"><button className="control" disabled={result.loading} onClick={result.refresh}>Refresh Probes</button></PageHeader>
+    <PageHeader title="System Health" description="Review service probes and platform availability."><RefreshButton busy={result.loading} onRefresh={result.refresh}>Refresh Probes</RefreshButton></PageHeader>
     <ReadState result={result}>{data=><div className="grid gap-4 md:grid-cols-2">
       {Object.entries(titles).map(([key,title])=>{
         const value=data[key]??{status:"unavailable"};

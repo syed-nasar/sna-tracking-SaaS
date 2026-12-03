@@ -7,8 +7,8 @@ import { ActionFeedback, DataTable, DetailSection, FilterBar, Panel, SectionHead
 import { auditActionLabel } from "./platform/audit-action-label";
 import { kpiLabel } from "../components/design-system-format";
 import { date as platformDate, label as platformLabel } from "./platform/platform-operations-data";
-import { Button, ConfirmDialog, MetricCard, Modal, PageHeader, StateNotice, StatusBadge } from "../components/WorkspaceUi";
-import { useAuth } from "../context/AuthContext";
+import { BackLink, Button, ConfirmDialog, MetricCard, Modal, PageHeader, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { useAuth } from "../context/auth-context";
 import { brandAsset } from "../context/brand";
 import BrandMark from "../components/BrandMark";
 import { platformApi,resellerApi } from "../services/api";
@@ -44,7 +44,7 @@ function FilterSelect({label,name,value,options,onChange}){
   </select></label>;
 }
 
-const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
+const panel="ds-panel min-w-0";
 const field="control w-full min-w-0";
 const button="control";
 const orgFields=[["legal_name","Legal name"],["display_name","Display name"],["contact_email","Contact email"],["contact_phone","Contact phone"]];
@@ -55,21 +55,25 @@ const statusLabel=value=>String(value??"manual").replaceAll("_"," ");
 const date=value=>value?new Date(value).toLocaleString():"—";
 const errorText=error=>error.response?.data?.message||"The operation could not be completed.";
 
-function useResource(client,url,version){
+function useResource(client,url,version,retain=false){
   const [result,setResult]=useState(null);
   useEffect(()=>{
     if(!url)return;
     const controller=new AbortController();
     client.get(url,{signal:controller.signal}).then(({data})=>{
       if(!controller.signal.aborted)setResult({url,version,data});
-    }).catch(error=>{if(!controller.signal.aborted)setResult({url,version,error:errorText(error)});});
+    }).catch(error=>{if(!controller.signal.aborted)setResult(previous=>({url,version,error:errorText(error),
+        data:retain&&previous?.url===url?previous.data:undefined}));});
     return ()=>controller.abort();
-  },[client,url,version]);
-  return result?.url===url&&result.version===version?result:null;
+  },[client,url,version,retain]);
+  if (result?.url!==url) return null;
+  if (result.version===version) return result;
+  return retain && result.data ? { data:result.data, refreshing:true } : null;
 }
-function Form({title,fields,initial={},submit,label="Save",children,disabled}){
+function Form({title,description,fields,initial={},submit,label="Save",children,disabled}){
   return <form className={`${panel} grid gap-3`} onSubmit={e=>{e.preventDefault();submit(Object.fromEntries(new FormData(e.currentTarget)));}}>
     <h2 className="font-semibold">{title}</h2>
+    {description && <p className="text-sm text-muted">{description}</p>}
     <div className="grid gap-2 sm:grid-cols-2">{fields.map(([key,name])=>
       <label key={key} className="grid gap-1 text-sm">{name}<input name={key} className={field} maxLength={500} defaultValue={initial[key]??""} /></label>)}</div>
     {children}
@@ -185,7 +189,7 @@ function ResellerActivity({audit,auditPagination,version}){
           <Button autoFocus onClick={()=>setOpen(false)}>Close</Button>
         </div>
         {!page&&<StateNotice loading>Loading activity…</StateNotice>}
-        {page?.error&&<StateNotice error>{page.error}<Button className="ms-2" onClick={()=>setRetry(value=>value+1)}>Retry</Button></StateNotice>}
+        {page?.error&&<StateNotice error onRetry={()=>setRetry(value=>value+1)}>{page.error}</StateNotice>}
         {page?.data&&<><ActivityRows rows={page.data.audit??[]}/>
           {page.data.auditPagination&&<Paging pagination={page.data.auditPagination} change={setOffset}/>}</>}
       </div>
@@ -251,10 +255,10 @@ function Settings({data,client,base,operate,busy,platform,section}){
       {d&&<div className="space-y-2 text-sm"><p>Status {d.status}</p>
         {d.status==="pending"&&<><p>Add a DNS TXT record at <code className="break-all">_sna-fleet-verification.{d.hostname}</code> with this value.</p>
           <code className="block break-all">sna-fleet={d.challenge}</code>
-          <button type="button" className={button} disabled={busy} onClick={()=>call("post",base+"/domain/verify",{})}>Verify DNS ownership</button></>}
-        <button type="button" className={button} disabled={busy} onClick={()=>call("delete",base+"/domain",undefined,"Remove this domain and its verification?")}>Remove domain</button>
-        {platform&&d.status!=="disabled"&&<button type="button" className={`${button} ms-2`} disabled={busy}
-          onClick={()=>call("patch",base+"/domain/revoke",{},"Revoke this domain?")}>Revoke</button>}
+          <Button variant="primary" disabled={busy} onClick={()=>call("post",base+"/domain/verify",{})}>Verify DNS Ownership</Button></>}
+        <Button variant="danger" disabled={busy} onClick={()=>call("delete",base+"/domain",undefined,"Remove this domain and its verification?")}>Remove Domain</Button>
+        {platform&&d.status!=="disabled"&&<Button variant="danger" className="ms-2" disabled={busy}
+          onClick={()=>call("patch",base+"/domain/revoke",{},"Revoke this domain?")}>Revoke</Button>}
       </div>}
     </Form>}
   </>;
@@ -304,29 +308,38 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     customers?`${base}/customers?${queryString}`:
     customer?`${base}/customers/${id}`:inventory?`${base}/inventory?${queryString}`:
       detailUrl?platform?`${detailUrl}?adminOffset=${adminOffset}&auditOffset=${auditOffset}`:detailUrl:null;
-  const main=useResource(client,resourceUrl,version);
+  const main=useResource(client,resourceUrl,version,true);
   const inv=useResource(client,platform&&id?`${base}/inventory?offset=${stockOffset}`:null,version);
   const customerInvite=useResource(client,customer?`${base}/customers/${id}/invitations/status`:null,version);
   const history=useResource(client,historyDevice?`${base}/inventory/${historyDevice.id}/history?offset=${historyOffset}`:null,version);
-  const operate=async(work,confirm,success)=>{
-    if(busy||(confirm&&!window.confirm(confirm)))return;
+  const operation = useRef(false);
+  const [lifecycleError,setLifecycleError]=useState("");
+  const operate=async(work,confirm,success,onError=setError)=>{
+    if(operation.current||(confirm&&!window.confirm(confirm)))return false;
+    operation.current=true;
     setBusy(true);setError("");setNotice("");
-    try {const result=await work();if(result?.invitation)setManual({path:pathname,invitation:result.invitation});setNotice(success??"");setVersion(n=>n+1);}
-    catch(error){setError(errorText(error));}
-    finally{setBusy(false);}
+    try {const result=await work();if(result?.invitation)setManual({path:pathname,invitation:result.invitation});setNotice(success??"");setVersion(n=>n+1);return true;}
+    catch(error){onError(errorText(error));return false;}
+    finally{operation.current=false;setBusy(false);}
   };
   const listed=main?.data?.items??[];
   const data=main?.data;
   const content=<main className={platform?"mx-auto grid max-w-6xl gap-4 p-4 sm:p-6":
     `reseller-page mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6 ${detailUrl&&!settings?"reseller-dashboard-page":""}`}>
-    <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller details":"Reseller Dashboard"}
-      description={customers?"Search and manage customers assigned to your organization.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":!platform&&!customer?"Monitor customer accounts and GPS stock across your workspace.":undefined}/>
+    {(customer||detailUrl)&&<BackLink to={platform?"/platform/resellers":customer?"/reseller/customers":"/reseller/dashboard"}>
+      {platform?"Back to Reseller Directory":customer?"Back to Customer Directory":"Back to Reseller Dashboard"}
+    </BackLink>}
+    <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller Details":"Reseller Dashboard"}
+      description={list?"Manage reseller organizations and administrator access.":customers?"Search and manage customers assigned to your organization.":customer?"Review the customer account and administrator invitation.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":platform?"Review reseller settings, administrators, and inventory.":"Monitor customer accounts and GPS stock across your workspace."}>
+      {resourceUrl && <RefreshButton busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
+      {customers && <Link to="/reseller/customers/new" className="ds-button" data-variant="primary">Create Customer</Link>}
+    </PageHeader>
     {error&&<StateNotice error>{error}</StateNotice>}
     <ActionFeedback messages={notice?[{id:"reseller-action",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
     {manual?.path===pathname&&<ManualInvitation key={manual.invitation.id} invitation={manual.invitation} platform={platform}/>}
-    {main?.error&&<StateNotice error>{main.error}{!platform&&<Button className="ml-2" onClick={()=>setVersion(value=>value+1)}>Retry</Button>}</StateNotice>}
+    {main?.error&&<StateNotice error onRetry={()=>setVersion(value=>value+1)}>{main.error}</StateNotice>}
     {!main&&resourceUrl&&<StateNotice loading>Loading…</StateNotice>}
-    {list&&<Form title="Create reseller" fields={[["slug","Reseller slug"],...orgFields,["admin_name","Administrator name"],["admin_email","Administrator email"]]}
+    {list&&<Form title="Create reseller" description="Register a reseller organization and its first administrator." fields={[["slug","Reseller slug"],...orgFields,["admin_name","Administrator name"],["admin_email","Administrator email"]]}
       disabled={busy} label="Create reseller" submit={({admin_name,admin_email,...org})=>operate(async()=>
         (await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data,null,"Reseller created successfully.")} />}
     {list&&<section className={panel}>
@@ -352,7 +365,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
       ]}/>
       <Panel className="grid gap-3">
         <SectionHeading>Administrator Invitation</SectionHeading>
-        {!customerInvite&&<StateNotice loading>Loading invitation status?</StateNotice>}
+        {!customerInvite&&<StateNotice loading>Loading invitation status</StateNotice>}
         {customerInvite?.error&&<StateNotice error>{customerInvite.error}</StateNotice>}
         {customerInvite?.data&&<dl className="grid gap-2 text-sm">
           <div><dt className="text-muted">Invitation State</dt><dd>{platformLabel(customerInvite.data.invitation?.state??"unavailable")}</dd></div>
@@ -364,7 +377,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
       <Panel className="grid gap-3">
         <SectionHeading>Account Lifecycle</SectionHeading>
         <p className="text-sm text-muted">Changing access invalidates existing customer sessions. An administrative reason is required.</p>
-        <Button className="w-fit" variant={data.status==="active"?"danger":"secondary"} disabled={busy} onClick={()=>setLifecycleDialog(true)}>
+        <Button className="w-fit" variant={data.status==="active"?"danger":"secondary"} disabled={busy} onClick={()=>{setLifecycleError("");setLifecycleDialog(true);}}>
           {data.status==="active"?"Suspend Customer":"Reactivate Customer"}
         </Button>
       </Panel>
@@ -374,24 +387,26 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           setResend(false);
           void operate(async()=>(await client.post(base+"/customers/"+id+"/invitations/reissue",{})).data,null,"Administrator invitation reissued.");
         }}/>}
-      {lifecycleDialog&&<Modal labelId="reseller-lifecycle-title" onClose={()=>setLifecycleDialog(false)}>
-        <form className="grid gap-4 p-5" onSubmit={event=>{
+      {lifecycleDialog&&<Modal labelId="reseller-lifecycle-title" busy={busy} descriptionId={lifecycleError?"reseller-lifecycle-error":undefined} onClose={()=>setLifecycleDialog(false)}>
+        <form className="grid gap-4 p-5" onSubmit={async event=>{
           event.preventDefault();
           const input=event.currentTarget.elements.reason;
           const reason=input.value.trim();
           if(!reason){input.setCustomValidity("Enter an administrative reason.");input.reportValidity();return;}
           const status=data.status==="active"?"suspended":"active";
-          setLifecycleDialog(false);
-          void operate(()=>client.patch(base+"/customers/"+id+"/status",{status,version:data.version,reason}),null,
-            status==="active"?"Customer reactivated successfully.":"Customer suspended successfully.");
+          setLifecycleError("");
+          const saved=await operate(()=>client.patch(base+"/customers/"+id+"/status",{status,version:data.version,reason}),null,
+            status==="active"?"Customer reactivated successfully.":"Customer suspended successfully.",setLifecycleError);
+          if(saved)setLifecycleDialog(false);
         }}>
           <h2 id="reseller-lifecycle-title" className="font-semibold">{data.status==="active"?"Suspend Customer":"Reactivate Customer"}</h2>
           <p className="text-sm text-muted">This changes access for {data.name} and invalidates existing sessions.</p>
           <label className="grid gap-1 text-sm">Administrative Reason
-            <textarea autoFocus required name="reason" maxLength={500} className={field} onInput={event=>event.currentTarget.setCustomValidity("")}/>
+            <textarea autoFocus required disabled={busy} name="reason" maxLength={500} className={field} onInput={event=>event.currentTarget.setCustomValidity("")}/>
           </label>
-          <div className="flex justify-end gap-2"><Button onClick={()=>setLifecycleDialog(false)}>Cancel</Button>
-            <Button type="submit" variant={data.status==="active"?"danger":"primary"}>Confirm</Button></div>
+          {lifecycleError&&<p id="reseller-lifecycle-error" role="alert" className="text-negative">{lifecycleError}</p>}
+          <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} onClick={()=>setLifecycleDialog(false)}>Cancel</Button>
+            <Button disabled={busy} aria-busy={busy || undefined} type="submit" variant={data.status==="active"?"danger":"primary"}>Confirm</Button></div>
         </form>
       </Modal>}
     </div>}
@@ -437,8 +452,8 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           {inv?.error&&<StateNotice error>{inv.error}</StateNotice>}
           <ul className="divide-y divide-line">{inv?.data?.items.map(d=><li key={d.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
             <span className="grow">{d.device_name||d.unique_identifier||`Device ${d.id}`} · {platformLabel(d.lifecycle_status)}</span>
-            {d.lifecycle_status==="available"&&<button className={button} type="button" disabled={busy || (!d.reseller_id && !d.allocation_ready)} onClick={()=>operate(()=>
-              client.put(`${base}/inventory/${d.id}`,{assign:d.reseller_id==null}),"Change reseller inventory assignment?",d.reseller_id?"Device returned to platform stock.":"Device assigned to reseller.")}>{d.reseller_id?"Return to platform":"Assign to reseller"}</button>}
+            {d.lifecycle_status==="available"&&<Button variant={d.reseller_id?"danger":"primary"} disabled={busy || (!d.reseller_id && !d.allocation_ready)} onClick={()=>operate(()=>
+              client.put(`${base}/inventory/${d.id}`,{assign:d.reseller_id==null}),"Change reseller inventory assignment?",d.reseller_id?"Device returned to platform stock.":"Device assigned to reseller.")}>{d.reseller_id?"Return to Platform":"Assign to Reseller"}</Button>}
           </li>)}</ul>
           {inv?.data?.pagination&&<Paging pagination={inv.data.pagination} change={setStockOffset}/>}
         </section>}
@@ -468,7 +483,6 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
               options={[["ready","Provisioned"],["unverified","Not Verified for Allocation"]]} onChange={filterBy}/></>}
           <Button type="submit">Search</Button>
           <Button type="button" onClick={()=>{setParams({});}}>Clear Filters</Button>
-          {customers&&<Link to="/reseller/customers/new" className="ds-button">Create Customer</Link>}
         </FilterBar>
       </form>
       {data&&<><DataTable label={customers?"Reseller Customers":"Reseller GPS Inventory"} rows={listed}
@@ -501,8 +515,8 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           </div>
           <Button autoFocus onClick={()=>setHistoryDevice(null)}>Close</Button>
         </div>
-        {!history&&<StateNotice loading>Loading device history?</StateNotice>}
-        {history?.error&&<StateNotice error>{history.error}<Button className="ml-2" onClick={()=>setVersion(value=>value+1)}>Retry</Button></StateNotice>}
+        {!history&&<StateNotice loading>Loading device history</StateNotice>}
+        {history?.error&&<StateNotice error onRetry={()=>setVersion(value=>value+1)}>{history.error}</StateNotice>}
         {history?.data&&<><SectionHeading>Customer Allocation History</SectionHeading><DataTable label="Customer Allocation History" rows={history.data.items}
           empty="No customer allocation history." columns={[
             ["Event",row=>auditActionLabel(row.action,"gps")],

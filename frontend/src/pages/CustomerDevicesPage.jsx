@@ -1,14 +1,19 @@
+import { formatCount } from "../components/design-system-format";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import TenantLayout from "../components/TenantLayout";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
 export default function CustomerDevicesPage() {
   const { session } = useAuth();
   const title = session.profile.customerType === "personal" ? "My GPS Devices" : "Fleet GPS Devices";
+  const [revision, setRevision] = useState(0);
+  const [completed, setCompleted] = useState(-1);
+  const busy = revision !== completed;
+  const refresh = () => setRevision(value => value + 1);
   const [devices, setDevices] = useState(null);
   const [error, setError] = useState("");
   const [connectivity, setConnectivity] = useState(null);
@@ -16,32 +21,38 @@ export default function CustomerDevicesPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    tenantApi.get("/vehicles/devices", { signal: controller.signal }).then(({ data }) => setDevices(data))
+    const deviceRequest = tenantApi.get("/vehicles/devices", { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted) { setDevices(data); setError(""); }
+    })
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load GPS devices.");
       });
-    tenantApi.get("/connectivity", { signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setConnectivity(new Map(data.map((item) => [item.deviceId, item]))); })
+    const connectivityRequest = tenantApi.get("/connectivity", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) { setConnectivity(new Map(data.map((item) => [item.deviceId, item]))); setConnectivityError(false); } })
       .catch(() => { if (!controller.signal.aborted) setConnectivityError(true); });
+    void Promise.all([deviceRequest, connectivityRequest]).then(() => {
+      if (!controller.signal.aborted) setCompleted(revision);
+    });
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
   return (
     <TenantLayout title={title}>
       <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
         <CustomerPageHeader title={title} description="Review allocated devices, vehicle installation, and available SIM details.">
+          <RefreshButton busy={busy} onRefresh={refresh} />
           <Link className="control" to="/vehicles">View Vehicles</Link>
         </CustomerPageHeader>
-        {error && <StateNotice error>{error}</StateNotice>}
-        {!devices && !error && <p role="status">Loading GPS devices…</p>}
-        {devices?.length === 0 && <StateNotice>There are no GPS devices allocated to this account.</StateNotice>}
+        {error && <StateNotice error onRetry={busy ? undefined : refresh}>{error}</StateNotice>}
+        {!devices && !error && <StateNotice loading>Loading GPS devices…</StateNotice>}
+        {!error && devices?.length === 0 && <StateNotice>There are no GPS devices allocated to this account.</StateNotice>}
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {devices?.map((device) => {
             const sim = connectivity?.get(device.id);
             return (
             <li className="min-w-0 space-y-3 rounded-xl border border-line bg-panel p-5" key={device.id}>
               <h2 className="break-words font-semibold">
-                {device.deviceName || [device.manufacturer, device.model].filter(Boolean).join(" ") || "GPS device"}
+                {device.deviceName || [device.manufacturer, device.model].filter(Boolean).join(" ") || "GPS Device"}
               </h2>
               {device.uniqueId && <p className="break-all text-sm text-muted">{device.uniqueId}</p>}
               <dl className="grid gap-3 text-sm">
@@ -50,19 +61,19 @@ export default function CustomerDevicesPage() {
                 <div><dt className="text-muted">Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
               </dl>
               <section className="space-y-2 border-t border-line pt-3 text-sm">
-                <h3 className="font-semibold">SIM connectivity</h3>
+                <h3 className="font-semibold">SIM Connectivity</h3>
                 {connectivityError || (connectivity && (!sim || sim.carrierStatus === "unavailable")) ? (
-                  <p className="text-muted">Connectivity information unavailable.</p>
+                  <p><StatusBadge domain="connectivity" status="unavailable">SIM Connectivity Unavailable</StatusBadge></p>
                 ) : !connectivity ? (
                   <p role="status" className="text-muted">Loading connectivity…</p>
                 ) : (
                   <dl className="grid gap-2">
                     <div><dt className="text-muted">Operator</dt><dd>{sim.operatorName || "Unrecorded"}</dd></div>
-                    {sim.maskedSimReference && <div><dt className="text-muted">SIM reference</dt><dd>{sim.maskedSimReference}</dd></div>}
-                    {sim.planName && <div><dt className="text-muted">Connectivity plan</dt><dd className="break-words">{sim.planName}</dd></div>}
-                    {sim.expiresAt && <div><dt className="text-muted">Planned expiry</dt>
-                      <dd>{sim.expiresAt.slice(0, 10)} UTC · {sim.daysRemaining <= 0 ? "Expired" : `${sim.daysRemaining} days remaining`}</dd></div>}
-                    <div><dt className="text-muted">Carrier status and usage</dt><dd>Not integrated</dd></div>
+                    {sim.maskedSimReference && <div><dt className="text-muted">SIM Reference</dt><dd>{sim.maskedSimReference}</dd></div>}
+                    {sim.planName && <div><dt className="text-muted">Connectivity Plan</dt><dd className="break-words">{sim.planName}</dd></div>}
+                    {sim.expiresAt && <div><dt className="text-muted">Planned Expiry</dt>
+                      <dd>{sim.expiresAt.slice(0, 10)} UTC · {sim.daysRemaining <= 0 ? "Expired" : `${formatCount(sim.daysRemaining,"day")} remaining`}</dd></div>}
+                    <div><dt className="text-muted">Carrier Status and Usage</dt><dd>Not integrated</dd></div>
                   </dl>
                 )}
               </section>

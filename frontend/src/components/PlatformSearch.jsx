@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { platformApi } from "../services/api";
 
 const resources = {
-  customer: { label: "Customers", icon: Users, path: id => `/platform/tenants/${id}` },
+  customer: { label: "Customers", icon: Users, path: id => `/platform/customers/${id}` },
   vehicle: { label: "Vehicles", icon: Truck, path: id => `/platform/vehicles?vehicleId=${id}` },
   gps: { label: "GPS Devices", icon: Cpu, path: id => `/platform/devices?deviceId=${id}` },
   reseller: { label: "Resellers", icon: Building2, path: id => `/platform/resellers/${id}` },

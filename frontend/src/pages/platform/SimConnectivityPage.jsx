@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { platformApi } from "../../services/api";
 import ConnectivityCatalog from "./connectivity/ConnectivityCatalog";
 import ConnectivitySummary from "./connectivity/ConnectivitySummary";
 import SimDetails from "./connectivity/SimDetails";
 import SimForm from "./connectivity/SimForm";
 import { ActionFeedback } from "../../components/EnterpriseUi";
-import { StatusBadge, PageHeader } from "../../components/WorkspaceUi";
+import { StatusBadge, PageHeader, RefreshButton } from "../../components/WorkspaceUi";
 import {
   buttonClass, Input, Lookup, Pagination, panelClass, primaryClass, ReadState, Select,
 } from "./connectivity/connectivity-ui";
@@ -57,8 +57,8 @@ export default function SimConnectivityPage() {
   return (
     <main className="min-h-[calc(100dvh-4rem)] bg-canvas text-ink">
       <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-8">
-        <Link className="text-sm text-accent" to="/platform/dashboard">Platform Dashboard</Link>
-        <PageHeader title="SIM & Connectivity" compact>
+        <PageHeader title="SIM & Connectivity" description="Manage SIM inventory, mobile operators, and connectivity plans." compact>
+          {tab === "sims" && <RefreshButton busy={busy || (!list && !listError) || (!summary.data && !summary.error)} onRefresh={refresh} />}
           {tab === "sims" && <button className={primaryClass} onClick={() => { setRegistering(true); setSelected(null); setError(""); }}>New SIM</button>}
         </PageHeader>
         <ActionFeedback messages={notice?[{id:"sim-action",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>

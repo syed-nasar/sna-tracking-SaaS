@@ -1,6 +1,6 @@
 import { useEffect,useState } from "react";
 import { useLocation } from "react-router-dom";
-import { useAuth } from "./AuthContext";
+import { useAuth } from "./auth-context";
 import api,{tenantApi} from "../services/api";
 import { authBrandContext } from "./auth-brand-routing";
 import { BrandContext,BrandResolutionContext,brandAsset } from "./brand";
@@ -53,10 +53,16 @@ export default function BrandProvider({children}){
   const status=invalid?"invalid":!source?"ready":matches&&value.revision===revision?value.status:"pending";
   useEffect(()=>{
     const icon=document.querySelector('link[rel="icon"]');
-    const title=document.title;
-    const href=icon?.getAttribute("href");
-    if(brand){document.title=brand.display_name;const custom=brandAsset(brand,"favicon");if(custom)icon?.setAttribute("href",custom);}
-    return ()=>{document.title=title;if(icon&&href)icon.setAttribute("href",href);};
+    const defaultIcon="/sna-fleet-favicon.png";
+    const custom=brandAsset(brand,"favicon");
+    document.title=brand?.display_name
+      ? `${brand.display_name} | SNA Fleet Management`
+      : "SNA Fleet Management";
+    if (!icon) return;
+    const fallback=()=>{icon.setAttribute("href",defaultIcon);};
+    icon.addEventListener("error",fallback);
+    icon.setAttribute("href",custom||defaultIcon);
+    return ()=>icon.removeEventListener("error",fallback);
   },[brand]);
   const style=brand?{"--brand-primary":brand.primary_color??"#2459bf","--brand-highlight":brand.accent_color??brand.primary_color??"#2459bf"}:undefined;
   return <BrandResolutionContext.Provider value={{status,retry}}><BrandContext.Provider value={brand}>

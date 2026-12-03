@@ -1,8 +1,6 @@
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -20,7 +18,7 @@ import {
 } from "../services/api";
 import { getTokenExpiry, loginContext, loginDestination, readStoredSession, storeSession } from "../services/auth-session";
 
-const AuthContext = createContext(null);
+import { AuthContext } from "./auth-context";
 
 export function AuthProvider({ children }) {
   const { key: locationKey } = useLocation();
@@ -246,16 +244,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error(
-      "useAuth must be used inside AuthProvider"
-    );
-  }
-
-  return context;
 }

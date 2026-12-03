@@ -12,7 +12,7 @@ import {
   UsersRound,
 } from "lucide-react";
 
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import AuthLayout, { AuthBrandFeedback, AuthField } from "../components/auth/AuthLayout";
 import { resellerBrandLogin } from "../context/auth-brand-routing";
 import { useBrand, useBrandResolution } from "../context/brand";

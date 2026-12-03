@@ -1,17 +1,19 @@
-import { formatTimestamp } from "../components/design-system-format";
+import { ActionFeedback } from "../components/EnterpriseUi";
+import { Button, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { formatTimestamp, statusPresentation } from "../components/design-system-format";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import GeofenceWorkspace from "../components/GeofenceWorkspace";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
 const labels = { entry:"Geofence entry", exit:"Geofence exit", overspeed:"Overspeed", offline:"Offline",
   online:"Reconnected", ignition_on:"Ignition on", ignition_off:"Ignition off", low_battery:"Low battery",
   power_disconnected:"Power disconnected" };
 const severities = ["info","warning","critical"];
-const control = "control w-full min-w-0";
+const control = "field-control";
 const panel = "min-w-0 rounded-panel border border-line bg-panel p-4";
 const blankRule = () => ({name:"",description:"",type:"entry",severity:"warning",enabled:true,inApp:true,email:false,threshold:10,cooldown:60,vehicleId:null,groupId:null});
 const message = error => error.response?.data?.message || "Could not complete this request. Try again.";
@@ -19,16 +21,16 @@ const message = error => error.response?.data?.message || "Could not complete th
 function Field({title,children}) {
   return <label className="grid min-w-0 gap-1 text-sm">{title}{children}</label>;
 }
-function Settings({data,reload,canWrite,tab,run}) {
+function Settings({data,reload,canWrite,tab,run,busy}) {
   const [draft,setDraft] = useState(null);
   const [query,setQuery] = useState("");
   const [status,setStatus] = useState("");
   if(tab==="preferences") return <section className={panel}>
-    <h2 className="font-semibold">Delivery preference</h2>
+    <h2 className="font-semibold">Delivery Preferences</h2>
     {[["inApp","Receive in-app alerts"],["email","Receive email alerts"]].map(([key,label])=><label key={key} className="mt-3 flex gap-2">
-      <input type="checkbox" checked={data[key]} onChange={e=>{const value=e.target.checked;void run(async()=>{
-        await tenantApi.put("/alerts/preferences",{inApp:data.inApp,email:data.email,[key]:value});await reload();
-      });}} /> {label}
+      <input type="checkbox" disabled={busy} checked={data[key]} onChange={e=>{const value=e.target.checked;void run(async()=>{
+        await tenantApi.put("/alerts/preferences",{inApp:data.inApp,email:data.email,[key]:value});
+      },"Alert delivery preferences updated.",reload);}} /> {label}
     </label>)}
     {!data.smtpEnabled&&<p className="mt-2 text-sm text-muted">Email delivery is currently unavailable.</p>}
   </section>;
@@ -39,99 +41,113 @@ function Settings({data,reload,canWrite,tab,run}) {
     void run(async()=>{
       if(draft.id) await tenantApi.put(`/alerts/${tab}/${draft.id}`,draft);
       else await tenantApi.post(`/alerts/${tab}`,draft);
-      await reload();setDraft(null);
-    });
+    },draft.id?"Alert rule updated.":"Alert rule created.",async()=>{setDraft(null);await reload();});
   };
   return <div className="grid gap-4">
     <section className={panel} aria-label={tab}>
       <div className="flex flex-wrap items-end gap-2">
         <Field title="Search"><input className={control} value={query} onChange={e=>setQuery(e.target.value)} /></Field>
         <Field title="Status"><select className={control} value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option value="true">Active</option><option value="false">Disabled</option></select></Field>
-        {canWrite&&<button className="control" type="button" onClick={()=>setDraft(blankRule())}>Add rule</button>}
+        {canWrite&&<Button variant="primary" disabled={busy} onClick={()=>setDraft(blankRule())}>Add Rule</Button>}
       </div>
-      {!items.length&&<p className="mt-4 text-muted">No matching {tab}.</p>}
+      {!items.length&&<StateNotice>{data.rules.length ? "No alert rules match these filters." : "No alert rules have been created."}</StateNotice>}
       <ul className="mt-4 divide-y divide-line">
         {items.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 py-2">
-          <span className="grow"><strong>{row.name}</strong> <span className="text-sm text-muted">{row.enabled?"Active":"Disabled"} · {labels[row.type]}</span></span>
-          {canWrite&&<><button className="control" type="button" onClick={()=>setDraft({...row,inApp:row.in_app,vehicleId:row.vehicle_id,groupId:row.group_id})}>Edit</button>
-            <button className="control" type="button" onClick={()=>{if(window.confirm(`Delete ${row.name}?`))void run(async()=>{await tenantApi.delete(`/alerts/${tab}/${row.id}`);setDraft(null);await reload();});}}>Delete</button></>}
+          <span className="grow"><strong>{row.name}</strong> <span className="text-sm text-muted"><StatusBadge domain="rule" status={row.enabled?"enabled":"disabled"} /> {labels[row.type]}</span></span>
+          {canWrite&&<><button className="control" type="button" disabled={busy} onClick={()=>setDraft({...row,inApp:row.in_app,vehicleId:row.vehicle_id,groupId:row.group_id})}>Edit</button>
+            <Button variant="danger" disabled={busy} onClick={()=>{if(window.confirm(`Delete ${row.name}?`))void run(
+              ()=>tenantApi.delete(`/alerts/${tab}/${row.id}`),"Alert rule deleted.",async()=>{setDraft(null);await reload();});}}>Delete</Button></>}
         </li>)}
       </ul>
     </section>
-    {draft&&canWrite&&<form className={`${panel} grid gap-3`} onSubmit={save}>
+    {draft&&canWrite&&<form className={`${panel} grid gap-3`} onSubmit={save} aria-busy={busy || undefined}>
+      <fieldset className="grid min-w-0 gap-3" disabled={busy}>
       <h2 className="font-semibold">{draft.id?"Edit":"Create"} rule</h2>
       <Field title="Name"><input className={control} required maxLength={100} value={draft.name} onChange={e=>update({name:e.target.value})} /></Field>
       <label className="flex gap-2"><input type="checkbox" checked={draft.enabled} onChange={e=>update({enabled:e.target.checked})} /> Enabled</label>
       <Field title="Description"><textarea className={control} maxLength={500} value={draft.description} onChange={e=>update({description:e.target.value})} /></Field>
       <Field title="Event type"><select className={control} value={draft.type} onChange={e=>update({type:e.target.value})}>{Object.entries(labels).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
-      <Field title="Severity"><select className={control} value={draft.severity} onChange={e=>update({severity:e.target.value})}>{severities.map(v=><option key={v}>{v}</option>)}</select></Field>
+      <Field title="Severity"><select className={control} value={draft.severity} onChange={e=>update({severity:e.target.value})}>{severities.map(v=><option key={v} value={v}>{statusPresentation("alertSeverity",v).label}</option>)}</select></Field>
       <Field title="Vehicle scope"><select className={control} value={draft.vehicleId?`v:${draft.vehicleId}`:draft.groupId?`g:${draft.groupId}`:""} onChange={e=>{const [type,id]=e.target.value.split(":");update({vehicleId:type==="v"?id:null,groupId:type==="g"?id:null});}}><option value="">All vehicles</option>{data.vehicles.map(v=><option key={v.id} value={`v:${v.id}`}>{v.name}</option>)}{data.groups.map(g=><option key={g.id} value={`g:${g.id}`}>Group: {g.name}</option>)}</select></Field>
       {["offline","overspeed"].includes(draft.type)&&<Field title={draft.type==="offline"?"Minimum outage minutes":"Speed threshold (km/h)"}><input className={control} required min="1" max={draft.type==="offline"?10080:500} type="number" value={draft.threshold} onChange={e=>update({threshold:Number(e.target.value)})} /></Field>}
       <Field title="Cooldown in seconds"><input className={control} required min="0" max="86400" type="number" value={draft.cooldown} onChange={e=>update({cooldown:Number(e.target.value)})} /></Field>
       <label className="flex gap-2"><input type="checkbox" checked={draft.inApp} onChange={e=>update({inApp:e.target.checked})} /> Send in-app notifications</label>
       <label className="flex gap-2"><input type="checkbox" checked={draft.email} onChange={e=>update({email:e.target.checked})} /> Send email notifications to opted-in users</label>
-      <div className="flex gap-2"><button className="control" type="submit">Save</button><button className="control" type="button" onClick={()=>setDraft(null)}>Cancel</button></div>
+      <div className="flex gap-2"><Button variant="primary" type="submit">Save</Button><button className="control" type="button" onClick={()=>setDraft(null)}>Cancel</button></div>
+      </fieldset>
     </form>}
   </div>;
 }
 
-function Timeline({notifications,vehicles,run}) {
+function Timeline({notifications,vehicles,run,busy}) {
   const [filters,setFilters] = useState({});
   const [cursor,setCursor] = useState(null);
-  const [result,setResult] = useState(null);
+  const [snapshot,setSnapshot] = useState(null);
   const [version,setVersion] = useState(0);
-  const [error,setError] = useState("");
   const endpoint=notifications?"notifications":"history";
+  const key=JSON.stringify([endpoint,cursor,filters,version]);
+  const current=snapshot?.key===key ? snapshot : null;
+  const result=current?.data;
+  const refresh=()=>setVersion(v=>v+1);
   useEffect(()=>{
     const controller=new AbortController();
     tenantApi.get(`/alerts/${endpoint}`,{params:{...filters,before:cursor},signal:controller.signal})
-      .then(r=>{setResult(r.data);setError("");})
-      .catch(e=>{if(!controller.signal.aborted)setError(message(e));});
+      .then(r=>{if(!controller.signal.aborted)setSnapshot({key,data:r.data});})
+      .catch(e=>{if(!controller.signal.aborted)setSnapshot({key,error:message(e)});});
     return ()=>controller.abort();
-  },[cursor,endpoint,filters,version]);
-  const filter=(key,value)=>{setResult(null);setCursor(null);setFilters({...filters,[key]:value||undefined});};
+  },[cursor,endpoint,filters,key]);
+  const filter=(key,value)=>{setCursor(null);setFilters({...filters,[key]:value||undefined});};
   const mark=(id,read)=>void run(async()=>{
     await tenantApi.patch(id?`/alerts/notifications/${id}`:"/alerts/notifications/read-all",{read});
     window.dispatchEvent(new Event("alerts:read"));
     setVersion(v=>v+1);
-  });
+  },!id ? "All notifications marked as read." : read ? "Notification marked as read." : "Notification marked as unread.");
   return <section className={panel}>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">{notifications?"Notification History":"Alert History"}</h2>
+      <RefreshButton busy={!current} onRefresh={refresh} />
+    </div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,v]),vehicle:vehicles.map(v=>[v.id,v.name]),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={key}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
+      {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),vehicle:vehicles.map(v=>[v.id,v.name]),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
       <Field title="From date (UTC)"><input className={control} type="date" onChange={e=>filter("from",e.target.value)} /></Field>
       <Field title="Through date (UTC)"><input className={control} type="date" onChange={e=>filter("to",e.target.value?`${e.target.value}T23:59:59.999Z`:"")} /></Field>
     </div>
-    {notifications&&<button className="control mt-3" onClick={()=>mark(null,true)}>Mark all read</button>}
-    {error?<p role="alert">{error}</p>:!result?<p role="status">Loading alerts…</p>:!result.items.length?<p className="mt-3 text-muted">No matching alerts.</p>:
+    {notifications&&<button className="control mt-3" disabled={busy} onClick={()=>mark(null,true)}>Mark All as Read</button>}
+    {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:!result?<StateNotice loading>Loading records</StateNotice>:!result.items.length?<StateNotice>{notifications?"No matching notifications.":"No matching alerts."}</StateNotice>:
       <ul className="mt-3 divide-y divide-line">
         {result.items.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 py-3">
           <div className="min-w-0 grow"><Link className="break-words font-medium text-accent" to={`/alerts/events/${row.event_id}`}>{row.message}</Link>
-            <p className="text-sm text-muted">{row.vehicle_name} · {row.severity} · {formatTimestamp(row.occurred_at)}</p>
+            <p className="text-sm text-muted">{row.vehicle_name} · {formatTimestamp(row.occurred_at)}</p>
             {row.vehicle_id&&<Link className="text-sm text-accent" to="/vehicles">Open Vehicles</Link>}</div>
-          {notifications&&<button className="control" onClick={()=>mark(row.id,!row.read_at)}>{row.read_at?"Mark unread":"Mark read"}</button>}
+          <StatusBadge domain="alertSeverity" status={row.severity} />
+          {notifications&&<Button disabled={busy} onClick={()=>mark(row.id,!row.read_at)}>{row.read_at?"Mark Unread":"Mark Read"}</Button>}
         </li>)}
       </ul>}
-    {(cursor||result?.next)&&<div className="flex gap-2"><button className="control" disabled={!cursor} onClick={()=>{setCursor(null);setResult(null);}}>Newest</button><button className="control" disabled={!result?.next} onClick={()=>{setCursor(result.next);setResult(null);}}>Older</button></div>}
+    {(cursor||result?.next)&&<div className="flex gap-2"><button className="control" disabled={!cursor} onClick={()=>{setCursor(null);}}>Newest</button><button className="control" disabled={!result?.next} onClick={()=>{setCursor(result.next);}}>Older</button></div>}
   </section>;
 }
 
 function AlertDetail({eventId}) {
   const [event,setEvent]=useState(null);
-  const [error,setError]=useState("");
+  const [result,setResult]=useState(null);
+  const [revision,setRevision]=useState(0);
+  const current=result?.revision===revision ? result : null;
+  const refresh=()=>setRevision(value=>value+1);
   useEffect(()=>{
     const controller=new AbortController();
     tenantApi.get(`/alerts/history/${encodeURIComponent(eventId)}`,{signal:controller.signal})
-      .then(r=>{if(!controller.signal.aborted)setEvent(r.data);})
-      .catch(e=>{if(!controller.signal.aborted)setError(message(e));});
+      .then(r=>{if(!controller.signal.aborted){setEvent(r.data);setResult({revision});}})
+      .catch(e=>{if(!controller.signal.aborted)setResult({revision,error:message(e)});});
     return ()=>controller.abort();
-  },[eventId]);
+  },[eventId,revision]);
   return <TenantLayout title="Alert details"><main className="mx-auto grid max-w-4xl gap-4 p-4 sm:p-6">
-    <CustomerPageHeader title="Alert Details"><Link className="control" to="/alerts">Alert History</Link></CustomerPageHeader>
-    {error?<p role="alert">{error}</p>:event?<article className={panel}>
+    <CustomerPageHeader title="Alert Details" description="Review the recorded alert and its associated vehicle."><RefreshButton busy={!current} onRefresh={refresh} /><Link className="control" to="/alerts">Alert History</Link></CustomerPageHeader>
+    {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:null}
+    {event?<article className={panel}>
       <h2 className="font-semibold">{event.message}</h2>
-      <p className="text-muted">{event.vehicle_name} · {event.severity} · <time dateTime={event.occurred_at}>{formatTimestamp(event.occurred_at)}</time></p>
+      <p className="text-muted">{event.vehicle_name} · <StatusBadge domain="alertSeverity" status={event.severity} /> · <time dateTime={event.occurred_at}>{formatTimestamp(event.occurred_at)}</time></p>
       {event.vehicle_id&&<Link to="/vehicles" className="text-accent">Open Vehicles</Link>}
-    </article>:<p role="status">Loading alert…</p>}
+    </article>:!current&&<StateNotice loading>Loading alert details</StateNotice>}
   </main></TenantLayout>;
 }
 
@@ -149,18 +165,44 @@ function AlertWorkspace({notifications}) {
   const [data,setData]=useState(null);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const sessionId=session?.id;
+  const [noticeTone,setNoticeTone]=useState("success");
+  const [settingsRevision,setSettingsRevision]=useState(0);
+  const [settingsFailure,setSettingsFailure]=useState(null);
+  const settingsError=settingsFailure?.revision===settingsRevision ? settingsFailure.error : "";
   const accountKey=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
   useEffect(()=>{
     const controller=new AbortController();
-    tenantApi.get("/alerts/settings",{signal:controller.signal}).then(r=>setData(r.data))
-      .catch(e=>{if(!controller.signal.aborted)setError(message(e));});
+    tenantApi.get("/alerts/settings",{signal:controller.signal}).then(r=>{if(!controller.signal.aborted)setData(r.data);})
+      .catch(e=>{if(!controller.signal.aborted)setSettingsFailure({revision:settingsRevision,error:message(e)});});
     return ()=>controller.abort();
-  },[sessionId]);
+  },[settingsRevision]);
   const reload=async()=>setData((await tenantApi.get("/alerts/settings")).data);
-  const run=async work=>{
-    setError("");setNotice("");
-    try { await work();setNotice("Changes saved.");return true; } catch(e){setError(message(e));return false;}
+  const mutation=useRef(false);
+  const [busy,setBusy]=useState(false);
+  const run=async (work, success = "", afterCommit)=>{
+    if(mutation.current) return false;
+    mutation.current=true;
+    setBusy(true);setError("");setNotice("");
+    try {
+      await work();
+      if (afterCommit) {
+        try { await afterCommit(); }
+        catch {
+          setNotice(success
+            ? `${success} The latest settings could not be loaded.`
+            : "The change was saved. The latest settings could not be loaded.");
+          setNoticeTone("warning");
+          return true;
+        }
+      }
+      if (success) {
+        setNotice(success);
+        setNoticeTone("success");
+      }
+      return true;
+    }
+    catch(e){setError(message(e));return false;}
+    finally{mutation.current=false;setBusy(false);}
   };
   const title=notifications?"Notifications":"Alerts & Geofences";
   return <TenantLayout title={title}><main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
@@ -168,14 +210,16 @@ function AlertWorkspace({notifications}) {
     {!notifications&&<nav aria-label="Alert settings" className="flex flex-wrap gap-2">
       {[["history","Alert History"],["rules","Rules"],["geofences","Geofences"],["preferences","Preferences"]].map(([value,label])=><button key={value} className="control" aria-pressed={tab===value} onClick={()=>{setError("");setNotice("");setTab(value);}}>{label}</button>)}
     </nav>}
-    {error&&<p role="alert" className="text-negative">{error}</p>}{notice&&<p role="status">{notice}</p>}
-    {!data&&!error&&<p role="status">Loading alert settings…</p>}
+    {error&&<StateNotice error>{error}</StateNotice>}
+    <ActionFeedback messages={notice?[{id:"alert-mutation",tone:noticeTone,text:notice}]:[]} onDismiss={()=>setNotice("")}/>
+    {settingsError ? <StateNotice error onRetry={()=>setSettingsRevision(value=>value+1)}>{settingsError}</StateNotice>
+      : !data && <StateNotice loading>Loading alert settings</StateNotice>}
     {data&&(notifications||tab==="history"
-      ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} />
+      ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} busy={busy} />
       : tab==="geofences"
         ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload}
           canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />
-        : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload}
+        : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy}
           canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />)}
   </main></TenantLayout>;
 }

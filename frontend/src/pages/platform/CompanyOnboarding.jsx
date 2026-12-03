@@ -1,13 +1,12 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { PageHeader } from "../../components/WorkspaceUi";
+import { BackLink, PageHeader } from "../../components/WorkspaceUi";
 import { InlineAlert } from "../../components/EnterpriseUi";
 import { date } from "./platform-operations-data";
 import InvitationDelivery from "./InvitationDelivery";
 import useInvitationStatus from "./useInvitationStatus";
 import {
-  ArrowLeft,
   ArrowRight,
   Building2,
   CheckCircle2,
@@ -86,8 +85,7 @@ export default function CompanyOnboarding({reseller=false}) {
   const [error, setError] = useState("");
   const [result, setResult] = useState(null);
   const invitationStatus = useInvitationStatus(result?.tenant?.id,undefined,reseller);
-  const home=reseller?"/reseller/dashboard":"/platform/dashboard";
-  const customers=reseller?"/reseller/customers":"/platform/tenants";
+  const customers=reseller?"/reseller/customers":"/platform/customers";
   const [copied, setCopied] = useState(false);
 
   const isPersonal = form.customer_type === "personal";
@@ -221,15 +219,8 @@ export default function CompanyOnboarding({reseller=false}) {
                 : "Business Customer Created"}
             </p>
 
-            <h1 className="text-3xl font-bold">
-              Onboarding Successful
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-muted">
-              The customer account and its initial
-              administrator have been created
-              successfully.
-            </p>
+            <PageHeader title="Onboarding Successful"
+              description="The customer account and its initial administrator have been created." compact />
 
             <div className="mt-8 space-y-5 rounded-panel border border-line bg-field p-6">
               <div>
@@ -342,10 +333,10 @@ export default function CompanyOnboarding({reseller=false}) {
               </button>
 
               <Link
-                to={home}
+                to={customers}
                 className="inline-flex items-center rounded-xl border border-line px-5 py-3 text-sm font-medium text-secondary hover:bg-hover"
               >
-                Back to Dashboard
+                Back to Customers
               </Link>
             </div>
           </div>
@@ -357,13 +348,9 @@ export default function CompanyOnboarding({reseller=false}) {
   return (
     <main className={`min-h-[calc(100dvh-4rem)] bg-canvas px-5 text-ink sm:px-8 ${reseller?"reseller-onboarding py-5":"py-10"}`}>
       <div className="mx-auto max-w-4xl">
-        <Link
-          to={home}
-          className="mb-8 inline-flex items-center gap-2 text-sm text-muted transition hover:text-ink"
-        >
-          <ArrowLeft size={17} />
-          Back to Dashboard
-        </Link>
+        <BackLink to={customers}>
+          Back to {reseller ? "Customers" : "Customer Directory"}
+        </BackLink>
 
         <PageHeader title="Create Customer" description="Register an individual vehicle owner or fleet company and create its first administrator." />
 

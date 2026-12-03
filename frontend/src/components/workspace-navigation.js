@@ -2,7 +2,7 @@ import { matchPath } from "react-router-dom";
 import { Building2, ChartNoAxesCombined, Cpu, Palette, UserPlus } from "lucide-react";
 
 export const detailPaths = {
-  platformCustomer: "/platform/tenants/:id",
+  platformCustomer: "/platform/customers/:id",
   platformReseller: "/platform/resellers/:id",
   resellerCustomer: "/reseller/customers/:id",
   alert: "/alerts/events/:eventId",
@@ -14,8 +14,11 @@ export const resellerGroups = [
   { name: "Reseller", items: [
     { to: "/reseller/dashboard", label: "Dashboard", icon: ChartNoAxesCombined },
     { to: "/reseller/customers", label: "Customers", icon: Building2,
-      details: [{ path: detailPaths.resellerCustomer, title: "Customer Details" }] },
-    { to: resellerCreateCustomer, label: "Create Customer", icon: UserPlus, parent: "/reseller/customers" },
+      details: [
+        { path: resellerCreateCustomer, title: "Create Customer" },
+        { path: detailPaths.resellerCustomer, title: "Customer Details" },
+      ] },
+    { to: resellerCreateCustomer, label: "Create Customer", icon: UserPlus, parent: "/reseller/customers", hidden: true },
   ] },
   { name: "Operations", items: [
     { to: "/reseller/inventory", label: "GPS Inventory", icon: Cpu },
@@ -29,6 +32,15 @@ export function resolveWorkspacePage(groups, pathname, fallback) {
   const items = groups.flatMap(group => group.items);
   const exact = items.find(item => matchPath(item.to, pathname));
   if (exact) {
+    if (exact.hidden && exact.parent) {
+      const parent = items.find(item => item.to === exact.parent);
+      if (parent) return {
+        active: parent.to,
+        title: exact.title ?? exact.label,
+        parent,
+        layout: exact.layout,
+      };
+    }
     return {
       active: exact.to,
       title: exact.title ?? exact.label,

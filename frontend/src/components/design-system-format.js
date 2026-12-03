@@ -11,6 +11,23 @@ const statuses = {
     provisioned: ["Provisioned", "positive"], failed: ["Failed", "negative"],
     conflict: ["Conflict Requires Review", "negative"],
   },
+  invoice: {
+    draft: ["Draft", "neutral"], issued: ["Issued", "info"],
+    partially_paid: ["Partially Paid", "info"], paid: ["Paid", "positive"],
+    overdue: ["Overdue", "caution"], void: ["Voided", "neutral"],
+  },
+  subscription: {
+    active: ["Active", "positive"], trialing: ["Trialing", "accent"],
+    past_due: ["Past Due", "caution"], suspended: ["Suspended", "caution"],
+    draft: ["Draft", "neutral"],
+    cancelled: ["Cancelled", "neutral"], expired: ["Expired", "neutral"],
+  },
+  alertSeverity: {
+    info: ["Info", "neutral"], warning: ["Warning", "caution"], critical: ["Critical", "negative"],
+  },
+  rule: {
+    enabled: ["Active", "positive"], disabled: ["Disabled", "neutral"],
+  },
   connectivity: {
     online: ["Online", "positive"], offline: ["Offline", "negative"],
     unknown: ["Unknown", "neutral"], unavailable: ["Unavailable", "neutral"],
@@ -44,6 +61,19 @@ export function kpiLabel(domain, key) {
 export function formatCount(count, singular, plural = singular + "s", locale) {
   const category = new Intl.PluralRules(locale).select(count);
   return `${new Intl.NumberFormat(locale).format(count)} ${category === "one" ? singular : plural}`;
+}
+
+export function formatElapsedMinutes(value) {
+  if (!Number.isSafeInteger(value) || value < 0) return "Unavailable";
+  if (value === 0) return "0 min";
+  const days = Math.floor(value / 1440);
+  const hours = Math.floor((value % 1440) / 60);
+  const minutes = value % 60;
+  return [
+    days ? `${days}d` : "",
+    hours ? `${hours}h` : "",
+    minutes ? (days || hours ? `${minutes}m` : `${minutes} min`) : "",
+  ].filter(Boolean).join(" ");
 }
 
 export function formatTimestamp(value, { timeZone = "UTC", locale } = {}) {

@@ -1,17 +1,17 @@
-import { Button, Modal, StatusBadge } from "../components/WorkspaceUi";
+import { Button, Modal, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
 const roles = [
   ["viewer", "Viewer"],
   ["manager", "Manager"],
-  ["tenant_admin", "Tenant administrator"],
+  ["tenant_admin", "Tenant Administrator"],
 ];
-const inputClass = "w-full rounded-lg border border-line-strong bg-canvas px-3 py-2 text-ink";
+const inputClass = "field-control";
 const panelClass = "rounded-xl border border-line bg-panel p-5";
 
 function RoleOptions() {
@@ -20,7 +20,12 @@ function RoleOptions() {
 
 function UserManagement({ profile }) {
   const { refreshTenantProfile } = useAuth();
+  const createRequest = useRef(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [completed, setCompleted] = useState(-1);
+  const reading = revision !== completed;
+  const refresh = () => setRevision(value => value + 1);
   const [users, setUsers] = useState(null);
   const [loadError, setLoadError] = useState("");
   const [formError, setFormError] = useState("");
@@ -32,18 +37,21 @@ function UserManagement({ profile }) {
   useEffect(() => {
     const controller = new AbortController();
     tenantApi.get("/users", { signal: controller.signal }).then(({ data }) => {
-      if (!controller.signal.aborted) setUsers(data);
+      if (!controller.signal.aborted) { setUsers(data); setLoadError(""); }
     }).catch((error) => {
       if (!controller.signal.aborted) {
         setLoadError(error.response?.data?.message || "Could not load users.");
         if (error.response?.status === 403) void refreshTenantProfile();
       }
+    }).finally(() => {
+      if (!controller.signal.aborted) setCompleted(revision);
     });
     return () => controller.abort();
-  }, [refreshTenantProfile]);
+  }, [refreshTenantProfile, revision]);
 
   async function createUser(event) {
     event.preventDefault();
+    if (createRequest.current) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const fullName = fields.get("fullName").trim();
@@ -66,6 +74,7 @@ function UserManagement({ profile }) {
       return;
     }
 
+    createRequest.current = true;
     setCreating(true);
     try {
       const { data } = await tenantApi.post("/users", { fullName, email, password, role });
@@ -77,6 +86,7 @@ function UserManagement({ profile }) {
       setFormError(error.response?.data?.message || "Could not create the user.");
       if (error.response?.status === 403) void refreshTenantProfile();
     } finally {
+      createRequest.current = false;
       setCreating(false);
     }
   }
@@ -101,14 +111,15 @@ function UserManagement({ profile }) {
     <TenantLayout title="User Management">
       <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
         <CustomerPageHeader title="User Management" description="Manage company access, roles, and account status.">
-          {users && <Button variant="primary" onClick={() => setCreateOpen(true)}>Add User</Button>}
+          <RefreshButton busy={reading || creating || pendingId !== null || createOpen} onRefresh={refresh} />
+          {users && <Button disabled={reading} variant="primary" onClick={() => setCreateOpen(true)}>Add User</Button>}
         </CustomerPageHeader>
-        {loadError && <p role="alert" className="text-negative">{loadError}</p>}
+        {loadError && <StateNotice error onRetry={reading || creating || pendingId !== null || createOpen ? undefined : refresh}>{loadError}</StateNotice>}
         {!users && !loadError && <p role="status">Loading users…</p>}
         {notice && <p role="status" className="text-positive">{notice}</p>}
         {users && (
           <>
-            {createOpen && <Modal labelId="add-customer-user" busy={creating} onClose={() => setCreateOpen(false)}>
+            {createOpen && <Modal labelId="add-customer-user" descriptionId={formError ? "add-user-error" : undefined} busy={creating} onClose={() => setCreateOpen(false)}>
             <form className={panelClass} onSubmit={createUser} autoComplete="off">
               <div className="mb-4 flex items-center justify-between gap-2"><h2 id="add-customer-user" className="text-lg font-semibold">Add User</h2>
                 <Button disabled={creating} onClick={() => setCreateOpen(false)}>Close</Button></div>
@@ -118,7 +129,7 @@ function UserManagement({ profile }) {
                   <input className={inputClass} name="fullName" maxLength={150} required />
                 </label>
                 <label className="space-y-1">
-                  <span>Email</span>
+                  <span>Email Address</span>
                   <input className={inputClass} name="email" type="email" maxLength={255} required />
                 </label>
                 <label className="space-y-1">
@@ -129,15 +140,15 @@ function UserManagement({ profile }) {
                   <span>Role</span>
                   <select className={inputClass} name="role" defaultValue="viewer"><RoleOptions /></select>
                 </label>
-                <button className="justify-self-start rounded-lg bg-action px-4 py-2 font-semibold text-white disabled:opacity-50">
+                <Button type="submit" variant="primary" className="justify-self-start">
                   {creating ? "Adding…" : "Add User"}
-                </button>
+                </Button>
               </fieldset>
-              {formError && <p role="alert" className="mt-3 text-negative">{formError}</p>}
+              {formError && <p id="add-user-error" role="alert" className="mt-3 text-negative">{formError}</p>}
             </form></Modal>}
             <section className={panelClass}>
               <h2 className="mb-4 text-lg font-semibold">Company Users</h2>
-              {updateError && <p role="alert" className="mb-4 text-negative">{updateError}</p>}
+              {updateError && <StateNotice error>{updateError}</StateNotice>}
               <ul className="divide-y divide-line">
                 {users.map((user) => {
                   const isSelf = String(user.id) === String(profile.id);
@@ -147,19 +158,22 @@ function UserManagement({ profile }) {
                         <p className="break-words font-medium">{user.fullName}{isSelf && " (you)"}</p>
                         <p className="break-all text-sm text-muted">{user.email}</p>
                       </div>
-                      <select className={inputClass} aria-label={`Role for ${user.email}`} value={user.role}
-                        disabled={isSelf || pendingId !== null}
+                      {isSelf ? <div className="space-y-1">
+                        <StatusBadge tone="neutral" dot={false}>{roles.find(([role]) => role === user.role)?.[1] ?? "Unknown Role"}</StatusBadge>
+                        <p className="text-xs text-muted">You cannot change your own role.</p>
+                      </div> : <select className={inputClass} aria-label={`Role for ${user.email}`} value={user.role}
+                        disabled={reading || pendingId !== null}
                         onChange={(event) => updateUser(user, { role: event.target.value })}>
                         <RoleOptions />
-                      </select>
+                      </select>}
                       <StatusBadge domain="lifecycle" status={user.isActive ? "active" : "inactive"}/>
                       {!isSelf && (
-                        <button type="button" disabled={pendingId !== null}
+                        <Button disabled={reading || pendingId !== null}
                           aria-label={`${user.isActive ? "Deactivate" : "Activate"} ${user.email}`}
-                          className="justify-self-start rounded-lg border border-line-strong px-3 py-2 text-sm disabled:opacity-50"
+                          className="justify-self-start"
                           onClick={() => updateUser(user, { isActive: !user.isActive })}>
                           {user.isActive ? "Deactivate" : "Activate"}
-                        </button>
+                        </Button>
                       )}
                     </li>
                   );

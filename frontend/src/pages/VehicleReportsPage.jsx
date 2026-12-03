@@ -1,12 +1,13 @@
+import { Pagination } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMarker, Polyline, Tooltip } from "react-leaflet";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
-import { Button, MetricCard, StateNotice } from "../components/WorkspaceUi";
+import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
 import EnterpriseMap from "../components/EnterpriseMap";
 import { formatCount } from "../components/design-system-format";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
 import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } from "./trip-playback";
@@ -16,7 +17,7 @@ import "./vehicle-reports.css";
 const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity"};
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
 const field="grid min-w-0 gap-1 text-sm";
-const control="control w-full min-w-0";
+const control="field-control";
 const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
 const decimal=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const moment=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
@@ -89,16 +90,16 @@ const columns={
     ["Observed idle",r=>duration(r.idle)],["Max speed",r=>speed(r.maxSpeed)],["History",r=>!r.historyAvailable?"Unavailable":r.partialDistance?"Partial":"Enabled"]],
 };
 function ReportTable({result,open}) {
-  return <div className="overflow-x-auto rounded-panel border border-line" tabIndex={0} aria-label={TYPES[result.type]}>
-    <table className="w-full whitespace-nowrap bg-panel text-left text-sm">
-      <thead className="bg-hover"><tr><th className="px-3 py-2">Vehicle</th>
-        {columns[result.type].map(([name])=><th className="px-3 py-2" key={name}>{name}</th>)}
-        {result.type==="trips"&&<th className="px-3 py-2">Details</th>}
+  return <div className="ds-table-frame max-w-full overflow-x-auto" role="region" tabIndex={0} aria-label={TYPES[result.type]}>
+    <table className="ds-table w-full whitespace-nowrap bg-panel text-left text-sm">
+      <thead className="bg-hover"><tr><th scope="col">Vehicle</th>
+        {columns[result.type].map(([name])=><th scope="col" key={name}>{name}</th>)}
+        {result.type==="trips"&&<th scope="col">Details</th>}
       </tr></thead>
       <tbody>{result.rows.map(r=><tr className="border-t border-line" key={r.id??`${r.vehicleId}:${r.day??""}`}>
-        <th className="px-3 py-2 font-medium">{r.vehicle}<span className="block text-xs text-muted">{r.registration||"—"}</span></th>
-        {columns[result.type].map(([name,value])=><td className="px-3 py-2" key={name}>{value(r)}</td>)}
-        {result.type==="trips"&&<td className="px-3 py-2"><button type="button" className="control" onClick={()=>open(r)}>View route</button></td>}
+        <th scope="row" className="font-medium">{r.vehicle}<span className="block text-xs text-muted">{r.registration||"—"}</span></th>
+        {columns[result.type].map(([name,value])=><td key={name}>{value(r)}</td>)}
+        {result.type==="trips"&&<td><Button onClick={()=>open(r)}>View Route</Button></td>}
       </tr>)}</tbody>
     </table>
   </div>;
@@ -277,6 +278,8 @@ function ReportWorkspace() {
   const [type,setType]=useState("trips");
   const [page,setPage]=useState(1);
   const [revision,setRevision]=useState(0);
+  const [vehicleRevision,setVehicleRevision]=useState(-1);
+  const [reportRevision,setReportRevision]=useState(-1);
   const [result,setResult]=useState(null);
   const [selected,setSelected]=useState(null);
   const [details,setDetails]=useState(null);
@@ -291,7 +294,8 @@ function ReportWorkspace() {
     const timer=setTimeout(()=>{
       tenantApi.get("/reports/vehicles",{params:{q:vehicleQuery},signal:controller.signal})
         .then(r=>{if(!controller.signal.aborted){setVehicles(r.data);setVehicleError("");}})
-        .catch(e=>{if(!controller.signal.aborted)setVehicleError(errorMessage(e));});
+        .catch(e=>{if(!controller.signal.aborted)setVehicleError(errorMessage(e));})
+        .finally(()=>{if(!controller.signal.aborted)setVehicleRevision(revision);});
     },250);
     return ()=>{clearTimeout(timer);controller.abort();};
   },[revision,vehicleQuery]);
@@ -301,8 +305,9 @@ function ReportWorkspace() {
     const params=parameters(filters);
     params.set("page",page);
     tenantApi.get(`/reports/${type}`,{params,signal:controller.signal,timeout:45000})
-      .then(r=>{if(!controller.signal.aborted)setResult(r.data);})
-      .catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));});
+      .then(r=>{if(!controller.signal.aborted){setResult(r.data);setError("");}})
+      .catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));})
+      .finally(()=>{if(!controller.signal.aborted)setReportRevision(revision);});
     return ()=>controller.abort();
   },[filters,type,page,revision]);
   useEffect(()=>{
@@ -371,8 +376,9 @@ function ReportWorkspace() {
       {vehicles?.more&&<p className="text-sm text-caution">Showing the first 100 matches. Search by name or registration to narrow the list.</p>}
       {vehicleError&&<p role="alert">{vehicleError}</p>}
       {!vehicles&&!vehicleError&&<StateNotice loading>Loading vehicles…</StateNotice>}
-      <div className="flex flex-wrap gap-2"><button className="control" type="submit">Apply Filters</button>
-        <button type="button" className="control" onClick={()=>{reset();setRevision(v=>v+1);}}>Refresh</button></div>
+      <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button>
+        <RefreshButton busy={vehicleRevision!==revision || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
+          onRefresh={()=>setRevision(v=>v+1)} /></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">
       {Object.entries(TYPES).map(([id,label])=><button key={id} className="control aria-pressed:bg-accent-soft aria-pressed:text-accent"
@@ -385,8 +391,8 @@ function ReportWorkspace() {
       <Overview result={result} />
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="grow text-xl font-semibold">{TYPES[type]}</h2>
-        {["csv","xlsx","pdf"].map(format=><button className="control" type="button" key={format} disabled={Boolean(exporting)}
-          onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</button>)}
+        {["csv","xlsx","pdf"].map(format=><Button key={format} disabled={Boolean(exporting)} aria-busy={exporting===format || undefined}
+          onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</Button>)}
       </div>
       {result.rows.length?<ReportTable result={result} open={open} />:<StateNotice>{
         result.vehicles?.length===0 ? "No vehicles are available for reporting."
@@ -396,11 +402,10 @@ function ReportWorkspace() {
               ? "No trips are available for the selected vehicles and dates."
               : `No ${TYPES[result.type].toLowerCase()} records are available for the selected vehicles and dates.`
       }</StateNotice>}
-      {pageCount>1&&<div className="flex flex-wrap items-center gap-2">
-        <button className="control" type="button" disabled={page===1} onClick={()=>{reset();setPage(p=>p-1);}}>Previous</button>
-        <span>Page {page} of {pageCount}</span>
-        <button className="control" type="button" disabled={page>=pageCount} onClick={()=>{reset();setPage(p=>p+1);}}>Next</button>
-      </div>}
+      {pageCount>1&&<Pagination label="Report Results Pagination"
+        pageData={{offset:(page-1)*result.limit,limit:result.limit,total:result.totalRows,returned:result.rows.length}}
+        busy={reportRevision!==revision}
+        onOffsetChange={offset=>{reset();setPage(offset/result.limit+1);}} />}
     </>}
     {selected&&<section className={`${panel} grid gap-3`} aria-label="Trip route">
       <div className="flex items-start justify-between gap-2">

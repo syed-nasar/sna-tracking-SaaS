@@ -46,20 +46,6 @@
     pointer-events:none;
   }
 }
-.customer-page-header .ds-page-heading {
-  position:relative;
-  isolation:isolate;
-  align-items:center;
-  padding-block:.38rem;
-}
-.customer-page-header .ds-page-heading > div:first-child {
-  border-inline-start:4px solid var(--ui-accent);
-  padding-inline-start:.8rem;
-}
-.customer-page-header .ds-page-heading h1 {
-  font-size:clamp(1.45rem,2vw,2.15rem);
-  letter-spacing:-.035em;
-}
 @media(min-width:75rem) {
   .customer-page-header[data-dashboard="true"] .ds-page-heading::before {
     content:"";
@@ -93,6 +79,14 @@
   overflow-wrap:normal;
 }
 .customer-dashboard-kpis .ds-metric-artwork {width:34%;max-height:65%;}
+.customer-vehicle-image { position:relative; overflow:hidden; background:var(--ui-hover); }
+.customer-vehicle-image > :is(.customer-vehicle-fallback, .customer-vehicle-photo) {
+  position:absolute;
+  inset:0;
+  inline-size:100%;
+  block-size:100%;
+}
+.customer-vehicle-photo[data-loaded="false"] { opacity:0; }
 .customer-vehicle-fallback {
   display:grid;
   place-items:center;

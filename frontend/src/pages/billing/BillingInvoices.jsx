@@ -1,3 +1,4 @@
+import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { useRef,useState } from "react";
 import { Link,useParams } from "react-router-dom";
 import { useBrand } from "../../context/brand";
@@ -39,7 +40,7 @@ function LineEditor({ formValues = [], children, onSave, busy, label, allowEmpty
   </form>;
 }
 
-function InvoiceContent({ invoice }) {
+function InvoiceContent({ invoice, print = false }) {
   return <div className="space-y-4">
     <DataList values={[
       ["Customer",invoice.tenant_name],["Status",title(invoice.status)],["Currency",invoice.currency],
@@ -47,13 +48,14 @@ function InvoiceContent({ invoice }) {
       ["Service Period",invoice.period_start ? `${invoice.period_start} to ${invoice.period_end} (exclusive)` : null],
       ["Corrects Invoice",invoice.corrects_invoice_id && `#${invoice.corrects_invoice_id}`],
     ]} />
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[430px] text-left text-sm">
+    <div className={print ? "overflow-x-auto" : "ds-table-frame max-w-full overflow-x-auto"}
+      role={print ? undefined : "region"} tabIndex={print ? undefined : 0} aria-label={print ? undefined : "Invoice Line Items"}>
+      <table className={`${print ? "" : "ds-table finance-table"} w-full min-w-[430px] text-left text-sm`}>
         <thead className="border-b border-line"><tr>
-          {["Description","Quantity","Unit Price","Amount"].map((column) => <th className="p-2 font-semibold" key={column}>{column}</th>)}
+          {["Description","Quantity","Unit Price","Amount"].map((column) => <th scope="col" className="p-2 font-semibold" key={column}>{column}</th>)}
         </tr></thead>
         <tbody>{invoice.lines.map((line) => <tr className="border-b border-line" key={line.id}>
-          <td className="break-words p-2"><p>{line.description}</p><p className="text-xs opacity-70">{title(line.kind)}</p></td>
+          <th scope="row" className="break-words p-2 font-normal"><p>{line.description}</p><p className="text-xs opacity-70">{title(line.kind)}</p></th>
           <td className="p-2">{line.quantity}</td><td className="p-2">{money(line.unit_price,invoice.currency)}</td>
           <td className="p-2">{money(line.amount,invoice.currency)}</td>
         </tr>)}</tbody>
@@ -144,7 +146,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
             <Button primary disabled={write.busy}>Save payment</Button>
           </form>}
         </>}
-        {invoice.status!=="void" && invoice.collected==="0.0000" && <ReasonForm label="Void invoice" busy={write.busy}
+        {invoice.status!=="void" && invoice.collected==="0.0000" && <ReasonForm label="Void invoice" destructive busy={write.busy}
           onSave={(data,onSaved) => write.submit("post",path+"/void",data,onSaved)} />}
       </>}
       <Payments invoice={invoice} revision={revision} write={write} platform={platform} />
@@ -165,7 +167,7 @@ export function PrintableInvoice({ platform }) {
       </div>
       <header><p>{(!platform && brand?.display_name) || "SNA Technologies"}</p><h1 className="text-2xl font-bold">{invoice?.invoice_number || "Invoice"}</h1></header>
       <ReadState data={invoice} error={error} />
-      {invoice?.issued_on && <InvoiceContent invoice={invoice} />}
+      {invoice?.issued_on && <InvoiceContent invoice={invoice} print />}
       {invoice && !invoice.issued_on && <p>This draft has no issued document.</p>}
     </div>
   </main>;
@@ -184,6 +186,7 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Invoices</h2>
+        <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
         <Button primary onClick={() => setCreating((value) => !value)}>New One-Time Invoice</Button>
       </div>
       <Feedback {...write} />
@@ -206,7 +209,7 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
           <button className="w-full break-words text-left font-semibold hover:text-accent" onClick={() => setSelected(row.id)}>
             {row.invoice_number || `Draft #${row.id}`} · {row.tenant_name}
           </button>
-          <p className="text-sm text-muted">{title(row.status)} · {money(row.total,row.currency)}</p>
+          <p className="text-sm text-muted"><StatusBadge domain="invoice" status={row.status} /> · {money(row.total,row.currency)}</p>
         </li>)}
       </ul>
       <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}

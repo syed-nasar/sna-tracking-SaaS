@@ -334,8 +334,7 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
           const { data: created } = await tenantApi.post("/alerts/geofences", payload);
           savedId = String(created.id);
         }
-      await reload();
-    });
+    },value.id ? "Geofence updated." : "Geofence created.",reload);
     if (success) {
         setSelectedId(savedId ?? "");
       setDraft(null);
@@ -348,16 +347,16 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
         name: fence.name, description: fence.description ?? "", enabled: !fence.enabled,
         vehicles: fence.vehicles.map(String), geometry: fence.geometry,
       });
-      await reload();
-    });
+    },fence.enabled?"Geofence disabled.":"Geofence enabled.",reload);
   }
 
   async function deleteFence(fence) {
     if (!window.confirm(`Delete ${fence.name}?`)) return;
     await run(async () => {
       await tenantApi.delete(`/alerts/geofences/${fence.id}`);
-      await reload();
+    },"Geofence deleted.",async()=>{
       if (String(selected?.id) === String(fence.id)) setSelectedId("");
+      await reload();
     });
   }
 

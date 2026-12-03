@@ -9,9 +9,12 @@ export default function VehicleImage({
   vehicleId,
   imageUrl,
   className = "",
+  previewUrl,
+  fit = "cover",
 }) {
   const [source, setSource] = useState(null);
   const [failedSource, setFailedSource] = useState(null);
+  const [loadedSource, setLoadedSource] = useState(null);
 
   useEffect(() => {
     if (!vehicleId || !imageUrl) {
@@ -38,7 +41,7 @@ export default function VehicleImage({
         setSource({ url:objectUrl, vehicleId, imageUrl });
       } catch {
         if (!controller.signal.aborted) {
-          setSource(null);
+          setSource({ url:null, vehicleId, imageUrl });
         }
       }
     }
@@ -54,24 +57,24 @@ export default function VehicleImage({
     };
   }, [vehicleId, imageUrl]);
 
-  const url = source?.vehicleId === vehicleId && source?.imageUrl === imageUrl ? source?.url : null;
-  if (!url || failedSource === url) {
-    return (
-      <div
-        className={`customer-vehicle-fallback ${className}`}
-        aria-hidden="true"
-      >
-        <span><CarFront aria-hidden="true" strokeWidth={1.6} /></span>
-      </div>
-    );
-  }
-
+  const current = source?.vehicleId === vehicleId && source?.imageUrl === imageUrl ? source : null;
+  const url = previewUrl ?? current?.url;
+  const failed = url ? failedSource === url : Boolean(current);
+  const loaded = Boolean(url && !failed && loadedSource === url);
+  const state = loaded ? "loaded" : failed ? "failed" : previewUrl || (vehicleId && imageUrl) ? "loading" : "missing";
   return (
-    <img
-      src={url}
-      onError={() => setFailedSource(url)}
-      alt=""
-      className={`customer-vehicle-photo object-cover ${className}`}
-    />
+    <div className={`customer-vehicle-image ${className}`} data-image-state={state}>
+      {!loaded && <div className="customer-vehicle-fallback" aria-hidden="true">
+        <span><CarFront aria-hidden="true" strokeWidth={1.6} /></span>
+      </div>}
+      {url && !failed && <img
+        src={url}
+        onLoad={() => setLoadedSource(url)}
+        onError={() => setFailedSource(url)}
+        alt={previewUrl ? "Selected vehicle preview" : ""}
+        className={`customer-vehicle-photo ${fit === "contain" ? "object-contain" : "object-cover"}`}
+        data-loaded={loaded}
+      />}
+    </div>
   );
 }

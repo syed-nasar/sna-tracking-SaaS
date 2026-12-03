@@ -1,9 +1,10 @@
 import { Link, useSearchParams } from "react-router-dom";
 import DirectorySelector from "./DirectorySelector";
+import { formatCount } from "../../components/design-system-format";
 import { FilterBar } from "../../components/EnterpriseUi";
-import { PageHeader, StatusBadge } from "../../components/WorkspaceUi";
+import { RefreshButton, PageHeader, SearchField, StatusBadge } from "../../components/WorkspaceUi";
 import { Filter, Paging, ReadState, Table } from "./PlatformOperationsUi";
-import { activeFilters, date, field, label, panel, usePlatformRead } from "./platform-operations-data";
+import { activeFilters, date, label, panel, usePlatformRead } from "./platform-operations-data";
 
 export default function PlatformCustomers() {
   const [params,setParams]=useSearchParams();
@@ -22,13 +23,13 @@ export default function PlatformCustomers() {
   ];
   return <main className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
     <PageHeader title="Customers" description="Manage customer accounts and reseller ownership.">
+      <RefreshButton busy={result.loading} onRefresh={result.refresh} />
       <Link className="ds-button" data-variant="primary" to="/platform/tenants/new">Create Customer</Link>
     </PageHeader>
     <section className={panel}>
       <FilterBar>
-        <label className="grid gap-1 text-sm">Search Customers
-          <input className={field} maxLength={150} placeholder="Name, slug or contact email" value={params.get("q")??""}
-            onChange={e=>set("q",e.target.value)} /></label>
+        <SearchField showLabel label="Search Customers" value={params.get("q")??""} maxLength={150}
+          placeholder="Name, slug or contact email" onChange={value=>set("q",value)} />
         {options.map(([name,title,values])=><Filter key={name} name={name} title={title} values={values}
           value={params.get(name)} onChange={e=>set(name,e.target.value)} />)}
         {params.get("ownership")!=="direct" && <DirectorySelector kind="reseller" id={params.get("resellerId")}
@@ -37,9 +38,9 @@ export default function PlatformCustomers() {
         <span className="text-sm text-muted">{activeFilters(params)}</span>
       </FilterBar>
       <ReadState result={result}>{({data,pagination})=><>
-        <p className="text-sm text-muted" role="status">{pagination.total} matching customers</p>
+        <p className="text-sm text-muted" role="status">{formatCount(pagination.total, "matching customer")}</p>
         <Table rows={data} empty="No customers match these filters." columns={[
-          ["Customer",r=><Link className="text-accent" to={`/platform/tenants/${r.id}`}>{r.name}</Link>],
+          ["Customer",r=><Link className="text-accent" to={`/platform/customers/${r.id}`}>{r.name}</Link>],
           ["Slug",r=>r.slug],["Contact",r=>r.email??"Unavailable"],["Type",r=>label(r.customer_type)],
           ["Status",r=><StatusBadge domain="lifecycle" status={r.status}/>],["Ownership",r=>r.reseller_id?
             <Link className="text-accent" to={`/platform/resellers/${r.reseller_id}`}>{r.reseller_name}</Link>:"Direct SNA"],

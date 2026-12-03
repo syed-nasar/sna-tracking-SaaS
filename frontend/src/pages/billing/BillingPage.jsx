@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import BillingPlans from "./BillingPlans";
 import BillingSubscriptions from "./BillingSubscriptions";
 import BillingInvoices from "./BillingInvoices";
@@ -30,8 +30,7 @@ export default function BillingPage() {
     (customer.error ? "Customer Unavailable" : "Loading Customer…")}) : null;
   return <main className="bg-canvas text-ink">
     <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-8">
-      <Link className="text-sm text-accent" to="/platform/dashboard">Platform Dashboard</Link>
-      <PageHeader title="Subscriptions & Billing" compact />
+      <PageHeader title="Subscriptions & Billing" description="Review billing activity and manage plans, subscriptions, invoices, and licenses." compact />
       <Tabs label="Billing Administration" value={tab} onChange={id=>{setInvoice(null);setTenant(null);setTab(id);}}
         items={tabs.map(([id,label])=>({id,label,content:{
           overview:<BillingReport onCustomer={customer=>{setTenant(customer);setTab("invoices",customer);}}/>,
