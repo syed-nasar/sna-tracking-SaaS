@@ -101,7 +101,20 @@ Reuse isolated disposable infrastructure safely, parallelize independent checks 
 
 The framework is approved. Per-reference release classifications still require reconciliation and owner review. Historical statuses and Fleetile triage recommendations do not establish launch blockers.
 
-## Step 43.6 preliminary workstreams
+## Step 43.6 approved Phase A planning baseline
+
+Phase A is **Closed — Accepted**. The owner approved the technical direction, six-batch structure and Fleetile priorities in the [implementation plan](STEP_43_6_IMPLEMENTATION_PLAN.md). The eleven numbered workstreams remain the traceability structure.
+
+| Batch | Delivery package |
+|---|---|
+| A | Trusted Operational Data Foundation |
+| B | Live Tracking and Alert Intelligence |
+| C | Operational Analytics, including P2 fuel management subject to detailed Batch C decisions |
+| D | Secure Location Sharing |
+| E | Vehicle Catalog, Search and Localization |
+| F | Consolidated Operational Acceptance |
+
+AutoTel evidence recovery under 43.6.9 remains independent discovery. IMG-CATALOG-01 remains independently deliverable at P2 once its prerequisites and implementation are authorized. The Oracle Cloud demo checkpoint remains next and is temporarily deferred until the owner resumes work from home. Batch A remains unauthorized pending the checkpoint or an explicit owner decision to change the sequence.
 
 The following are planning groupings. Final scope, individual priorities and numbered substeps are pending. Each FLT reference has one primary grouping below. Cross-cutting dependencies remain linked in the register.
 
