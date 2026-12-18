@@ -438,6 +438,20 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         const report=await request("/reports/"+kind+"?"+range,context);
         assert.ok(report.rows.length>0,kind);
       }
+      const driverReport="/reports/drivers?"+range;
+      const driver=await db("INSERT INTO drivers(tenant_id,full_name) VALUES($1,'Historical driver') RETURNING id",[business.id]);
+      const assignment=await db(`INSERT INTO driver_assignments(tenant_id,vehicle_id,driver_id,started_at,ended_at)
+        VALUES($1,$2,$3,'2025-01-01T00:30:00Z','2025-01-01T02:00:00Z') RETURNING id`,[business.id,customerVehicle.id,driver.id]);
+      const observed=await request(driverReport,viewerAuth);
+      assert.equal(observed.rows[0].name,"Historical driver");
+      assert.equal(observed.rows[0].trips,1);
+      assert.equal(observed.rows[0].duration,60);
+      assert.ok(observed.rows[0].distance>0);
+      assert.equal(observed.coverage.unattributedTrips,0);
+      await request(driverReport,{...personalAuth,expected:403});
+      await request(driverReport,{expected:401});
+      await db("UPDATE driver_assignments SET ended_at='2025-01-01T01:00:30Z' WHERE id=$1 RETURNING id",[assignment.id]);
+      assert.equal((await request(driverReport,managerAuth)).coverage.unattributedTrips,1);
       const csv=await request("/reports/exports/trips/csv?"+range,viewerAuth);
       assert.match(csv.toString(),/Updated vehicle name/);
       reportFixture=async()=>{throw Error("Disposable provider outage");};

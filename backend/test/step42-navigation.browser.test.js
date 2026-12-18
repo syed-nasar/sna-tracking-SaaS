@@ -437,6 +437,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const assignmentReads=[];
   app.get("/api/fleet/drivers/1/assignments",(req,res)=>{
     assignmentReads.push(req.query.before??null);
+    if(process.env.SNA_DRIVER_ACTIVITY){
+      const assignments=[
+        {id:"1",vehicleName:"Current Van",startedAt:"2026-01-01T00:00:00Z",endedAt:null},
+        {id:"2",vehicleName:"Historical Van",startedAt:"2025-12-01T00:00:00Z",endedAt:"2025-12-02T00:00:00Z"},
+      ];
+      return res.json({assignments:assignments.filter(a=>req.query.status==="current"?!a.endedAt:
+        req.query.status==="completed"?Boolean(a.endedAt):true),nextCursor:null});
+    }
     const older=Boolean(req.query.before);
     res.json({assignments:[{id:older?"2":"1",vehicleName:older?"Historical Van":"Current Van",
       startedAt:"2026-01-01T00:00:00Z",endedAt:older?"2026-01-02T00:00:00Z":null},
@@ -478,6 +486,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   let customerReportMode="empty";
   let mapFixtureTripMode="normal";
   const reportRequests=[];
+  app.get("/api/reports/drivers",(_req,res)=>res.json({type:"drivers",limit:25,totalRows:1,vehicles:[],
+    coverage:{verifiedTrips:2,unattributedTrips:1,verifiedStops:1,unattributedStops:0,omitted:0},
+    rows:[{id:"1",name:"Historical Driver",trips:1,duration:60,distance:4.5,distanceTrips:1,idle:15,idleObservedSeconds:30}]}));
   app.get("/api/reports/:type",(req,res)=>{
     reportRequests.push({type:req.params.type,query:req.query});
     if(customerReportMode==="error")return res.status(502).json({message:"Historical telemetry is temporarily unavailable."});
@@ -616,6 +627,36 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if (process.env.SNA_DRIVER_ACTIVITY) {
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+      await go("/login");
+      await loginPage();
+      await seed("tenant");
+      await go("/fleet");
+      const button=text=>"[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+      const has=text=>"document.body.innerText.includes("+JSON.stringify(text)+")";
+      await wait("assignment action","Boolean("+button("Assignment History")+")");
+      await ev(button("Assignment History")+".click()");
+      await wait("all assignments",has("Current Van")+" && "+has("Historical Van"));
+      const change=(label,value)=>ev("(()=>{const select=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==="+JSON.stringify(label)+"));select.value="+JSON.stringify(value)+";select.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await change("All assignments","current");
+      await wait("current assignments",has("Current Van")+" && !"+has("Historical Van"));
+      await change("All assignments","completed");
+      await wait("completed assignments",has("Historical Van")+" && !"+has("Current Van"));
+      await change("All assignments","all");
+      await wait("restored all assignments",has("Current Van")+" && "+has("Historical Van"));
+      await go("/reports");
+      await wait("driver activity tab","Boolean("+button("Driver activity")+")");
+      await ev(button("Driver activity")+".click()");
+      await ev(button("Apply Filters")+".click()");
+      await wait("driver statistics and coverage",has("Historical Driver")+" && "+has("1 of 2 verified trips attributed"));
+      for (const [theme,width] of [["light",1440],["dark",390]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
+        await change("Light",theme);
+        await wait("driver activity "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+      }
+      return;
+    }
     if (process.env.SNA_BATCH_B) {
       await go("/login");
       await loginPage();

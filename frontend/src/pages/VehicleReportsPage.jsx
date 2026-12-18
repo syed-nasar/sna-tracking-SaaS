@@ -16,7 +16,7 @@ import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } 
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
-const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity"};
+const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity",drivers:"Driver activity"};
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
 const field="grid min-w-0 gap-1 text-sm";
 const control="field-control";
@@ -76,7 +76,21 @@ function Overview({result}) {
   </>;
 }
 
+function DriverActivity({result}) {
+  const {coverage}=result;
+  return <section className={panel} aria-label="Driver attribution coverage">
+    <h2 className="font-semibold">Driver attribution coverage</h2>
+    <p className="text-sm text-muted">{coverage.verifiedTrips-coverage.unattributedTrips} of {coverage.verifiedTrips} verified trips attributed. {coverage.unattributedTrips} unattributed.</p>
+    <p className="text-sm text-muted">{coverage.verifiedStops-coverage.unattributedStops} of {coverage.verifiedStops} verified stops attributed. {coverage.omitted>0 && formatCount(coverage.omitted,"unverified interval")+" omitted."}</p>
+    <p className="text-sm text-muted">Distance covers verified GPS segments. Trip duration covers verified trip intervals. Idle requires usable ignition and speed observations. Driving event statistics are unavailable.</p>
+  </section>;
+}
+
 const columns={
+  drivers:[["Verified trips",r=>r.trips],["GPS distance",r=>km(r.distance)],
+    ["Trips with distance",r=>r.distanceTrips],["Distance coverage",r=>r.partialDistance?"Partial":r.distanceTrips?"Recorded":"Unavailable"],
+    ["Trip duration",r=>duration(r.trips?r.duration:null)],["Observed idle",r=>duration(r.idle)],
+    ["Ignition observation",r=>duration(r.idleObservedSeconds || null)]],
   trips:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Start coordinates",r=>coordinates(r.startLocation)],
     ["End coordinates",r=>coordinates(r.endLocation)],["GPS distance",r=>km(r.distance)],["Duration",r=>duration(r.duration)],
     ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?formatCount(r.gaps,"gap"):"Verified bounds"]],
@@ -89,12 +103,12 @@ const columns={
 function ReportTable({result,open}) {
   return <div className="ds-table-frame max-w-full overflow-x-auto" role="region" tabIndex={0} aria-label={TYPES[result.type]}>
     <table className="ds-table w-full whitespace-nowrap bg-panel text-left text-sm">
-      <thead className="bg-hover"><tr><th scope="col">Vehicle</th>
+      <thead className="bg-hover"><tr><th scope="col">{result.type==="drivers"?"Driver":"Vehicle"}</th>
         {columns[result.type].map(([name])=><th scope="col" key={name}>{name}</th>)}
         {result.type==="trips"&&<th scope="col">Details</th>}
       </tr></thead>
       <tbody>{result.rows.map(r=><tr className="border-t border-line" key={r.id??`${r.vehicleId}:${r.day??""}`}>
-        <th scope="row" className="font-medium">{r.vehicle}<span className="block text-xs text-muted">{r.registration||"—"}</span></th>
+        <th scope="row" className="font-medium">{result.type==="drivers" ? r.name : <>{r.vehicle}<span className="block text-xs text-muted">{r.registration||"—"}</span></>}</th>
         {columns[result.type].map(([name,value])=><td key={name}>{value(r)}</td>)}
         {result.type==="trips"&&<td><Button onClick={()=>open(r)}>View Route</Button></td>}
       </tr>)}</tbody>
@@ -265,9 +279,9 @@ function TripRoute({trip,route}) {
 export default function VehicleReportsPage() {
   const {session}=useAuth();
   const key=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
-  return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} /></TenantLayout>;
+  return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} business={session?.profile?.customerType==="business"} /></TenantLayout>;
 }
-export function ReportWorkspace({ vehicleId } = {}) {
+export function ReportWorkspace({ vehicleId, business = false } = {}) {
   const [vehicles,setVehicles]=useState(null);
   const [vehicleQuery,setVehicleQuery]=useState("");
   const [draft,setDraft]=useState(()=>({...period("week"),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest"}));
@@ -347,6 +361,7 @@ export function ReportWorkspace({ vehicleId } = {}) {
       setError(message);
     } finally {exportRequest.current=null;if(!controller.signal.aborted)setExporting("");}
   };
+  const exportFormats=type==="drivers"?[]:["csv","xlsx","pdf"];
   const pageCount=result?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
   const Container = vehicleId ? "section" : "main";
   return <Container className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
@@ -359,7 +374,7 @@ export function ReportWorkspace({ vehicleId } = {}) {
         <label className={field}>First Day<input className={control} type="date" value={draft.start} required onChange={e=>{setPreset("custom");update("start",e.target.value);}} /></label>
         <label className={field}>Last Day<input className={control} type="date" min={draft.start} value={draft.end} required onChange={e=>{setPreset("custom");update("end",e.target.value);}} /></label>
         <label className={field}>Sort<select className={control} value={draft.sort} onChange={e=>update("sort",e.target.value)}>
-          <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">Vehicle</option><option value="distance">Distance</option><option value="duration">Duration</option>
+          <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">{type==="drivers"?"Driver":"Vehicle"}</option><option value="distance">Distance</option><option value="duration">Duration</option>
         </select></label>
       </div>
       {!vehicleId && <>
@@ -384,17 +399,17 @@ export function ReportWorkspace({ vehicleId } = {}) {
           onRefresh={()=>setRevision(v=>v+1)} /></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">
-      {Object.entries(TYPES).map(([id,label])=><button key={id} className="control aria-pressed:bg-accent-soft aria-pressed:text-accent"
+      {Object.entries(TYPES).filter(([id])=>id!=="drivers"||business).map(([id,label])=><button key={id} className="control aria-pressed:bg-accent-soft aria-pressed:text-accent"
         type="button" aria-pressed={type===id} onClick={()=>{if(type!==id){reset();setPage(1);setType(id);}}}>{label}</button>)}
     </nav>
     {error&&<p role="alert" className="text-negative">{error}</p>}
     {!filters&&!error&&<StateNotice>Apply filters to load {TYPES[type].toLowerCase()}.</StateNotice>}
     {filters&&!result&&!error&&<StateNotice loading>Loading report…</StateNotice>}
     {result&&<>
-      <Overview result={result} />
+      {result.type==="drivers" ? <DriverActivity result={result} /> : <Overview result={result} />}
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="grow text-xl font-semibold">{TYPES[type]}</h2>
-        {["csv","xlsx","pdf"].map(format=><Button key={format} disabled={Boolean(exporting)} aria-busy={exporting===format || undefined}
+        {exportFormats.map(format=><Button key={format} disabled={Boolean(exporting)} aria-busy={exporting===format || undefined}
           onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</Button>)}
       </div>
       {result.rows.length?<ReportTable result={result} open={open} />:<StateNotice>{

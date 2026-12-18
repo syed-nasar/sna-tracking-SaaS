@@ -2,6 +2,7 @@ const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { requireAuth } = require("../middleware/auth.middleware");
 const { authorize } = require("../middleware/authorize.middleware");
+const { driverActivity } = require("../services/driver-activity");
 const reports = require("../services/vehicle-reports");
 const { exportReport, types } = require("../services/report-export");
 const pool = require("../config/db");
@@ -52,6 +53,7 @@ router.get("/exports/:type/:format",run(async(req,res)=>{
   await reports.recheck(req.auth,dataset.access);
   res.attachment(`sna-${reportType}.${req.params.format}`).type(output.type).send(output.body);
 }));
+router.get("/drivers",run(async(req,res)=>res.json(await driverActivity(req.auth,reports.parseFilters(req.query)))));
 router.get("/:type",run(async(req,res)=>{
   const reportType=type(req.params.type);
   const filters=reports.parseFilters(req.query);

@@ -45,4 +45,48 @@ function historicalTripDriver(trip, assignments) {
   return driverId;
 }
 
-module.exports = { vehicleDayUtilization, historicalTripDriver };
+function summarizeDriverActivity(tenantId, dataset, assignments) {
+  const byVehicle = Map.groupBy(assignments, row => row.vehicleId);
+  const activity = new Map();
+  let unattributedTrips = 0;
+  let unattributedStops = 0;
+  for (const [records, isTrip] of [[dataset.trips,true],[dataset.stops,false]]) {
+    for (const row of records) {
+      const vehicleAssignments = byVehicle.get(row.vehicleId) ?? [];
+      const driverId = historicalTripDriver({...row,tenantId},vehicleAssignments);
+      if (driverId === null) {
+        if (isTrip) unattributedTrips++;
+        else unattributedStops++;
+        continue;
+      }
+      if (!activity.has(driverId)) {
+        activity.set(driverId,{
+          id:driverId, name:vehicleAssignments.find(assignment=>assignment.driverId===driverId).driverName,
+          trips:0, distance:null, distanceTrips:0, duration:0, idle:null, idleObservedSeconds:0, partialDistance:false,
+          first:row.start, last:row.end,
+        });
+      }
+      const entry=activity.get(driverId);
+      if (row.start<entry.first) entry.first=row.start;
+      if (row.end>entry.last) entry.last=row.end;
+      if (isTrip) {
+        entry.trips++;
+        entry.duration+=row.duration;
+        if (row.distance !== null) {
+          entry.distance=(entry.distance ?? 0)+row.distance;
+          entry.distanceTrips++;
+        }
+        entry.partialDistance ||= row.distance === null || row.gaps > 0;
+      } else if (row.ignitionCoverage > 0) {
+        if (row.idle != null) entry.idle=(entry.idle ?? 0)+row.idle;
+        entry.idleObservedSeconds+=row.ignitionCoverage;
+      }
+    }
+  }
+  return {rows:[...activity.values()],coverage:{
+    verifiedTrips:dataset.trips.length,unattributedTrips,
+    verifiedStops:dataset.stops.length,unattributedStops,omitted:dataset.omitted,
+  }};
+}
+
+module.exports = { vehicleDayUtilization, historicalTripDriver, summarizeDriverActivity };
