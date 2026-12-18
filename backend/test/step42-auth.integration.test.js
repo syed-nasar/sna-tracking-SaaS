@@ -19,6 +19,8 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
   const provider = require("../src/services/traccar.service");
   let deviceFixture = [];
   t.mock.method(provider, "getDevices", async () => deviceFixture);
+  let positionFixture = async () => [];
+  t.mock.method(provider, "getPositions", () => positionFixture());
   let reportFixture = async () => [];
   t.mock.method(provider, "getReport", (...args) => reportFixture(...args));
   t.mock.method(imageService, "saveImage", async buffer => {
@@ -220,6 +222,18 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const uploaded=await request(imagePath,{...tenantAuth,body:form(first)});
       assert.deepEqual(await request(imagePath,viewerAuth),first);
       await request(imagePath,{...personalAuth,expected:404});
+      await request("/vehicles",{...personalAuth,body:{name:"Untrusted reference",imageUrl:uploaded.imageUrl,imageType:"photo"},expected:400});
+      await request(vehiclePath,{...tenantAuth,method:"PATCH",body:{imageUrl:null,imageType:null},expected:400});
+      await request(vehiclePath,{...tenantAuth,method:"PATCH",body:{imageUrl:"https://example.test/vehicle.png",imageType:"photo"},expected:400});
+      const alias=await db(`INSERT INTO vehicles(tenant_id,name,image_url,image_type)
+        SELECT tenant_id,'Ambiguous legacy image',$2,'photo' FROM users WHERE email=$1 RETURNING id`,
+        [unique,uploaded.imageUrl]);
+      const aliasPath="/vehicles/"+alias.id+"/image";
+      await request(aliasPath,{...personalAuth,expected:404});
+      await request(imagePath,{...tenantAuth,expected:404});
+      await request(aliasPath,{...personalAuth,method:"DELETE"});
+      assert.equal(images.has(uploaded.imageUrl),true);
+      assert.deepEqual(await request(imagePath,viewerAuth),first);
       const edited=await request(vehiclePath,{...managerAuth,method:"PATCH",body:{name:"Updated vehicle name"}});
       assert.equal(edited.imageUrl,uploaded.imageUrl);
       assert.deepEqual(await request(imagePath,tenantAuth),first);
@@ -320,6 +334,21 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         latitude:24.9+id/1000,longitude:67.1,speed});
       const points=[point(1,"00",4),point(2,"01",4),point(3,"02",0),point(4,"03",0)];
       const recent = new Date(Date.now()-15000).toISOString();
+      positionFixture=async()=>[
+        {...points[0],fixTime:recent,serverTime:recent},
+        {...points[1],fixTime:"2024-12-31T23:00:00Z",serverTime:new Date().toISOString()},
+        {...points[2],deviceId:Number(deviceId)+1,fixTime:recent,serverTime:recent},
+      ];
+      const live=await request("/vehicles/positions",viewerAuth);
+      assert.equal(live.length,1);
+      assert.equal(live[0].vehicleId,customerVehicle.id);
+      assert.equal(live[0].position.fixTime,recent);
+      assert.equal(live[0].gpsInstalledAt,"2025-01-01T00:00:00.000Z");
+      assert.equal((await request(vehiclePath+"/position",viewerAuth)).position.fixTime,recent);
+      await request(vehiclePath+"/position",{...personalAuth,expected:404});
+      positionFixture=async()=>{throw Object.assign(Error("Synthetic provider offline"),{code:"ECONNREFUSED"});};
+      await request("/vehicles/positions",{...viewerAuth,expected:502});
+      positionFixture=async()=>[];
       const heartbeat = new Date(Date.now()-5000).toISOString();
       reportFixture=async()=>[
         {...points[0],fixTime:recent,serverTime:recent},

@@ -1,0 +1,243 @@
+# Comprehensive remaining web platform implementation
+
+## Baseline and continuation
+
+- Branch main at 98b749d130d69d662090b60c23dda1330d0924f9, matching the local origin/main reference at kickoff. The tracked tree and index started clean.
+- Initial register contained 162 unique references. The five original AWS entries stayed untracked and the original RAR stayed ignored. No AWS resources or development data are part of this initiative.
+- This document records execution and traceability. Requirement descriptions, priority and acceptance criteria remain authoritative in the [Master Pending Items Register](MASTER_PENDING_ITEMS_REGISTER.md). The [roadmap](ROADMAP.md) and [approved Step 43.6 plan](STEP_43_6_IMPLEMENTATION_PLAN.md) retain historical workstream identities and decisions.
+- The newly authorized web initiative begins with Batch A. Other batches retain their dependency and policy gates. Native apps, AutoTel discovery, live infrastructure work, physical tracker configuration, paid services and explicit deferrals remain excluded.
+
+## Batch sequence and gates
+
+| Batch | Focus | Gate and reuse |
+|---|---|---|
+| A | Trusted data, capacity and requirements | Reuse UVW and TZ-01 verification, reports, current installation timestamps and role scope. Treat unknown signals separately. Do not reconstruct untrusted intervals. |
+| B | Operational intelligence | Reuse maps, alerts, drivers and reports. Real telemetry hardware claims require representative traces. Agree utilization, fuel and driver attribution rules before producing such metrics. |
+| C | Convenience and commercial operations | Preserve current invoices and existing provider allocation. Charging basis and conversion policies need owner decisions. Confirm import scope and device/provider cooperation. Sharing needs permissions, privacy and expiry decisions. |
+| D | UI and platform | Preserve accepted UI and deferred design. Reuse shared components. Catalog requires licensed sample assets and search needs approved role visibility. |
+| E | Security, reliability and performance | Protect tenant scope and image ownership. Establish trusted proxy hops, direct-access behavior and test evidence before deployment. Measure representative performance before significant changes. |
+| F | Local deployment and recovery | Work from the sanitized bundle. AWS-DEP-05/06 retain their reuse blockers. Email sender/domain, actual on-host execution, tracker ingress and cloud resources require separate authorization. |
+| G | Consolidated verification | Reuse valid scoped evidence. Verify new affected paths with isolated fixtures and prepare owner acceptance only for completed workflows. Physical tracker and external email acceptance stay separate. |
+
+## Checkpoint on 19 December 2026
+
+Batch A's initial trusted-telemetry slice, two independent Batch B tracking controls and the Batch D/E image ownership slice are locally verified. The full web initiative remains open. No migration, schema-preflight change, application deployment or provider command was part of this checkpoint.
+
+### Implemented and credited
+
+- Batch A, related to AWS-DEP-12/16, Step 44 and FLT-20. Bulk and single live position reads only accept valid positions tied to the current tenant-scoped vehicle and a known installation. GPS fix and provider receipt must both be after installation and within current time. Known invalid coordinates and malformed times are filtered before a response is selected. Later receipt of an older fix does not replace a newer valid fix in the provider response. The client checks the installation timestamp across the separate vehicle and position reads. Vehicle report parsing reuses the provider time and coordinate guards. Existing fixture tests still cover authorized completed installation windows and Karachi boundaries. Physical validation of forwarded packets remains separate.
+- Batch A capacity. Credit the implemented UVW-05/07 model and [workspace evidence](UNIFIED_VEHICLE_WORKSPACE_EVIDENCE.md). This slice changed neither billing nor capacity. The final isolated HTTP run also exercised existing vehicle creation, GPS registration/correction and history behavior.
+- Batch B, FLT-20/23/27/29. Tracking details distinguish ignition On, Off, Unknown, Unavailable and Last known only, and label device time, last fix, server receipt and communication time separately. The Business roster accepts an inclusive speed range in km/h and optional fastest-first sorting. A zero reading remains numeric. Stale, offline, degraded or missing readings do not match speed ranges and sort after fresh readings. Ties preserve roster order. Roster filtering does not remove map markers. Credit the existing contextual playback shortcut for FLT-23.
+- Batch D/E, Step 33.9.8. General vehicle writes reject image URLs and image types. Metadata edits no longer write image fields. Upload and removal use their existing tenant-scoped routes and a conditional image update to prevent competing uploads/removals from overwriting each other. Ambiguous legacy cross-tenant image references cannot be read while shared files are not removed until their last reference disappears. The existing extension, signature and request-size rules remain. This slice does not certify ownership of old unshared references or add a vehicle catalog.
+
+### Shared operational definitions
+
+- Connectivity describes the provider's status after an eligible post-installation communication timestamp. Missing or unreliable communication is unknown. Last Updated is provider communication; Last GPS Fix is the validated fix timestamp. Device time is not used in place of fix time. Browser refresh time is a separate application timestamp.
+- Valid live positions require a provider validity flag and coordinates in range. A valid reported zero is preserved. No blanket zero-coordinate rejection is applied without a confirmed device or protocol sentinel. Existing freshness for UI motion and speed is 120 seconds. Motion, speed and ignition are separate. Speed is converted from knots to km/h consistently with the existing UI.
+- Reports use verified installation windows, normalized GPS distance and Karachi calendar days. Hardware odometer, signal, battery and fuel remain unverified as operational inputs. An approved utilization denominator, driver attribution, alert policy and fuel measurement model are prerequisites for new aggregates and comparisons.
+
+### Verification and artifacts
+
+| Check | Result |
+|---|---|
+| `node --experimental-test-isolation=none --test backend/test/vehicle-telemetry.test.js backend/test/vehicle-reports.test.js frontend/test/live-tracking-data.test.js frontend/test/vehicle-workspace-trail.test.js frontend/test/application-time.test.js` | 22 passed, zero failed or skipped in 0.53 s. |
+| `node --experimental-test-isolation=none --test backend/test/step42-auth.integration.test.js` with disposable PostgreSQL 16, `STEP42_INTEGRATION=1` | Final run 8 passing TAP results, zero failed or skipped in 10.78 s. Covered read scope, provider outage, authorized latest fix, scoped playback, image metadata rejection, ambiguous legacy association and safe removal. PostgreSQL fixture was stopped. |
+| `node --experimental-test-isolation=none --test backend/test/step42-navigation.browser.test.js` with `SNA_UVW` and same-origin Vite fixture build | One focused Chrome harness passed in 4.55 s, zero failed or skipped. Business and Personal workspace paths, Karachi reports and history, filter behavior, map marker retention, Light and Dark, and widths of 1440, 768, 390 and 360 CSS pixels. Broader six-role verification remains outstanding. |
+| Production build, frontend ESLint, changed JavaScript syntax and Git whitespace checks | Passed. Frontend ESLint took 14.19 s. |
+
+Evidence locations are `D:/Excluded/CRM/sna-fleet/web-batch-a-20261219/` for HTTP and PostgreSQL logs and `D:/Excluded/CRM/sna-fleet/web-batch-a-browser-20261219/` for Chrome. Screenshots include `workspace-light.png`, `workspace-dark.png`, `workspace-mobile-light.png` and `workspace-mobile-dark.png`. The desktop Light and mobile Dark renderings were inspected. This verification used simulated position data. No installed office Traccar instance or physical tracker was tested.
+
+### Exact resume point
+
+1. Keep the current unstaged work on main at 98b749d130d69d662090b60c23dda1330d0924f9. Review the checkpoint diff and its focused tests before adding features. A separate owner-approved commit boundary for this slice would keep later billing, sharing and deployment work independently reviewable.
+2. Resume Batch B at FLT-01/06/07 and FLT-13/26/28. Reuse authoritative reports and alerts after agreeing daily reporting coverage, alert counting and threshold precedence. Verify fixture-backed dashboard summaries before joining driver or fuel projections. Keep hardware-specific fields and measured fuel behind authorized protocol evidence.
+3. Continue approved independent slices with resolved scope. MIG-01–07 still need the approved software subset and provider/hardware gates reconciled. UVW-10 needs a decision on allocated versus utilized billing quantity and archived vehicle timing. Sharing requires permitted actors, minimum disclosure, expiry and revocation scope. Catalog needs asset licenses and search needs approved domains. AWS-PUB-03 needs a reviewed proxy trust boundary and direct-access tests. AWS-DEP-05/06 remain open pending actual failure evidence.
+4. Refresh the checkpoint log after each coherent slice. Do not proceed to consolidated acceptance until the remaining relevant batch work and evidence are in place. Actual provider behavior, authorized tracker examples, email delivery, native handsets and broader accessibility remain separate.
+
+
+### Checkpoint changed-file inventory
+
+- `backend/src/repositories/vehicle.repository.js`
+- `backend/src/routes/vehicle.routes.js`
+- `backend/src/routes/vehicle-image.routes.js`
+- `backend/src/services/vehicle-reports.js`
+- `backend/src/services/vehicle-telemetry.js`
+- `backend/test/step42-auth.integration.test.js`
+- `backend/test/step42-navigation.browser.test.js`
+- `backend/test/vehicle-telemetry.test.js`
+- `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`
+- `frontend/src/pages/live-tracking-data.js`
+- `frontend/src/pages/LiveTrackingPage.jsx`
+- `frontend/test/live-tracking-data.test.js`
+- `MASTER_PENDING_ITEMS_REGISTER.md`
+- `ROADMAP.md`
+- `STEP_43_6_IMPLEMENTATION_PLAN.md`
+
+## Reference coverage at kickoff
+
+Each link points to the authoritative description, prior verification, dependencies and completion criteria. The batch column is an execution cross-reference, not a priority or approval change. Existing deferrals and external verification requirements carry forward.
+
+| Reference | Baseline status | Recorded assignment or priority | Execution cross-reference | Carry-forward |
+|---|---|---|---|---|
+| [BUG-01](MASTER_PENDING_ITEMS_REGISTER.md#step-425-defects) | Requires reconciliation | 42.5 → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [BUG-02](MASTER_PENDING_ITEMS_REGISTER.md#step-425-defects) | Requires reconciliation | 42.5 → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [BUG-03](MASTER_PENDING_ITEMS_REGISTER.md#step-425-defects) | Requires reconciliation | 42.5 → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [BUG-04](MASTER_PENDING_ITEMS_REGISTER.md#step-425-defects) | Closed — not a defect | 42.5 → None | D | Preserve disposition and credited evidence |
+| [BUG-05](MASTER_PENDING_ITEMS_REGISTER.md#step-425-defects) | Closed — accepted | 42.5 → None | D | Preserve disposition and credited evidence |
+| [UI-IMP-01](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-02](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed (related global work in 43.5.10) | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-03](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-04](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Requires reconciliation | Unconfirmed → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [UI-IMP-05](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-06](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-07](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-08](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UI-IMP-09](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Requires reconciliation | Unconfirmed → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [UI-IMP-10](MASTER_PENDING_ITEMS_REGISTER.md#ui-improvements) | Closed — accepted | UI-REG-01 manual verification; Step 43.5.10 Global Standardization | D | Preserve disposition and credited evidence |
+| [UX01](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed (related global work in 43.5.10) | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX02](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → 43.5.11 candidate scope | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX03](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX04](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX05](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX06](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX07](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX08](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX09](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX10](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Step 44 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX11](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX12](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX13](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Implemented for recovered module navigation | Unconfirmed → Batch G / 43.5.10 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX14](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Implemented and verified for the recovered scope | Unconfirmed → Batch G / 43.5.10 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX15](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Unconfirmed (related global work in 43.5.10) | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX16](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → 43.5.10 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UX17](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Deferred | Unconfirmed → Advanced Live Tracking investigation | D | Preserve deferral or existing explicit authorization gate |
+| [UX18](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Deferred | Unconfirmed → Advanced Live Tracking investigation | D | Preserve deferral or existing explicit authorization gate |
+| [UX19](MASTER_PENDING_ITEMS_REGISTER.md#consolidated-ux-register) | Partially implemented | Unconfirmed → Owner decision / 43.5.11 candidate | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [GS01](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS02](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS03](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS04](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS05](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS06](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS07](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS08](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS09](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS10](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS11](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [GS12](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Owner-approved Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [Batch G](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — Accepted | Owner-authorized reopened Step 43.5.10 scope | D | Preserve disposition and credited evidence |
+| [CV06](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Closed — accepted | Unconfirmed → 43.5.10 | D | Preserve disposition and credited evidence |
+| [CV series, other IDs unrecovered](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Requires reconciliation | Unconfirmed → Unconfirmed | D | Recover evidence or policy before expanding scope |
+| [Finance navigation separation, original ID unrecovered](MASTER_PENDING_ITEMS_REGISTER.md#step-43510-global-usability-and-consistency) | Partially implemented | Unconfirmed → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AU-F01](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Closed — accepted | 43.5.9.4 → 43.5.9.5 | D | Preserve disposition and credited evidence |
+| [AU-F02](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Closed — accepted | 43.5.9.4 → 43.5.9.5 | D | Preserve disposition and credited evidence |
+| [AU-F03](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Closed — accepted | 43.5.9.4 → 43.5.9.5 | D | Preserve disposition and credited evidence |
+| [AUTH-R12](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Partially implemented | 43.5.9.4 → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AUTH-V02-12](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Partially implemented | 43.5.9.4 → Unconfirmed | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [ENH-AUTH-01](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Deferred | 43.5.9.4 → To be decided | D | Preserve deferral or existing explicit authorization gate |
+| [UI-REG-01](MASTER_PENDING_ITEMS_REGISTER.md#authentication-findings-and-next-gate) | Closed — accepted | 43.5.9.4 verification/owner brief; gate before 43.5.9.5 | D | Preserve disposition and credited evidence |
+| [Step 33.9.8](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | 33.9.8 → Step 44 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Vehicle make/model/variant image catalog](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Unconfirmed | D | Preserve deferral or existing explicit authorization gate |
+| [ADM-09](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Unconfirmed | E | Preserve deferral or existing explicit authorization gate |
+| [Step 43.5.4.10](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Implemented — verification pending | 43.5.4.10 → 43.5.4.10 | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Step 43.5.4.11](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | 43.5.4.11 → 43.5.4.11 | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Subscription conversion](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Requires reconciliation | Unconfirmed → Unconfirmed | C | Recover evidence or policy before expanding scope |
+| [Advanced map redesign](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Unconfirmed | D | Preserve deferral or existing explicit authorization gate |
+| [Inventory-wide GPS connectivity projection and filtering](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Unconfirmed | E | Preserve deferral or existing explicit authorization gate |
+| [Step 44](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | 44 → 44 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Step 45](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | 45 → 45 | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Step 46](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | 46 → 46 | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Android application](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Step 43.7 | Excluded native | Preserve deferral or existing explicit authorization gate |
+| [iOS application](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Unconfirmed → Step 43.7 | Excluded native | Preserve deferral or existing explicit authorization gate |
+| [Production infrastructure planning](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | Unconfirmed → Related to Step 46, assignment unconfirmed | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [IMG-CATALOG-01](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | Owner-approved Step 43.6 P2 scope → Step 43.6 | D | Preserve deferral or existing explicit authorization gate |
+| [ORACLE-DEMO-01](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Blocked | Owner-approved sequence → After Step 43.5, before Step 43.6 | F | External prerequisite in register |
+| [SMTP-DEMO-01](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Approved — Pending Implementation | Owner-approved decision → AWS-06 | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Batch G Tailwind editor suggestions](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | 43.5.10 Batch G → Unassigned | D | Preserve deferral or existing explicit authorization gate |
+| [Batch G home fixture cleanup](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | 43.5.10 Batch G → Home PC | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AutoTel operational feature parity](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Open | Unconfirmed → Unconfirmed | On hold | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Production hostname routing/proxy/TLS](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Deferred | 42 → 46 | F | Preserve deferral or existing explicit authorization gate |
+| [Step 42.5 owner-approved provider verification](MASTER_PENDING_ITEMS_REGISTER.md#historical-deferred-work-and-roadmap) | Blocked | 42.5 → 42.5 verification | G | External prerequisite in register |
+| [Original office reload timeout](MASTER_PENDING_ITEMS_REGISTER.md#verification-register) | Requires reconciliation | 43.5.9.4 office verification → Unconfirmed | G | Recover evidence or policy before expanding scope |
+| [Chrome resource failure](MASTER_PENDING_ITEMS_REGISTER.md#verification-register) | Open | 43.5.9.4 office/Cycle 1 → Unconfirmed | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Disposable PostgreSQL integration suites](MASTER_PENDING_ITEMS_REGISTER.md#verification-register) | Closed — accepted | Steps 42, 42.5 and 43 → Their disposable suites | G | Preserve disposition and credited evidence |
+| [Physical handset verification](MASTER_PENDING_ITEMS_REGISTER.md#verification-register) | Open | 43.5.9.4 → Unconfirmed | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [Hardware GPU utilization](MASTER_PENDING_ITEMS_REGISTER.md#verification-register) | Open | 43.5.9.4 → Unconfirmed | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-01](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-02](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-03](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-04](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented | Preserve and regression-test / C regression | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-05](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-06](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-07](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-08](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Requires investigation | Investigation only / Independent discovery | Evidence or provider decision | Recover evidence or policy before expanding scope |
+| [FLT-09](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Requires investigation | Investigation only / Independent discovery | Evidence or provider decision | Recover evidence or policy before expanding scope |
+| [FLT-10](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P1 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-11](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / E | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-12](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P3 / E | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-13](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-14](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented | Preserve and regression-test / B regression | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-15](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented | Preserve and regression-test / B regression | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-16](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented | Preserve and regression-test / B regression | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-17](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P3 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-18](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-19](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-20](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-21](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P3 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-22](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-23](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / A/B | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-24](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-25](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Requires investigation | Investigation only / B provider evaluation | Evidence or provider decision | Recover evidence or policy before expanding scope |
+| [FLT-26](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P1 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-27](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-28](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-29](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / B | B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-30](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented — acceptance pending | P2 / B | B | Credit local evidence; deployed acceptance pending |
+| [FLT-31](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P1 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-32](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-33](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-34](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P1 / D | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-35](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P3 / B | Evidence or provider decision | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-05](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS installer reuse | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-06](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS installer reuse | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-07](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Requires reconciliation | AWS deployment automation | F | Recover evidence or policy before expanding scope |
+| [AWS-DEP-08](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Requires reconciliation | AWS deployment automation | F | Recover evidence or policy before expanding scope |
+| [AWS-DEP-09](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Requires reconciliation | AWS deployment automation | F | Recover evidence or policy before expanding scope |
+| [AWS-DEP-10](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Requires reconciliation | AWS deployment automation | F | Recover evidence or policy before expanding scope |
+| [AWS-DEP-11](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Requires reconciliation | AWS deployment automation | F | Recover evidence or policy before expanding scope |
+| [AWS-DEP-12](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | Controlled AWS telemetry verification | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-13](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Closed — not a defect | AWS deployment history | F | Preserve disposition and credited evidence |
+| [AWS-DEP-14](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Partially implemented | AWS deployment automation | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-15](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | Step 44 candidate, proposed P1 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-DEP-16](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS-07 / Step 44 candidate, proposed P1 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-PUB-03](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Deferred | Step 44 or earlier for larger pilots/mobile, approved P1 launch blocker | E | Preserve deferral or existing explicit authorization gate |
+| [AWS-PUB-04](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | Production readiness / Step 46 | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-PUB-05](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS deployment automation / Step 46 | F | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-PUB-06](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS public readiness / Step 44 | E | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-ACCEPT-01](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS-07 | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-ACCEPT-02](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS-07 | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [AWS-ACCEPT-03](MASTER_PENDING_ITEMS_REGISTER.md#aws-deployment-and-acceptance) | Open | AWS-07 | G | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UVW-01](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-02](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-03](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-04](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-05](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-06](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-07](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P2 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-08](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-09](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Implemented — acceptance pending | Authorized local workspace, proposed P1 | A/G | Credit local evidence; deployed acceptance pending |
+| [UVW-10](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Partially implemented | Step 43.6 candidate, proposed P1 | C | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [UVW-11](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Deferred | Separate owner approval | C | Preserve deferral or existing explicit authorization gate |
+| [UVW-12](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing) | Deferred | Separate owner approval | C | Preserve deferral or existing explicit authorization gate |
+| [MIG-01](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-02](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-03](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-04](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-05](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-06](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P1 | C | Candidate; confirm local scope, hardware and partner gates |
+| [MIG-07](MASTER_PENDING_ITEMS_REGISTER.md#bidirectional-gps-migration) | Open | Step 43.6 candidate, proposed P2 | C | Candidate; confirm local scope, hardware and partner gates |
+| [UI-IMP-11](MASTER_PENDING_ITEMS_REGISTER.md#ui-and-timezone-follow-through) | Open | AWS UI follow-through, unassigned | D | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [GPS-MOTION-01](MASTER_PENDING_ITEMS_REGISTER.md#ui-and-timezone-follow-through) | Requires investigation | Step 43.6 Batch B candidate | D | Recover evidence or policy before expanding scope |
+| [VEH-ON-BEHALF-01](MASTER_PENDING_ITEMS_REGISTER.md#ui-and-timezone-follow-through) | Requires reconciliation | Step 43.6 candidate | C | Recover evidence or policy before expanding scope |
+| [TZ-01](MASTER_PENDING_ITEMS_REGISTER.md#ui-and-timezone-follow-through) | Implemented — verification pending | Immediate correction, AWS deployment and owner acceptance pending | A/F | Credit local evidence; deployed acceptance pending |
+| [LOCAL-MIG-01](MASTER_PENDING_ITEMS_REGISTER.md#local-database-upgrade) | Implemented | Local upgrade follow-through | A/F | Credit existing work; use register acceptance criteria and master-prompt scope |

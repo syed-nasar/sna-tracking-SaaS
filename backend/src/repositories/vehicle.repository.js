@@ -62,11 +62,9 @@ async function createVehicle(tenantId, details, client = pool) {
        registration_number,
        make,
        model,
-       image_url,
-       image_type,
        gps_installed_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+     VALUES ($1, $2, $3, $4, $5, $6,
        CASE WHEN $2::bigint IS NULL THEN NULL ELSE clock_timestamp() END)
      RETURNING ${VEHICLE_FIELDS}`,
     [
@@ -76,8 +74,6 @@ async function createVehicle(tenantId, details, client = pool) {
       details.registrationNumber,
       details.make,
       details.model,
-      details.imageUrl ?? null,
-      details.imageType ?? null,
     ]
   );
 
@@ -93,8 +89,6 @@ async function updateVehicle(tenantId, vehicleId, details) {
        make = $5,
        model = $6,
        status = $7,
-       image_url = $8,
-       image_type = $9,
        updated_at = NOW()
      WHERE tenant_id = $1 AND archived_at IS NULL
        AND id = $2
@@ -107,12 +101,28 @@ async function updateVehicle(tenantId, vehicleId, details) {
       details.make,
       details.model,
       details.status,
-      details.imageUrl ?? null,
-      details.imageType ?? null,
     ]
   );
 
   return result.rows[0] || null;
+}
+
+async function updateVehicleImage(tenantId,vehicleId,{imageUrl,imageType,previousUrl}) {
+  const {rows:[vehicle]}=await pool.query(
+    `UPDATE vehicles SET image_url=$3,image_type=$4,updated_at=NOW()
+     WHERE tenant_id=$1 AND id=$2 AND archived_at IS NULL AND image_url IS NOT DISTINCT FROM $5
+     RETURNING ${VEHICLE_FIELDS}`,[tenantId,vehicleId,imageUrl,imageType,previousUrl]
+  );
+  return vehicle ?? null;
+}
+
+async function imageReferenceExists(imageUrl, otherThanTenant = null) {
+  const {rows:[row]}=await pool.query(
+    `SELECT EXISTS(SELECT 1 FROM vehicles
+      WHERE image_url=$1 AND ($2::bigint IS NULL OR tenant_id<>$2)) AS referenced`,
+    [imageUrl,otherThanTenant]
+  );
+  return row.referenced;
 }
 
 module.exports = {
@@ -120,4 +130,6 @@ module.exports = {
   getVehicleById,
   createVehicle,
   updateVehicle,
+  updateVehicleImage,
+  imageReferenceExists,
 };

@@ -74,7 +74,7 @@ router.get(
     try {
       const vehicle = req.vehicleRecord;
 
-      if (!vehicle.image_url) {
+      if (!vehicle.image_url || await vehicleRepository.imageReferenceExists(vehicle.image_url,req.auth.tenantId)) {
         return res.status(404).json({
           message: "Vehicle image not found",
         });
@@ -185,16 +185,11 @@ router.post(
 
       const current = req.vehicleRecord;
 
-      const updated = await vehicleRepository.updateVehicle(
+      const updated = await vehicleRepository.updateVehicleImage(
         req.auth.tenantId,
         current.id,
         {
-          name: current.name,
-          registrationNumber:
-            current.registration_number,
-          make: current.make,
-          model: current.model,
-          status: current.status,
+          previousUrl: current.image_url,
           imageUrl: savedImage.imageUrl,
           imageType,
         }
@@ -205,8 +200,8 @@ router.post(
           savedImage.imageUrl
         );
 
-        return res.status(404).json({
-          message: "Vehicle no longer exists",
+        return res.status(409).json({
+          message: "Vehicle or image changed. Refresh and try again.",
         });
       }
 
@@ -216,9 +211,9 @@ router.post(
         current.image_url !== savedImage.imageUrl
       ) {
         try {
-          await imageService.deleteImage(
-            current.image_url
-          );
+          if (!await vehicleRepository.imageReferenceExists(current.image_url)) {
+            await imageService.deleteImage(current.image_url);
+          }
         } catch (cleanupError) {
           console.error(
             "Old vehicle image cleanup failed:",
@@ -267,31 +262,26 @@ router.delete(
         });
       }
 
-      const updated = await vehicleRepository.updateVehicle(
+      const updated = await vehicleRepository.updateVehicleImage(
         req.auth.tenantId,
         current.id,
         {
-          name: current.name,
-          registrationNumber:
-            current.registration_number,
-          make: current.make,
-          model: current.model,
-          status: current.status,
+          previousUrl: current.image_url,
           imageUrl: null,
           imageType: null,
         }
       );
 
       if (!updated) {
-        return res.status(404).json({
-          message: "Vehicle no longer exists",
+        return res.status(409).json({
+          message: "Vehicle or image changed. Refresh and try again.",
         });
       }
 
       try {
-        await imageService.deleteImage(
-          current.image_url
-        );
+        if (!await vehicleRepository.imageReferenceExists(current.image_url)) {
+          await imageService.deleteImage(current.image_url);
+        }
       } catch (cleanupError) {
         console.error(
           "Vehicle image cleanup failed:",

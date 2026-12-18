@@ -19,7 +19,7 @@ import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMa
 import RouteArrows from "../components/RouteArrows";
 import useViewportScrollLock from "../components/use-viewport-scroll-lock";
 import { tenantApi } from "../services/api";
-import { appendTrail, canBridge, connectivity, direction, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
+import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, ignitionState, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
 
 const DEFAULT_CENTER = [24.8607,67.0011];
@@ -28,7 +28,7 @@ const number = new Intl.NumberFormat();
 const coords = position => [position.latitude,position.longitude];
 const nameOf = vehicle => vehicle.name || `Vehicle ${vehicle.id}`;
 const modelOf = vehicle => [vehicle.make,vehicle.model].filter(Boolean).join(" ") || "Model not specified";
-const speedOf = position => Number.isFinite(position?.speed) ? `${(position.speed*1.852).toFixed(1)} km/h` : "Unavailable";
+const speedOf = position => Number.isFinite(position?.speed) && position.speed >= 0 ? `${(position.speed*1.852).toFixed(1)} km/h` : "Unavailable";
 const positionMessage = vehicle => !installed(vehicle) ? "GPS is not installed on this vehicle."
   : vehicle.positionDegraded ? "GPS positions are temporarily unavailable."
   : vehicle.positionRejected ? "The reported GPS fix was invalid."
@@ -244,8 +244,10 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
           <div><dt>Lifecycle</dt><dd><StatusBadge domain="lifecycle" status={vehicle.status}/></dd></div>
           <div><dt>GPS Installation</dt><dd>{installed(vehicle)?"Installed":"Not installed"}</dd></div>
           <div><dt>GPS Device ID</dt><dd>{vehicle.traccarDeviceId ?? "Unavailable"}</dd></div>
-          <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position?.deviceTime ?? fixTime(position))}</dd></div>
+          <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position?.deviceTime)}</dd></div>
           <div><dt>Reported Speed</dt><dd>{speedOf(position)}</dd></div>
+          <div><dt>Ignition</dt><dd>{ignitionState(vehicle)}</dd></div>
+          <div><dt>Server Receipt Time</dt><dd>{formatTimestamp(position?.serverTime)}</dd></div>
           <div><dt>Last GPS Fix</dt><dd>{formatTimestamp(position?.fixTime)}</dd></div>
           <div><dt>Last Updated</dt><dd>{formatTimestamp(vehicle.lastUpdate)}</dd></div>
           <div><dt>Position</dt><dd>{position?coords(position).map(value=>value.toFixed(5)).join(", "):"Unavailable"}</dd></div>
@@ -306,6 +308,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const [gps,setGps] = useState("");
   const [installation,setInstallation] = useState("");
   const [availability,setAvailability] = useState("");
+  const [speedFilters,setSpeedFilters] = useState({minimum:"",maximum:"",fastestFirst:false});
   const [offset,setOffset] = useState(0);
   const [listOpen,setListOpen] = useState(!vehicleId);
   const [selection,setSelectedId] = useState(null);
@@ -398,9 +401,14 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   ),[activeGroup,availability,gps,installation,positionUnavailable,vehicles]);
   const located = useMemo(()=>eligible.filter(vehicle=>vehicle.position),[eligible]);
   const query = search.trim().toLowerCase();
-  const filtered = eligible.filter(vehicle=>!query || [
+  const matching = eligible.filter(vehicle=>!query || [
     vehicle.name,vehicle.registrationNumber,vehicle.make,vehicle.model,vehicle.fleetNumber,vehicle.groupName,vehicle.driverName,
   ].some(value=>String(value??"").toLowerCase().includes(query)));
+  const {minimum,maximum,fastestFirst} = speedFilters;
+  const invalidRange = [minimum,maximum].some(value=>value!=="" && (!Number.isFinite(Number(value)) || Number(value)<0)) ||
+    (minimum!=="" && maximum!=="" && Number(minimum)>Number(maximum));
+  const filtered = positionUnavailable || invalidRange || (minimum==="" && maximum==="" && !fastestFirst)
+    ? matching : filterAndSortBySpeed(matching,speedFilters,clock);
   const start = Math.min(offset,Math.max(0,(Math.ceil(filtered.length/PAGE_SIZE)-1)*PAGE_SIZE));
   const pageVehicles = filtered.slice(start,start+PAGE_SIZE);
   const selected = vehicles.find(vehicle=>vehicle.id===selectedId);
@@ -427,8 +435,8 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   },[]);
   const title = personal?"My Vehicle Tracking":"Live Fleet Tracking";
   const roster = personal?"My Vehicles":"Fleet Vehicles";
-  const filterCount = [activeGroup,gps,availability,installation].filter(Boolean).length;
-  const filtersActive = Boolean(query||filterCount);
+  const filterCount = [activeGroup,gps,availability,installation,minimum || maximum].filter(Boolean).length;
+  const filtersActive = Boolean(query||filterCount||fastestFirst);
   const mapEmpty = positionUnavailable ? "GPS positions are unavailable."
     : !vehicles.length ? "No vehicles are available for tracking."
     : !vehicles.some(installed) ? "No vehicles have GPS installed."
@@ -444,7 +452,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   }
 
   function clearFilters() {
-    setSearch("");setGroup("");setGps("");setInstallation("");setAvailability("");setOffset(0);
+    setSearch("");setGroup("");setGps("");setInstallation("");setAvailability("");setSpeedFilters({minimum:"",maximum:"",fastestFirst:false});setOffset(0);
   }
 
   function filter(set) {
@@ -486,6 +494,15 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               <select className="field-control" aria-label="Position availability" value={availability} disabled={positionUnavailable} onChange={event=>filter(setAvailability)(event.target.value)}>
                 <option value="">All Positions</option><option value="located">With GPS Position</option><option value="missing">Without GPS Position</option>
               </select>
+              {["minimum","maximum"].map(bound=><label key={bound}>{bound==="minimum"?"Minimum speed (km/h)":"Maximum speed (km/h)"}
+                <input className="field-control" type="number" min="0" step="any" value={speedFilters[bound]}
+                  disabled={positionUnavailable} aria-invalid={invalidRange || undefined}
+                  onChange={event=>filter(setSpeedFilters)({...speedFilters,[bound]:event.target.value})} />
+              </label>)}
+              {invalidRange&&<p role="status">Enter a non-negative speed range with the minimum at or below the maximum.</p>}
+              <label>Roster order<select className="field-control" value={fastestFirst?"speed":"default"} onChange={event=>filter(setSpeedFilters)({...speedFilters,fastestFirst:event.target.value==="speed"})}>
+                <option value="default">Default order</option><option value="speed">Fastest first</option>
+              </select></label>
             </div></details>}
             {filtersActive && <Button onClick={clearFilters}>Clear Filters</Button>}
           </div>

@@ -49,17 +49,17 @@ The register has **162 rows**, comprising the 161 retained references and one lo
 | Status | Rows |
 |---|---:|
 | Open | 30 |
-| Deferred | 17 |
+| Deferred | 16 |
 | Partially implemented | 27 |
 | Implemented — verification pending | 2 |
-| Implemented — acceptance pending | 10 |
+| Implemented — acceptance pending | 13 |
 | Blocked | 2 |
 | Closed — accepted | 21 |
 | Closed — not a defect | 2 |
 | Requires reconciliation | 26 |
 | Implemented | 4 |
 | Approved — Pending Implementation | 1 |
-| Missing | 16 |
+| Missing | 14 |
 | Requires investigation | 4 |
 
 ### Register maintenance
@@ -193,7 +193,7 @@ These are the historical design and verification requirements referenced by ENH-
 
 | Reference | Category | Origin → assignment | Status | Evidence, dependencies and remaining acceptance |
 |---|---|---|---|---|
-| Step 33.9.8 | Image security | 33.9.8 → Step 44 | Deferred | AGENTS.md records all four requirements. General vehicle routes still accept imageUrl/imageType metadata. Dedicated image routes and Step 42 auth integration cover scoped upload, preservation and removal. Step 44 must reject arbitrary metadata, enforce tenant ownership and authorized association/removal, preserve existing images on ordinary edits and verify cross-tenant protection. The approved catalog is scheduled to Step 43.6, but catalog functionality must be secure from inception. |
+| Step 33.9.8 | Image security | 33.9.8 → Step 44 | Partially implemented | General vehicle writes reject image metadata. Dedicated tenant-scoped upload and removal use a conditional image update. Ordinary edits leave image fields intact. Ambiguous legacy cross-tenant references cannot be read while shared references are protected from deletion. Historical ownership audit and catalog asset provenance remain separate. |
 | Vehicle make/model/variant image catalog | Enhancement | Unconfirmed → Unconfirmed | Deferred | Owner brief identifies the catalog. Confirm source, data model and fallback expectations. Depends on clear ownership/security rules for user-supplied images. |
 | ADM-09 | Security architecture | Unconfirmed → Unconfirmed | Deferred | Retain delegated administrator roles and authentication-event storage as a single historical reference pending original scope. Define permission boundaries, audit event retention/access and safe migration before implementation. 018 documents current super_admin scope. |
 | Step 43.5.4.10 | Audit action-label mapping | 43.5.4.10 → 43.5.4.10 | Implemented — verification pending | Shared audit-action-label mapping is used by PlatformAudit, DeviceInventoryPage and ResellerWorkspace. Compare the original action inventory with recognized labels and unknown-action fallback before declaring closure. |
@@ -253,16 +253,16 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 | FLT-17 | Floating collapsible telemetry panel | Partially implemented | Selected-vehicle summary, expanded roster and details dialog exist; Chrome verifies detail/focus interactions. FLT-15, FLT-18?FLT-22. | Decide whether a distinct floating collapsible panel adds value; reuse existing data and preserve map controls. | P3 / B |
 | FLT-18 | GSM signal strength | Missing | GPS/SIM connectivity and freshness are adjacent, not measured GSM strength. No direct tests. UX10, inventory connectivity projection, Step 44. | Validate protocol attributes, units, calibration, freshness and unsupported-device behavior. | P2 / A |
 | FLT-19 | Tracker battery telemetry | Missing | Alert worker supports low-battery events; no continuous numerical battery monitoring or direct test found. FLT-13, Step 44. | Distinguish tracker backup charge, voltage and vehicle power; confirm mappings per protocol. | P2 / A |
-| FLT-20 | Ignition ON/OFF | Partially implemented | Ignition alerts exist; Report engine uses observed ignition and Tracking data uses it for supported idle. Reports and tracking unit tests cover those uses. FLT-13, Step 44. | Expose explicit live ON/OFF/unknown, timestamp and supported/stale states; verify false is not absent. | P1 / A |
+| FLT-20 | Ignition ON/OFF | Partially implemented | Ignition alerts exist; Report engine uses observed ignition and Tracking data uses it for supported idle. Reports and tracking unit tests cover those uses. FLT-13, Step 44. | Live details now show explicit On, Off, Unknown and unavailable or last-known-only states. The fix and receipt times are separate. Confirm representative hardware and protocol behavior before acceptance. | P1 / A |
 | FLT-21 | Vehicle altitude | Missing | Position response alone is not a supported presentation. No live altitude field or direct test found. Step 44. | Verify altitude source, units, accuracy, and unavailable/stale display before projecting. | P3 / A |
 | FLT-22 | Odometer and distance | Partially implemented | Step 41 Reports provides trusted GPS mileage and partial coverage; report engine/tests support distance, not authoritative odometer monitoring. FLT-03, Step 44. | Distinguish hardware odometer, GPS-derived distance and resets; define reconciliation and precision. | P1 / A |
-| FLT-23 | Contextual history shortcut | Partially implemented | Reports has vehicle/date filters, trip routes and playback; Chrome covers report maps. Live vehicle details lack a direct scoped history shortcut. Advanced map redesign, FLT-30. | Define a safe preselected vehicle/date handoff and preserve report authorization and install boundaries. | P1 / A/B |
+| FLT-23 | Contextual history shortcut | Implemented — acceptance pending | Live Tracking opens vehicle-scoped playback in the Unified Vehicle Workspace. Existing Chrome and disposable HTTP evidence covers selected-vehicle reports and isolation. Related FLT-30. | Verify the deployed shortcut, date controls and playback at AWS-ACCEPT-02. | P1 / A/B |
 | FLT-24 | Contextual location-sharing shortcut | Missing | Live vehicle details and role checks are adjacent; no sharing action or direct tests. FLT-10, FLT-31?FLT-34. | Add only after sharing authorization and management are available. | P2 / D |
 | FLT-25 | Google Maps provider evaluation | Requires investigation | Maps currently implements OSM Street and Esri Satellite; Chrome uses controlled tiles. UX17, UX18, Advanced map redesign. | Compare terms, cost, quotas, privacy, attribution, accessibility and integration. No provider migration approved. | Investigation only / B provider evaluation |
 | FLT-26 | Configured overspeed visualization | Partially implemented | Alert worker evaluates overspeed rules; Live Tracking styles operational states, not configured violation overlays. Alert/report tests are adjacent only. FLT-13, FLT-16, FLT-27. | Define threshold precedence and freshness; visualize confirmed violations separately from raw speed. | P1 / B |
-| FLT-27 | Speed-based filtering | Missing | Existing roster filters are group, connectivity, installation and position; no speed filter or direct test found. GS05, FLT-26. | Define speed ranges, units, zero and stale/unknown treatment. | P2 / B |
+| FLT-27 | Speed-based filtering | Implemented — acceptance pending | Business fleet roster accepts an inclusive km/h range. Stale or unavailable speed does not match an active range, and valid zero remains selectable. The roster range leaves map markers visible. | Verify representative tracker cadence and owner usability. GS05, FLT-26. | P2 / B |
 | FLT-28 | Needs-attention-first sorting | Missing | Tracking roster filters and pages results; no dedicated attention ranking or direct tests. UX12, FLT-26. | Define operational ordering and stable ties; avoid ranking unsupported fields as incidents. | P2 / B |
-| FLT-29 | Fastest-first sorting | Missing | Live Tracking displays reported speed without dedicated ranking or direct tests. FLT-27, FLT-28. | Define fresh numeric sort, stable ties and missing placement independently of violations. | P2 / B |
+| FLT-29 | Fastest-first sorting | Implemented — acceptance pending | Optional Business roster order sorts fresh numeric speed descending, preserves tie order and puts missing or stale readings last. Covered with focused fixtures. | Verify operational usability in the combined checkpoint. FLT-27, FLT-28. | P2 / B |
 | FLT-30 | Live route trails with arrows | Implemented — acceptance pending | Scoped 10-minute backfill, up to 40 fixes, guarded merging and directional arrows. Browser fixture and unit verification. UX17, UX18, FLT-16, FLT-23. | Verify actual reporting cadence and map presentation in combined demo acceptance. | P2 / B |
 | FLT-31 | Time-based sharing expiry | Missing | Existing login/invitation expiry is separate. No share-link expiry or direct tests. FLT-10, FLT-32. | Define bounded TTL, UTC deadlines and server-side expiry enforcement. | P1 / D |
 | FLT-32 | Current-trip-based sharing expiry | Missing | Historical trip reconstruction is adjacent, not a real-time trip-end contract. No direct tests. FLT-10, FLT-31. | Validate real-time end detection, stale/unknown behavior and an absolute fallback TTL. | P2 / D |
@@ -281,7 +281,7 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 
 AWS deployment observations below are owner reports unless repository evidence is cited. The reusable automation fixes and proposed expansion remain pending. AWS-PUB-04–06, AWS-ACCEPT-01–03, GPS-MOTION-01 and VEH-ON-BEHALF-01 are register identifiers assigned here to previously unnamed observations.
 
-UI-IMP-10 retains historical acceptance of the read-only self-role UI. The reported historical dropdown symptom does not provide a fresh repro against the reviewed source. FLT-23, FLT-25, FLT-30 and FLT-35 keep their approved status and priority. Contextual access and deployed playback acceptance use FLT-23 and AWS-ACCEPT-02 respectively.
+UI-IMP-10 retains historical acceptance of the read-only self-role UI. The reported historical dropdown symptom does not provide a fresh repro against the reviewed source. FLT-23 now credits the implemented contextual shortcut. FLT-25 and FLT-35 keep their investigation or deferred delivery boundaries, and FLT-30 retains its acceptance gate. Contextual access and deployed playback acceptance use FLT-23 and AWS-ACCEPT-02 respectively.
 
 ### AWS deployment and acceptance
 

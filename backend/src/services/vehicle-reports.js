@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const pool = require("../config/db");
 const { getReport } = require("./traccar.service");
+const { providerTime, validProviderFix } = require("./vehicle-telemetry");
 
 const DAY = 86400000;
 const MAX_VEHICLES = 10;
@@ -70,11 +71,10 @@ async function options(auth,query) {
   return {vehicles:rows.slice(0,100).map(vehicle),more:rows.length>100};
 }
 function point(raw, window, deviceId) {
-  const at=time(raw?.fixTime),received=time(raw?.serverTime);
+  const at=providerTime(raw?.fixTime),received=providerTime(raw?.serverTime);
   if(String(raw?.deviceId)!==deviceId || !(at>=window.from&&at<window.to) ||
       !(received>window.installed&&received<=window.now) || (window.ended!=null && received>=window.ended) || at>window.now+60000 ||
-      raw.valid!==true || !Number.isFinite(raw.latitude) || Math.abs(raw.latitude)>90 ||
-      !Number.isFinite(raw.longitude) || Math.abs(raw.longitude)>180) return null;
+      !validProviderFix(raw)) return null;
   return {id:String(raw.id),at,latitude:raw.latitude,longitude:raw.longitude,
     speed:numeric(raw.speed)?raw.speed*1.852:null,
     ignition:typeof raw.attributes?.ignition==="boolean"?raw.attributes.ignition:null};

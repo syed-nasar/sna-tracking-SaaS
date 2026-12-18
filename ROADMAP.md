@@ -113,7 +113,7 @@ The framework is approved. Per-reference release classifications still require r
 
 The newly discussed unified vehicle workspace (UVW-01–12) and bidirectional GPS migration (MIG-01–07) are proposed scope awaiting approval. The owner confirmed monthly per-vehicle provider-controlled capacity and customer-managed devices, including customer-controlled transfer with the same entitlement (UVW-08 Option A). Advanced pricing and lifecycle automation remain optional/deferred. Assess overlap with existing provisioning, licensing, history and the approved workstreams before revising scope or estimates. [Master register](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing)
 
-Phase A is **Closed — Accepted**. The owner approved the technical direction, six-batch structure and Fleetile priorities in the [implementation plan](STEP_43_6_IMPLEMENTATION_PLAN.md). The eleven numbered workstreams remain the traceability structure.
+Phase A is **Closed — Accepted**. The owner approved the technical direction, six-batch structure and Fleetile priorities in the [implementation plan](STEP_43_6_IMPLEMENTATION_PLAN.md). The eleven numbered workstreams remain the traceability structure. The owner authorized local implementation under the Comprehensive Remaining Web Platform master prompt. The [execution record](COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md) maps all 162 baseline references to the new batches and records their resume points. AWS deployment and native applications remain outside this authorization.
 
 | Batch | Delivery package |
 |---|---|

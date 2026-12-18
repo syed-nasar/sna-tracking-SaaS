@@ -659,6 +659,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       }
       await clickSection("Alerts");
       await wait("scoped alerts","document.querySelector('main').innerText.includes('Alert History')");
+      await go("/tracking");
+      await wait("fleet tracking ready","document.querySelectorAll('.tracking-leaflet-marker').length===1");
+      await ev("document.querySelector('.tracking-roster-filters summary').click()");
+      await ev(`(()=>{const input=document.querySelector('.tracking-filters input[type=number]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'100');
+        input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      await wait("fresh speed range excludes roster rows","document.querySelector('.tracking-roster').innerText.includes('No vehicles match')");
+      assert.equal(await ev("document.querySelectorAll('.tracking-leaflet-marker').length"),1,"roster speed filter preserves the map markers");
       await go("/vehicles?vehicle=999999&section=playback");
       await wait("unavailable vehicle","document.querySelector('main').innerText.includes('This vehicle is unavailable')");
       profiles.tenant={...profiles.tenant,customerType:"personal"};

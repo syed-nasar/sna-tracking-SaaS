@@ -7,7 +7,7 @@ export function validCoordinates(position) {
     Number.isFinite(position.longitude) && Math.abs(position.longitude) <= 180);
 }
 
-export const fixTime = position => position?.fixTime ?? position?.deviceTime;
+export const fixTime = position => position?.fixTime;
 export const installed = vehicle => vehicle.traccarDeviceId != null;
 
 export function connectivity(vehicle) {
@@ -18,6 +18,28 @@ export function connectivity(vehicle) {
 export function freshPosition(position, now = Date.now()) {
   const age = now - Date.parse(fixTime(position));
   return validCoordinates(position) && age >= 0 && age <= FRESH_FIX;
+}
+
+export function freshVehicleSpeed(vehicle, now = Date.now()) {
+  const position = vehicle.position;
+  if (connectivity(vehicle) !== "online" || vehicle.positionDegraded || !freshPosition(position, now)) return null;
+  return Number.isFinite(position.speed) && position.speed >= 0 ? position.speed * 1.852 : null;
+}
+
+export function filterAndSortBySpeed(vehicles, {minimum, maximum, fastestFirst}, now) {
+  const ranked = vehicles.map(vehicle=>({vehicle,speed:freshVehicleSpeed(vehicle,now)}))
+    .filter(({speed}) => (minimum === "" && maximum === "") ||
+      (speed !== null && (minimum === "" || speed >= Number(minimum)) && (maximum === "" || speed <= Number(maximum))));
+  if (fastestFirst) ranked.sort((a,b)=>(b.speed ?? -1)-(a.speed ?? -1));
+  return ranked.map(({vehicle})=>vehicle);
+}
+
+export function ignitionState(vehicle, now = Date.now()) {
+  const position = vehicle.position;
+  if (!position || !validCoordinates(position)) return "Unavailable";
+  if (vehicle.positionDegraded || connectivity(vehicle) === "offline" || !freshPosition(position, now)) return "Last known only";
+  const ignition = position.attributes?.ignition;
+  return ignition === true ? "On" : ignition === false ? "Off" : "Unknown";
 }
 
 export function motionStatus(vehicle) {
@@ -36,11 +58,13 @@ export function direction(vehicle) {
 }
 
 export function attachPositions(vehicles, rows, previous = []) {
-  const incoming = new Map((rows ?? []).map(({ vehicleId, position }) => [String(vehicleId),position]));
+  const incoming = new Map((rows ?? []).map(row => [String(row.vehicleId),row]));
   const prior = new Map(previous.map(vehicle => [String(vehicle.id),vehicle]));
   return vehicles.map(vehicle => {
     const old = prior.get(String(vehicle.id));
-    const position = rows ? incoming.get(String(vehicle.id)) :
+    const row = incoming.get(String(vehicle.id));
+    const sequenceMatches = row?.gpsInstalledAt === undefined || row.gpsInstalledAt === vehicle.gpsInstalledAt;
+    const position = rows ? (sequenceMatches ? row?.position : null) :
       installed(vehicle) && old?.traccarDeviceId === vehicle.traccarDeviceId &&
       old.gpsInstalledAt === vehicle.gpsInstalledAt ? old.position : null;
     const accepted = installed(vehicle) && validCoordinates(position) &&
