@@ -4,7 +4,7 @@ import { formatCount, formatTimestamp } from "../../components/design-system-for
 
 export const panel = "platform-surface min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 sm:p-5";
 export const field = "field-control";
-export const date = value => formatTimestamp(value, { timeZone: "UTC" });
+export const date = value => formatTimestamp(value);
 export const activeFilters = params => formatCount(
   [...params].filter(([key,value])=>value&&!["offset","limit","cursor"].includes(key)).length,
   "active filter"

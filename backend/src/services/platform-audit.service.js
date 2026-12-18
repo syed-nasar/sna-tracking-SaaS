@@ -68,6 +68,11 @@ function date(value) {
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,10)!==value) fail(400,"Invalid audit date.");
   return value;
 }
+function instant(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) fail(400,"Invalid audit timestamp.");
+  return value;
+}
 const sources=["platform","reseller","gps","provisioning","sim","billing"];
 function decode(value) {
   if (value===undefined) return [null,null,null];
@@ -81,17 +86,22 @@ function decode(value) {
 
 async function audit(query) {
   const [limit]=page(query,30);
-  const from=date(query.from),to=date(query.to);
-  if (from && to && from>to) fail(400,"Audit start must precede its end.");
-  const args=[from,to,choice(query.domain,["platform","customers","invitations","resellers","gps","provisioning","sim","subscriptions","billing"]),
+  if ((query.fromInstant != null && query.from != null) || (query.until != null && query.to != null)) {
+    fail(400,"Specify only one bound for each audit endpoint.");
+  }
+  const fromDay=date(query.from),toDay=date(query.to);
+  const from=query.fromInstant != null ? instant(query.fromInstant) : fromDay ? fromDay+"T00:00:00.000Z" : null;
+  const until=query.until != null ? instant(query.until) : toDay ? new Date(Date.parse(toDay)+86400000).toISOString() : null;
+  if (from && until && Date.parse(from)>=Date.parse(until)) fail(400,"Audit start must precede its end.");
+  const args=[from,until,choice(query.domain,["platform","customers","invitations","resellers","gps","provisioning","sim","subscriptions","billing"]),
     text(query.action,100),choice(query.actorType,["platform","reseller","tenant","unknown"]),
     text(query.resource,50),optionalId(query.resourceId),optionalId(query.tenantId),optionalId(query.resellerId),...decode(query.cursor),limit+1];
   const {rows}=await pool.query(`${projection}
     SELECT e.source||':'||e.id AS id,e.at::text AS cursor_at,e.at,e.source,e.id::text AS source_id,e.domain,e.action,
       e.resource,e.resource_id,e.tenant_id,COALESCE(e.reseller_id,t.reseller_id) AS reseller_id,
       e.actor_type,e.actor_id,e.executor,e.outcome FROM events e LEFT JOIN tenants t ON t.id=e.tenant_id
-    WHERE ($1::date IS NULL OR e.at>=($1::timestamp AT TIME ZONE 'UTC'))
-      AND ($2::date IS NULL OR e.at<(($2::date+1)::timestamp AT TIME ZONE 'UTC'))
+    WHERE ($1::timestamptz IS NULL OR e.at>=$1)
+      AND ($2::timestamptz IS NULL OR e.at<$2)
       AND ($3='' OR e.domain=$3) AND ($4='' OR e.action=$4) AND ($5='' OR e.actor_type=$5)
       AND ($6='' OR e.resource=$6) AND ($7::bigint IS NULL OR e.resource_id=$7)
       AND ($8::bigint IS NULL OR e.tenant_id=$8) AND ($9::bigint IS NULL OR COALESCE(e.reseller_id,t.reseller_id)=$9)

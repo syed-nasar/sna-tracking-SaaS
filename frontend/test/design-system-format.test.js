@@ -48,7 +48,7 @@ test("formats instants in explicit timezones across daylight-saving transitions"
   const options = { locale: "en-US", timeZone: "America/New_York" };
   assert.match(formatTimestamp("2026-11-01T05:30:00Z", options), /1:30.*EDT/);
   assert.match(formatTimestamp("2026-11-01T06:30:00Z", options), /1:30.*EST/);
-  assert.match(formatTimestamp("2026-11-01T06:30:00Z", { locale: "en-US" }), /6:30.*UTC/);
+  assert.match(formatTimestamp("2026-11-01T06:30:00Z", { locale: "en-US" }), /11:30.*GMT\+5/);
   assert.equal(formatTimestamp("2026-11-01"), "Unavailable");
   assert.equal(formatTimestamp(null), "Unavailable");
 });

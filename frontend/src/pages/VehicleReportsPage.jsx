@@ -6,7 +6,8 @@ import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
 import EnterpriseMap from "../components/EnterpriseMap";
-import { formatCount } from "../components/design-system-format";
+import { formatCount, formatTimestamp } from "../components/design-system-format";
+import { APPLICATION_TIME_ZONE as timezone, applicationDay, applicationDayBoundary, shiftCalendarDay } from "../services/application-time";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
@@ -18,32 +19,27 @@ const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Flee
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
 const field="grid min-w-0 gap-1 text-sm";
 const control="field-control";
-const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
 const decimal=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
-const moment=new Intl.DateTimeFormat(undefined,{year:"numeric",month:"short",day:"numeric",hour:"numeric",
-  minute:"2-digit",second:"2-digit",timeZone:timezone,timeZoneName:"short"});
 const km=n=>n==null?"Unavailable":decimal.format(n)+" km";
 const speed=n=>n==null?"Unavailable":decimal.format(n)+" km/h";
 const duration=n=>n==null?"Unavailable":n>=3600?`${Math.floor(n/3600)}h ${Math.floor(n%3600/60)}m`:n>=60?`${Math.floor(n/60)}m ${Math.round(n%60)}s`:`${Math.round(n)}s`;
-const dateStamp=value=>[value.getFullYear(),String(value.getMonth()+1).padStart(2,"0"),String(value.getDate()).padStart(2,"0")].join("-");
-const localMidnight=value=>{const [y,m,d]=value.split("-").map(Number);return new Date(y,m-1,d);};
 const coordinates=p=>p?.map(v=>v.toFixed(5)).join(", ") || "Unavailable";
 const errorMessage=e=>e.response?.data?.message||"Unable to load reporting data. Try again.";
-const fmtTime=v=>moment.format(new Date(v));
+const fmtTime=v=>formatTimestamp(v,{seconds:true});
 const routePosition=point=>[point.latitude,point.longitude];
 
 function period(preset) {
-  const start=new Date(),end=new Date();
-  if(preset==="yesterday") {start.setDate(start.getDate()-1);end.setDate(end.getDate()-1);}
-  if(preset==="week")start.setDate(start.getDate()-6);
-  if(preset==="month")start.setDate(start.getDate()-29);
-  return {start:dateStamp(start),end:dateStamp(end)};
+  const today=applicationDay();
+  if(preset==="yesterday") {
+    const yesterday=shiftCalendarDay(today,-1);
+    return {start:yesterday,end:yesterday};
+  }
+  return {start:shiftCalendarDay(today,preset==="week"?-6:preset==="month"?-29:0),end:today};
 }
 function parameters(filters) {
-  const from=localMidnight(filters.start);
-  const to=localMidnight(filters.end);
-  to.setDate(to.getDate()+1);
-  const params=new URLSearchParams({from:from.toISOString(),to:to.toISOString(),timezone,sort:filters.sort});
+  const from=applicationDayBoundary(filters.start);
+  const to=applicationDayBoundary(filters.end,1);
+  const params=new URLSearchParams({from:from??"",to:to??"",timezone,sort:filters.sort});
   for(const id of filters.vehicles)params.append("vehicleId",id);
   return params;
 }

@@ -229,6 +229,16 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     assert.equal(second.nextCursor,null);
     assert.match(first.data[0].id,/^platform:/);
     assert.ok(!JSON.stringify(first).includes("TEST_SECRET_AUDIT"));
+    await pool.query(`INSERT INTO platform_audit_logs(platform_admin_id,action,resource_type,resource_id,created_at)
+      VALUES ($1,'fixture.timezone','tenant',$2,'2026-12-17T18:59:59.999999Z'),
+        ($1,'fixture.timezone','tenant',$2,'2026-12-17T19:00:00Z'),
+        ($1,'fixture.timezone','tenant',$2,'2026-12-18T18:59:59.999999Z'),
+        ($1,'fixture.timezone','tenant',$2,'2026-12-18T19:00:00Z')`,[admin.id,tenant.id]);
+    const scope="/platform/ops/audit?domain=customers&action=fixture.timezone&tenantId="+tenant.id;
+    const karachi=await json(scope+"&fromInstant=2026-12-17T19:00:00.000Z&until=2026-12-18T19:00:00.000Z");
+    assert.deepEqual(karachi.data.map(row=>row.at),["2026-12-18T18:59:59.999Z","2026-12-17T19:00:00.000Z"]);
+    const utc=await json(scope+"&from=2026-12-18&to=2026-12-18");
+    assert.deepEqual(utc.data.map(row=>row.at),["2026-12-18T19:00:00.000Z","2026-12-18T18:59:59.999Z"]);
     const tracker=await one("SELECT id FROM gps_devices WHERE unique_identifier='recovered'");
     await pool.query(`INSERT INTO gps_device_events(device_id,action,platform_admin_id,details)
       VALUES ($1,'registered',$2,'{"rawPosition":"TEST_SECRET_AUDIT"}')`,[tracker.id,admin.id]);

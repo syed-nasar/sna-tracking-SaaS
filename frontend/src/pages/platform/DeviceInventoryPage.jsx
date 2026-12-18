@@ -255,9 +255,9 @@ function DeviceDetails({ id, onClose, onChanged }) {
             <div><dt className="text-muted">Allocated Customer</dt><dd className="break-words">{device.tenantName || "Unallocated"}</dd></div>
             <div><dt className="text-muted">Installed Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
             <div><dt className="text-muted">Provisioning</dt><dd role="status"><StatusBadge domain="provisioning" status={device.provisioningStatus} /></dd></div>
-            <div><dt className="text-muted">Last Verified (UTC)</dt><dd>{date(device.providerVerifiedAt)}</dd></div>
+            <div><dt className="text-muted">Last Verified</dt><dd>{date(device.providerVerifiedAt)}</dd></div>
             <div><dt className="text-muted">Traccar ID</dt><dd>{device.traccarDeviceId || "Unlinked"}</dd></div>
-            <div><dt className="text-muted">Installed At (UTC)</dt><dd>{date(device.installedAt)}</dd></div>
+            <div><dt className="text-muted">Installed At</dt><dd>{date(device.installedAt)}</dd></div>
             <div><dt className="text-muted">Manufacturer and Model</dt><dd>{[device.manufacturer,device.model].filter(Boolean).join(" · ")||"Unavailable"}</dd></div>
             <div><dt className="text-muted">Ownership</dt><dd>{device.resellerName??"Direct SNA"}</dd></div>
             <div><dt className="text-muted">SIM Assignment</dt><dd>{device.simAssigned===undefined?"Unavailable":device.simAssigned?"Assigned":"Unassigned"}</dd></div>

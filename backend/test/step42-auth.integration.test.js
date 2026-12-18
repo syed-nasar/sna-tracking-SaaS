@@ -280,6 +280,16 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal((await request("/alerts/history",viewerAuth)).items[0].id,event.id);
       assert.equal((await request("/alerts/history/"+event.id,viewerAuth)).message,"Fixture event");
       await request("/alerts/history/"+event.id,{...personalAuth,expected:404});
+      for (const [at,message] of [
+        ["2026-12-17T18:59:59.999999Z","before"],["2026-12-17T19:00:00Z","start"],
+        ["2026-12-18T18:59:59.999999Z","last"],["2026-12-18T19:00:00Z","end"],
+      ]) {
+        await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
+          VALUES ($1,$2,$3,'Fixture vehicle','overspeed','warning',$4,$5)`,[business.id,rule.id,customerVehicle.id,message,at]);
+      }
+      const window="/alerts/history?from=2026-12-17T19:00:00.000Z&until=2026-12-18T19:00:00.000Z";
+      assert.deepEqual((await request(window,viewerAuth)).items.filter(row=>row.message!=="Fixture event").map(row=>row.message),["last","start"]);
+      assert.deepEqual((await request(window,personalAuth)).items,[]);
       assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,1);
       await request("/alerts/notifications/"+notification.id,{...viewerAuth,method:"PATCH",body:{read:true},expected:204});
       assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,0);

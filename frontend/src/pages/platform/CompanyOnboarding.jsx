@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BackLink, PageHeader } from "../../components/WorkspaceUi";
+import { formatTimestamp } from "../../components/design-system-format";
 import { InlineAlert } from "../../components/EnterpriseUi";
 import { date } from "./platform-operations-data";
 import InvitationDelivery from "./InvitationDelivery";
@@ -272,7 +273,7 @@ export default function CompanyOnboarding({reseller=false}) {
                 </p>
                 <p className="mt-1 text-sm">
                   {result.invitation?.expiresAt && reseller
-                    ? new Date(result.invitation.expiresAt).toLocaleString()
+                    ? formatTimestamp(result.invitation.expiresAt)
                     : date(result.invitation?.expiresAt)}
                 </p>
               </div>

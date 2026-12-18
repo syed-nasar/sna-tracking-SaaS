@@ -60,6 +60,17 @@ test("all export formats use one authorized dataset and preserve DST offsets",as
   await assert.rejects(exportReport({...report,totalRows:501},"pdf"),{status:413});
 });
 
+test("Karachi report windows group activity and export with the same offset",async()=>{
+  const bounds=parseFilters({
+    from:"2025-11-01T19:00:00.000Z",to:"2025-11-02T19:00:00.000Z",timezone:"Asia/Karachi",
+  });
+  assert.equal(bounds.day(Date.parse("2025-11-01T19:00:00.000Z")),"2025-11-02");
+  const data=normalize(vehicle,{...bounds,installed,now:bounds.to},[start,middle,end],[trip],[]);
+  const report=assemble({...data,vehicles:[vehicle]},"trips",bounds,false);
+  assert.equal(report.rows[0].day,"2025-11-02");
+  assert.match((await exportReport(report,"csv")).body.toString(),/10:30:00 GMT\+05:00/);
+});
+
 const stationary=raw(77,"2025-11-02T05:17:33.000Z");
 const moving=raw(78,"2025-11-02T05:23:14.000Z");
 const shortStop={deviceId:65,positionId:77,startTime:stationary.fixTime,endTime:stationary.fixTime};

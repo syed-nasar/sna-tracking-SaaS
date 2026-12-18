@@ -4,7 +4,24 @@
 
 ## Executive summary
 
-Option B requires parity with relevant, confirmed and approved operational capabilities before commercial launch. Deliver a trusted telemetry and historical reporting foundation first, then use it for tracking, analytics and narrowly scoped sharing. Credit shipped driver management, report averages, tracking cards and markers, Platform search, and alert controls. Oracle Cloud demo deployment is temporarily deferred at the owner's direction. Phase A can proceed without it. The owner approved the six delivery batches, technical direction and priorities. Batch A implementation remains unauthorized pending the Oracle demo checkpoint or explicit owner approval to change the sequence.
+Product Owner sequencing decision (18 December 2026): Unified Vehicle Workspace and associated map refinement are the next development priorities after the TZ-01 AWS release and Product Owner acceptance checkpoint. Detailed Step 43.6 sequencing remains subject to dependency review and separate implementation authorization.
+
+The active prerequisite is the AWS demo deployment and acceptance checkpoint. Earlier Oracle references record historical planning. AWS-06 and AWS-07 remain outstanding, and Step 43.6 implementation and AutoTel remain on hold. TZ-01 is separate immediate maintenance. Keep future per-customer timezone settings outside TZ-01.
+
+## Proposed scope reconciliation after Phase A
+
+UVW-01–12 and MIG-01–07 remain proposed Step 43.6 scope. Existing Phase A priorities, batch assignments and estimates are retained. Request owner approval and re-estimate only after the following dependencies are resolved.
+
+| Proposed scope | Reuse and planning dependency |
+|---|---|
+| UVW-01, UVW-04, UVW-09 | Reuse Batch A trusted history and Batch B tracking, existing trip/playback and FLT-23 contextual access. Add explicit authorized installation history windows only after ownership, device transitions and retention rules are approved. |
+| UVW-02/03/05/06/07/08/10 | Reconcile migration 017 provisioning and the existing Move Installation workflow with migration 013 monthly billing and warning-only entitlements. Decide transaction boundaries and role/configuration rules before authorizing capacity or device mutations. One purchased slot follows a permitted customer transfer. |
+| UVW-11/12 | Keep advanced mid-cycle and automated adjustments out of mandatory scope. No approved pricing, gateway, proration, suspension or per-device billing anniversaries. |
+| MIG-01–07 | Separate proposed inbound/outbound migration from an in-platform transfer. Reuse scoped provisioning, assignment, capacity and history. Confirm model-specific configuration/previous-provider dependencies, audit, capacity checks and partial recovery first. No paid service or universal hardware/data compatibility assumption. |
+
+[Master pending items register](MASTER_PENDING_ITEMS_REGISTER.md#aws-and-operational-requirements-reconciliation)
+
+Option B requires parity with relevant, confirmed and approved operational capabilities before commercial launch. Deliver a trusted telemetry and historical reporting foundation first, then use it for tracking, analytics and narrowly scoped sharing. Credit shipped driver management, report averages, tracking cards and markers, Platform search, and alert controls. Oracle Cloud demo deployment is temporarily deferred at the owner's direction. Phase A can proceed without it. The owner approved the six delivery batches, technical direction and priorities. Batch A implementation remains unauthorized pending the active AWS demo checkpoint or explicit owner approval to change the sequence.
 
 Baseline is clean `main` at `8f85438896ca7fa2e5de31456d309d1ac19e3372`. Step 43.5 is Closed — Accepted. Its evidence includes 10/10 manual checks and 76 final passing TAP results, representing 71 de-duplicated results with zero final failures and skips. Those tests establish the inherited baseline and were reviewed, with no reruns for this planning exercise.
 
@@ -120,7 +137,7 @@ The original estimate was **81–135 person-days**. The approved P2 fuel allowan
 
 ### Dependency-aware sequence
 
-1. **Implementation authorization gate.** Follow the Oracle checkpoint or obtain explicit approval to change the sequence. Settle the remaining Batch A role and data decisions and obtain representative samples. Run AutoTel recovery independently and present any additions for approval.
+1. **Implementation authorization gate.** Follow the active AWS demo checkpoint or obtain explicit approval to change the sequence. Settle the remaining Batch A role and data decisions and obtain representative samples. Run AutoTel recovery independently and present any additions for approval.
 2. **Foundation.** Define time zone, unit and locale semantics from 43.6.10, then implement trusted telemetry and supported-field contracts in 43.6.2 plus historical query/interval contracts in 43.6.7. The catalog slice can proceed independently of telemetry when asset, ownership and taxonomy decisions are settled.
 3. **Operational views.** Advance alert semantics (43.6.8) and base Tracking (43.6.3) over the common data contract. Connect history and confirmed violations after the relevant contracts exist. Build dashboard and driver analytics (43.6.1/5) from trusted intervals and event summaries.
 4. **Controlled exposure and expansion.** Implement time-based sharing after scope, privacy and abuse review, then add shortcut or independently approved extensions after their inputs exist. Extend search after each domain establishes its visibility contract. Proceed with optional Fuel and locale work only after respective decisions and input evidence.
@@ -212,4 +229,4 @@ Use the approved impact-based policy. Contract and calculation changes get focus
 6. Approve initial imagery taxonomy, legal sources and management permissions. Cross-tenant catalog safety is a delivery requirement. General Step 33.9.8 legacy image hardening retains Step 44 placement.
 7. Preserve the accepted UI/UX, branding, Light/Dark themes and responsive patterns. Keep authentication artwork, SNA support configuration, legacy UX recovery, unresolved billing/audit verification, Oracle provisioning, Brevo implementation, paid providers, mobile development, comprehensive accessibility auditing, full UAT and production deployment outside this authorization.
 
-Phase A planning is **Closed — Accepted**. The Oracle Cloud demo checkpoint is next when the owner resumes work from home. Batch A implementation requires separate authorization after the checkpoint or an explicit decision to change the sequence. Record actual implementation and verification durations by batch and reforecast remaining delivery.
+Phase A planning is **Closed — Accepted**. The AWS demo deployment and acceptance checkpoint is active. Batch A implementation requires separate authorization after the checkpoint or an explicit decision to change the sequence. Record actual implementation and verification durations by batch and reforecast remaining delivery.

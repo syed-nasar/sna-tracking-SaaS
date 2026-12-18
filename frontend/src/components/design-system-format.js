@@ -1,3 +1,5 @@
+import { APPLICATION_TIME_ZONE } from "../services/application-time.js";
+
 const statuses = {
   lifecycle: {
     active: ["Active", "positive"], inactive: ["Inactive", "neutral"],
@@ -76,15 +78,15 @@ export function formatElapsedMinutes(value) {
   ].filter(Boolean).join(" ");
 }
 
-export function formatTimestamp(value, { timeZone = "UTC", locale } = {}) {
+export function formatTimestamp(value, { timeZone = APPLICATION_TIME_ZONE, locale, seconds = false } = {}) {
   // Calendar dates and offset-free strings belong to date-field workflows, not instant formatting.
   if (typeof value === "string" && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return "Unavailable";
   if (!(value instanceof Date) && typeof value !== "string" && typeof value !== "number") return "Unavailable";
   const instant = new Date(value);
   if (!Number.isFinite(+instant)) return "Unavailable";
   return new Intl.DateTimeFormat(locale, {
-    timeZone, year: "numeric", month: "short", day: "numeric", hour: "numeric",
-    minute: "2-digit", timeZoneName: "short",
+    timeZone, year: "numeric", month: "short", day: "numeric", hour: seconds ? "2-digit" : "numeric",
+    minute: "2-digit", second: seconds ? "2-digit" : undefined, timeZoneName: "short",
   }).format(instant);
 }
 

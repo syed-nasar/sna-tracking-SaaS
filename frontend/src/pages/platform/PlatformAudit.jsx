@@ -6,6 +6,7 @@ import { Pagination } from "../../components/EnterpriseUi";
 import { PageHeader, RefreshButton } from "../../components/WorkspaceUi";
 import { activeFilters, date,field,label,panel,usePlatformRead } from "./platform-operations-data";
 import { Filter, ReadState, Table } from "./PlatformOperationsUi";
+import { APPLICATION_TIME_LABEL, applicationDayBoundary } from "../../services/application-time";
 
 export default function PlatformAudit() {
   const [initial,setInitial]=useSearchParams();
@@ -16,12 +17,21 @@ export default function PlatformAudit() {
   const [formRevision,resetForm]=useState(0);
   const [limit,setLimit]=useState(initial.get("limit")??"30");
   const params=new URLSearchParams(filters);
+  for (const [input, output, days] of [["from","fromInstant",0],["to","until",1]]) {
+    const day=params.get(input);
+    if (!day) continue;
+    const boundary=applicationDayBoundary(day,days);
+    if (boundary) {
+      params.delete(input);
+      params.set(output,boundary);
+    }
+  }
   params.delete("cursor");
   params.set("limit",limit);
   if(cursors.at(-1)) params.set("cursor",cursors.at(-1));
   const result=usePlatformRead("/platform/ops/audit",params.toString());
   return <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
-    <PageHeader title="Audit Logs" description="Administrative activity. Event times and date filters use UTC."><RefreshButton busy={result.loading} onRefresh={result.refresh} /></PageHeader>
+    <PageHeader title="Audit Logs" description={`Administrative activity. Event times and date filters use ${APPLICATION_TIME_LABEL}.`}><RefreshButton busy={result.loading} onRefresh={result.refresh} /></PageHeader>
     <section className={panel}>
       <form key={formRevision} className="flex flex-wrap items-end gap-3" onSubmit={event=>{
         event.preventDefault();
@@ -46,7 +56,7 @@ export default function PlatformAudit() {
       </form>
       <ReadState result={result}>{({data,nextCursor})=><>
         <Table className="ds-audit-table" density="compact" rows={data} empty="No matching audit events." columns={[
-          ["Event Time (UTC)",e=>date(e.at)],["Event",e=>e.id],["Domain",e=>label(e.domain)],
+          [`Event Time (${APPLICATION_TIME_LABEL})`,e=>date(e.at)],["Event",e=>e.id],["Domain",e=>label(e.domain)],
           ["Action",e=><span title={e.action}>{auditActionLabel(e.action,e.resource)}</span>],
           ["Resource",e=>`${label(e.resource)} ${e.resource_id??""}`],
           ["Customer ID",e=>e.tenant_id??"Unavailable"],["Reseller ID",e=>e.reseller_id??"Unavailable"],

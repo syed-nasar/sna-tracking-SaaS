@@ -4,7 +4,7 @@
 
 **Step 43.5.9.4 · Cycle 2 delivered and retained by product owner decision.** Further authentication visual refinement is halted. Full visual fidelity was not accepted and is deferred under ENH-AUTH-01. The latest reported combined browser regression passed under the lower-resource Chrome configuration. UI-REG-01 is closed and accepted. Step 43.5.9.5 is completed and accepted.
 
-Step 43.5.10 (Global Standardization) was formally closed and accepted on 3 December 2026 within the recovered and authorized implementation scope. The historical closure and all completed implementation, acceptance evidence and the 70-test corrected baseline are preserved. The acceptance was subsequently reopened following product-owner inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted. Batch G — Cross-Module Visual Consistency and Layout Optimization — was authorized after reopening. The office continuation refined shared controls, directory spacing and approved local favicons. On 3 December 2026 the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 are Closed — Accepted.** On 3 December 2026 the owner confirmed **Step 43.5.11 — Responsive Layouts and Accessibility** and authorized focused remediation. The owner accepted the implemented and verified scope on 3 December 2026. **Step 43.5.11 is Closed — Accepted.** **Step 43.5.12 is Closed — Accepted.** **Step 43.5 — Enterprise UI/UX Modernization is Closed — Accepted** within the implemented and verified scope. The product owner authorized Step 43.5.13 — Final Git Review, Commit and Push. Publication is complete upon verification that local and GitHub main point to the reviewed commit. The Oracle Cloud demo deployment checkpoint is next, pending separate authorization. See the [verification and owner results](STEP_43_5_12_EVIDENCE.md). Original detailed criteria for the linked UX references remain under reconciliation. See [Step 43.5.11 evidence](STEP_43_5_11_EVIDENCE.md).
+Step 43.5.10 (Global Standardization) was formally closed and accepted on 3 December 2026 within the recovered and authorized implementation scope. The historical closure and all completed implementation, acceptance evidence and the 70-test corrected baseline are preserved. The acceptance was subsequently reopened following product-owner inspection of the actual running application. Batches A through F, CV-06, GS-01 through GS-12 and UI-IMP-10 remain historically accepted. Batch G — Cross-Module Visual Consistency and Layout Optimization — was authorized after reopening. The office continuation refined shared controls, directory spacing and approved local favicons. On 3 December 2026 the product owner accepted Batch G within its implemented and verified scope and authorized formal closure. **Batch G and Step 43.5.10 are Closed — Accepted.** On 3 December 2026 the owner confirmed **Step 43.5.11 — Responsive Layouts and Accessibility** and authorized focused remediation. The owner accepted the implemented and verified scope on 3 December 2026. **Step 43.5.11 is Closed — Accepted.** **Step 43.5.12 is Closed — Accepted.** **Step 43.5 — Enterprise UI/UX Modernization is Closed — Accepted** within the implemented and verified scope. The product owner authorized Step 43.5.13 — Final Git Review, Commit and Push. Publication is complete upon verification that local and GitHub main point to the reviewed commit. The AWS demo deployment and acceptance checkpoint is active. See the [verification and owner results](STEP_43_5_12_EVIDENCE.md). Original detailed criteria for the linked UX references remain under reconciliation. See [Step 43.5.11 evidence](STEP_43_5_11_EVIDENCE.md).
 
 The accepted unique baseline remains 70 passed, 0 failed, 0 skipped: 22 frontend unit, 18 backend unit, 7 Auth PostgreSQL, 15 Platform PostgreSQL, 6 GPS PostgreSQL, 1 consolidated Chrome and 1 dedicated UI-REG-01 Chrome. Actual default SNA browser-tab favicon appearance and consolidated visual and usability acceptance were subsequently confirmed in Step 43.5.12. The impact-based testing policy remains effective from Step 43.5.11.
 
@@ -28,7 +28,7 @@ Automated verification and representative rendered inspection completed. Audit L
 
 ### Register totals
 
-The register has **119 rows** including the demo email decision and two Batch G technical-debt trackers. Overlapping historical IDs, verification trackers and the unrecovered CV-series placeholder retain their own rows. The historical authentication requirement traceability table is outside this count.
+The register has **161 rows**, comprising 119 retained references and 42 from the AWS and operational reconciliation. The historical authentication requirement traceability table is outside this count.
 
 | Group | Rows |
 |---|---:|
@@ -40,22 +40,26 @@ The register has **119 rows** including the demo email decision and two Batch G 
 | Historical deferred work and roadmap | 22 |
 | Verification | 5 |
 | Fleetile assessment | 35 |
+| AWS deployment and acceptance | 19 |
+| Unified vehicle workspace and billing | 12 |
+| Bidirectional GPS migration | 7 |
+| UI and timezone follow-through | 4 |
 
 | Status | Rows |
 |---|---:|
-| Open | 11 |
-| Deferred | 14 |
-| Partially implemented | 25 |
-| Implemented — verification pending | 1 |
+| Open | 34 |
+| Deferred | 17 |
+| Partially implemented | 32 |
+| Implemented — verification pending | 2 |
 | Implemented — acceptance pending | 0 |
 | Blocked | 2 |
 | Closed — accepted | 21 |
-| Closed — not a defect | 1 |
-| Requires reconciliation | 20 |
+| Closed — not a defect | 2 |
+| Requires reconciliation | 26 |
 | Implemented | 3 |
 | Approved — Pending Implementation | 1 |
 | Missing | 17 |
-| Requires investigation | 3 |
+| Requires investigation | 4 |
 
 ### Register maintenance
 
@@ -102,7 +106,7 @@ Update this register at each checkpoint. Keep original IDs, cross-link duplicate
 | UX02 | Customer selection | Unconfirmed → 43.5.11 candidate scope | Partially implemented | Chrome fixture covers selected customer contexts. Step 43.5.11 covers focused keyboard and responsive behavior, including shared combobox Escape/focus handling. Full selector inventory and original acceptance criteria remain open. UI-IMP-01, UI-IMP-02. |
 | UX03 | Reseller selection | Unconfirmed → Owner decision / 43.5.11 | Partially implemented | Chrome fixture covers a searchable reseller selector and exact lookup. Step 43.5.11 covers shared lookup keyboard behavior. Complete selector inventory and historical/disallowed-selection criteria remain unrecovered. UI-IMP-02, UX04. |
 | UX04 | Audit filters | Unconfirmed → Unconfirmed | Partially implemented | PlatformAudit and 018 document scoped audit queries. Verify search, clear, exact historical lookup and filtering across audit domains. UX02, UX03, GS05. |
-| UX05 | Timezone | Unconfirmed → Unconfirmed | Partially implemented | Step 41 documents selected report timezone and 018 documents UTC audit filters. Confirm presentation expectations by workflow, including boundaries and exports. |
+| UX05 | Timezone | Unconfirmed → Unconfirmed | Partially implemented | Historical timezone requirement retained. TZ-01 covers the immediate Karachi default, operational filter bounds and export presentation. Customer-specific preferences and broader scope remain separate. |
 | UX06 | Action feedback | Unconfirmed → Unconfirmed | Partially implemented | Tested examples exist in browser fixtures. Review message accuracy, focus, scroll and persistence across affected workflows. UI-IMP-03, UI-IMP-04, UI-IMP-06, UI-IMP-09. |
 | UX07 | Platform Customer Details | Unconfirmed → Owner decision / 43.5.11 | Partially implemented | 018 describes customer detail and lifecycle endpoints and the fixture exercises selected actions. Remaining original screen acceptance, complete history and every lifecycle state require recovery. |
 | UX08 | Platform Reseller Details | Unconfirmed → Owner decision / 43.5.11 | Partially implemented | 016 and the browser fixture cover reseller details and branding. Remaining original redesign acceptance and complete settings/history scope require recovery. |
@@ -204,7 +208,7 @@ These are the historical design and verification requirements referenced by ENH-
 | Production infrastructure planning | Architecture | Unconfirmed → Related to Step 46, assignment unconfirmed | Open | Agree topology, operations responsibilities, capacity, backups, observability and recovery. 016 documents deployment routing/TLS dependencies. |
 | IMG-CATALOG-01 | Vehicle imagery roadmap | Owner-approved Step 43.6 P2 scope → Step 43.6 | Deferred | Lightweight intelligent central catalog, make/model/generation matching, category illustrations, Platform Administrator management and customer-image override. Resolution order: authorized upload, catalog match, category illustration, generic fallback. Legal assets and PKR 0 recurring target. Comprehensive global exact coverage remains post-launch. |
 | ORACLE-DEMO-01 | Oracle Cloud demo checkpoint | Owner-approved sequence → After Step 43.5, before Step 43.6 | Blocked | Owner reports Mumbai VCN, Internet Gateway, route table, security list and public subnet provisioned and SSH RSA key generated. VM.Standard.A1.Flex, 2 OCPUs, 12 GB RAM, 50 GB boot, Ubuntu 24.04 ARM64 launch blocked by capacity. No confirmed instance or IP. SSH and software installation pending. Approved retry ceiling is 48 attempts at 15-minute intervals with existing networking, execution unconfirmed. PKR 0 target depends on eligibility, allowances and capacity. No paid infrastructure authorized. |
-| SMTP-DEMO-01 | Email infrastructure | Owner-approved decision → Demo deployment checkpoint | Approved — Pending Implementation | Separate Brevo account using another registration email, dedicated fleet credentials, established Cloudflare DNS and routing approach, SPF/DKIM/DMARC and SMTP or HTTPS API as hosting permits. Preserve existing SNA Technologies mail. Sender domain and address unresolved. PKR 0 target depends on eligibility and usage allowances. |
+| SMTP-DEMO-01 | Email infrastructure | Owner-approved decision → AWS-06 | Approved — Pending Implementation | Separate Brevo account and dedicated credentials, preserve corporate email, Cloudflare DNS with SPF/DKIM/DMARC and SMTP or HTTPS API subject to hosting compatibility. Verify both invitation and notification delivery, then retain AWS-07 acceptance. Sender and domain unresolved. PKR 0 subject to eligibility; paid services require approval. |
 | Batch G Tailwind editor suggestions | Technical debt | 43.5.10 Batch G → Unassigned | Deferred | Owner observed approximately 31 canonical-class suggestions such as break-words versus wrap-break-word. Purely stylistic suggestions are non-blocking and distinct from compilation, accessibility, security and functional defects. |
 | Batch G home fixture cleanup | Test infrastructure cleanup | 43.5.10 Batch G → Home PC | Open | Git-excluded .tmp-batch-g-pg/ remains pending cleanup on the home PC. The office continuation leaves it alone. |
 | AutoTel operational feature parity | Product assessment | Unconfirmed → Unconfirmed | Open | Recover comparison scope and reconcile confirmed workflows with Fleetile and independent SNA requirements before finalizing Step 43.6. Detailed placement and release priority remain unassigned. |
@@ -271,6 +275,76 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 - Treat FLT-18?FLT-22 as a telemetry inventory and projection review aligned with Step 44 freshness work. Distinguish unsupported, unavailable, stale and actual zero values. Keep measured and estimated fuel separate, raw speed separate from a configured violation, and historical utilization separate from a live status snapshot.
 - UX17 and UX18 overlap the advanced maps workstream and FLT-25/30/35 at theme level only. Their original scopes remain unrecovered. These links do not assign any specific FLT request to either historical ID.
 - For Step 43.6 scope recovery, reconcile Fleetile and AutoTel with independent SNA requirements before submitting the detailed Step 43.6 scope and release classifications for approval. Step 45 remains the comprehensive UAT gate.
+
+## AWS and operational requirements reconciliation
+
+AWS deployment observations below are owner reports unless repository evidence is cited. The reusable automation fixes and proposed expansion remain pending. AWS-PUB-04–06, AWS-ACCEPT-01–03, GPS-MOTION-01 and VEH-ON-BEHALF-01 are register identifiers assigned here to previously unnamed observations.
+
+UI-IMP-10 retains historical acceptance of the read-only self-role UI. The reported historical dropdown symptom does not provide a fresh repro against the reviewed source. FLT-23, FLT-25, FLT-30 and FLT-35 keep their approved status and priority. Contextual access and deployed playback acceptance use FLT-23 and AWS-ACCEPT-02 respectively.
+
+### AWS deployment and acceptance
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| AWS-DEP-05 | Open | AWS installer reuse | Installer final SSH/firewall snapshot mismatch (exit 1). AWS-03 accepted on independent post-install checks. Compare normalized snapshots and document the cause before reuse. |
+| AWS-DEP-06 | Open | AWS installer reuse | Failure cleanup removed diagnostic snapshots. Preserve sanitized root-only evidence and demonstrate failure retention before reuse. |
+| AWS-DEP-07 | Requires reconciliation | AWS deployment automation | Privilege-related verification had an instance-level workaround reported. Recover the exact workaround and assert required grants and expected denials in reusable deployment automation. AWS-APP-04 is related. |
+| AWS-DEP-08 | Requires reconciliation | AWS deployment automation | Database password rotation handling. Recover the instance sequence and prove non-logging rotation, connection verification and rollback before marking repository automation complete. |
+| AWS-DEP-09 | Requires reconciliation | AWS deployment automation | Missing runtime/log directories. Reproduce under the applicable systemd service account and verify creation, ownership and restart behavior. |
+| AWS-DEP-10 | Requires reconciliation | AWS deployment automation | Java/Traccar IPv4 configuration. Recover instance flags and confirm the minimal reusable setting with approved listener checks. |
+| AWS-DEP-11 | Requires reconciliation | AWS deployment automation | Fixture vehicle image upload multipart imageType handling. Compare the instance request with the retained helper and prove upload/readback using supported form fields. |
+| AWS-DEP-12 | Open | Controlled AWS telemetry verification | Owner reports 930 positions and 71 events processed; four events quarantined as unverified_installation_or_timestamps for synthetic devices 7, 9, 12 and 15. Correlate provider timestamps, installation and payloads without relaxing validation. |
+| AWS-DEP-13 | Closed — not a defect | AWS deployment history | Withdrawn. The service check named the wrong unit. The backend is sna-fleet.service. |
+| AWS-DEP-14 | Partially implemented | AWS deployment automation | Owner reports instance resolved by changing persisted GT06 transport DISABLED to TCP. Verify version-compatible reconciliation of persisted protocol state and XML, intended address/transport, and rollback before reuse. |
+| AWS-DEP-15 | Open | Step 44 candidate, proposed P1 | Owner reports reverse-geocoding HTTP 429 during reports. Verify provider limits and assess cache, throttling, repeat suppression and graceful degradation without adding paid services. |
+| AWS-DEP-16 | Open | AWS-07 / Step 44 candidate, proposed P1 | Owner reports invalid timestamps, zero coordinates and HTTP 400 forwarding during GT06 testing. Correlate device packets, fix completeness, retries, rejection/quarantine and diagnostics while preserving trust boundaries. |
+| AWS-PUB-03 | Deferred | Step 44 or earlier for larger pilots/mobile, approved P1 launch blocker | Approved temporary Option A uses Nginx per-client general API limiting, shared backend auth limits and origin/Cloudflare header controls. Permanent Option B requires environment-controlled trusted proxy, per-client authentication limits, spoofing protection, reusable configuration and security regression. |
+| AWS-PUB-04 | Open | Production readiness / Step 46 | Stable GPS ingestion endpoint across replacement/restart. Remove commercial reliance on a temporary public EC2 IP. Verify reconnect and continuity against an approved endpoint without assuming paid resources. |
+| AWS-PUB-05 | Open | AWS deployment automation / Step 46 | Reusable Cloudflare Tunnel, Nginx public listener, origin guard and HTTPS enforcement. Prove origin denial, validated headers and safe deployment rollback. Related AWS-PUB-03 and production hostname routing. |
+| AWS-PUB-06 | Open | AWS public readiness / Step 44 | Harden allowed protocol ports and review unnecessary IPv6 GT06 firewall exposure. Test only authorized bindings, ingress and transport. Preserve current config pending approval. |
+| AWS-ACCEPT-01 | Open | AWS-07 | Reconcile authorized listeners/service baseline and lifecycle of temporary credentials and bootstrap files. Verify policy removal, credential disposal and retained sanitized evidence. |
+| AWS-ACCEPT-02 | Open | AWS-07 | Public role-based browser workflows, trip route details, working playback, exports and bulk position responses with tenant/reseller isolation. Credit existing playback and fixtures; collect deployed evidence. FLT-23 and DEMO-SCOPE-01. |
+| AWS-ACCEPT-03 | Open | AWS-07 | Owner reports physical tracker connectivity and plausible coordinates. Fresh post-installation map position and movement acceptance remain pending. Installation-boundary explanation is a hypothesis. AWS-DEP-12/16. |
+
+### Unified vehicle workspace and billing
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| UVW-01 | Open | Step 43.6 candidate, proposed P1 | Unified vehicle-centric workspace for Business/Personal, with overview, create/edit, live tracking, GPS details/IMEI/replacement/transfer, trips and playback, alerts/geofences, history and reports/telemetry. Assess Business driver/group support. Retain fleet-wide workflows; reuse APIs. FLT-02/14–17/23/30. |
+| UVW-02 | Open | Step 43.6 candidate, proposed P1 | Support authorized customer GPS registration within capacity. Candidate provision through existing Traccar services; verify global uniqueness, isolation and safe retries. UVW-05/06, MIG-02, migration 017. |
+| UVW-03 | Open | Step 43.6 candidate, proposed P1 | Customer correction of wrong IMEI and separate faulty hardware replacement on existing vehicles. Preserve auditable history and reject conflicting cross-customer identifiers. UVW-04/05. |
+| UVW-04 | Partially implemented | Step 43.6 candidate, proposed P1 | Preserve authorized trips, playback and alerts through replacement. Current reports enforce the current install boundary; recover historical installation windows with ownership/retention checks. UVW-03/09 and FLT-23. |
+| UVW-05 | Partially implemented | Step 43.6 candidate, proposed P1 | Confirmed provider authorizes monthly tracked-vehicle capacity; customers manage within it. Existing licensing warns only. Enforce concurrent cap atomically server-side; at 100 of 100 block an additional activation. Replacement/transfer uses the existing entitlement. UVW-08/10. |
+| UVW-06 | Partially implemented | Step 43.6 candidate, proposed P1 | Existing provider-managed inventory remains; add customer-managed registration/replacement side by side when scope and permissions are approved. Verify configuration and tenant/reseller boundaries. UVW-02/03. |
+| UVW-07 | Open | Step 43.6 candidate, proposed P2 | Show authorized, used and remaining capacity derived from server-side entitlement rules. UVW-05. |
+| UVW-08 | Partially implemented | Step 43.6 candidate, proposed P1 | Option A approved as business policy. Customer may move tracker and entitlement independently without paying for another slot. Reuse Move Installation where appropriate; verify role, atomicity, capacity, transfer audit and history. UVW-09. |
+| UVW-09 | Partially implemented | Step 43.6 candidate, proposed P1 | Existing trust cutoffs prevent previous installs entering a new window. Preserve old trips on original vehicle and new history from new install, plus device transfer audit and no cross-vehicle contamination. UVW-04/08. |
+| UVW-10 | Partially implemented | Step 43.6 candidate, proposed P1 | Reconcile existing subscription/licensing and monthly charges per tracked vehicle. Provider authorizes capacity and tracks charges; customer manages devices within it. Corrections, replacements and transfers do not consume new slots. No approved prices. UVW-05/08; migration 013. |
+| UVW-11 | Deferred | Separate owner approval | Advanced mid-cycle pricing is optional. No mandatory proration, device billing anniversaries or complex automated adjustments. Preserve existing billing behavior. |
+| UVW-12 | Deferred | Separate owner approval | Advanced subscription automation is optional. No new payment gateway, payment automation or suspension policy without approval. Preserve existing functionality and unresolved conversion scope. |
+
+Product Owner sequencing decision (18 December 2026): Unified Vehicle Workspace and associated map refinement are the next development priorities after the TZ-01 AWS release and Product Owner acceptance checkpoint. Detailed Step 43.6 sequencing remains subject to dependency review and separate implementation authorization.
+
+### Bidirectional GPS migration
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| MIG-01 | Open | Step 43.6 candidate, proposed P1 | Bulk inbound structured vehicle/GPS import with vehicle identifiers, model, IMEI/identifier and applicable SIM metadata. Preview validation and no direct production writes during discovery. |
+| MIG-02 | Open | Step 43.6 candidate, proposed P1 | Bulk authorization/entitlement, duplicates, ownership, provisioning and installation checks with recoverable partial failures and idempotence. Reuse UVW-02/05/06 and migration 017. |
+| MIG-03 | Open | Step 43.6 candidate, proposed P1 | Evaluate model-specific provider redirection using supported remote/Traccar commands, authorized SIM/SMS or manual fallback. Inbound devices may require prior provider cooperation; no universal reconfiguration or paid SMS promise. |
+| MIG-04 | Open | Step 43.6 candidate, proposed P1 | Track imported, provisioned, awaiting connection, connected, valid fix, migrated and failed/attention states with staged rollout, retry and recovery. Credit current provisioning work. |
+| MIG-05 | Open | Step 43.6 candidate, proposed P1 | Authorized bulk outbound vehicle/GPS transfer and redirection assistance; remote methods only where supported. Preserve interoperability. Related MIG-03/07. |
+| MIG-06 | Open | Step 43.6 candidate, proposed P1 | Controlled decommissioning after migration confirmation with audit, authorized history and retention. Protect credentials, infrastructure and other customer data. |
+| MIG-07 | Open | Step 43.6 candidate, proposed P2 | Assess interoperable history and report import/export; verify supported provider formats and isolation. No universal history migration promise. |
+
+### UI and timezone follow-through
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| UI-IMP-11 | Open | AWS UI follow-through, unassigned | Owner observed potentially duplicate GPS device edit forms. Recover exact route/role and remove only redundant surface after approval. UI-IMP-08 and UX11. |
+| GPS-MOTION-01 | Requires investigation | Step 43.6 Batch B candidate | Assess smooth marker movement under real cadence and as appropriate in reduced motion. Never interpolate across stale/gap boundaries. Related FLT-16/30. |
+| VEH-ON-BEHALF-01 | Requires reconciliation | Step 43.6 candidate | Assess Platform/Reseller on-behalf vehicle creation/management as a proposal. Document role, tenant, audit and permission boundaries before scope approval. No permission expansion authorized. |
+| TZ-01 | Implemented — verification pending | Immediate correction, AWS deployment and owner acceptance pending | Karachi presentation and reporting/calendar filter bounds replace mixed UTC/browser-local handling. Preserve UTC storage, expiry/freshness and date-only billing and SIM semantics. [Verification and release handoff](TZ_01_TIMEZONE_EVIDENCE.md). Related UX05. |
 
 ## Reconciliation and owner decisions
 

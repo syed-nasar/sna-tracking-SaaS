@@ -5,7 +5,7 @@ import AppShell from "../components/AppShell";
 import { resellerGroups } from "../components/workspace-navigation";
 import { ActionFeedback, DataTable, DetailSection, FilterBar, Panel, SectionHeading } from "../components/EnterpriseUi";
 import { auditActionLabel } from "./platform/audit-action-label";
-import { kpiLabel } from "../components/design-system-format";
+import { formatTimestamp, kpiLabel } from "../components/design-system-format";
 import { date as platformDate, label as platformLabel } from "./platform/platform-operations-data";
 import { BackLink, Button, ConfirmDialog, MetricCard, Modal, PageHeader, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { useAuth } from "../context/auth-context";
@@ -52,7 +52,7 @@ const adminFields=[["full_name","Administrator name"],["email","Administrator em
 const brandFields=[["display_name","Brand name"],["primary_color","Primary color (#RRGGBB)"],["accent_color","Accent color (#RRGGBB)"],
   ["support_email","Support email"],["support_phone","Support phone"],["support_website","HTTPS support website"],["welcome","Welcome message"]];
 const statusLabel=value=>String(value??"manual").replaceAll("_"," ");
-const date=value=>value?new Date(value).toLocaleString():"—";
+const date=value=>value?formatTimestamp(value):"—";
 const errorText=error=>error.response?.data?.message||"The operation could not be completed.";
 
 function useResource(client,url,version,retain=false){

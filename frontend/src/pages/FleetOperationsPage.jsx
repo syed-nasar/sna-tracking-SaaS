@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { Button, Modal, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
@@ -215,8 +216,8 @@ function AssignmentHistory({ driver, onClose }) {
         {records && <DataTable rows={records} label="Vehicle Assignments" rowHeader="Vehicle" empty="No assignments yet."
           columns={[
             ["Vehicle",entry=>entry.vehicleName],
-            ["Started",entry=><time dateTime={entry.startedAt}>{new Date(entry.startedAt).toLocaleString()}</time>],
-            ["Ended",entry=>entry.endedAt ? <time dateTime={entry.endedAt}>{new Date(entry.endedAt).toLocaleString()}</time> : "Current assignment"],
+            ["Started",entry=><time dateTime={entry.startedAt}>{formatTimestamp(entry.startedAt)}</time>],
+            ["Ended",entry=>entry.endedAt ? <time dateTime={entry.endedAt}>{formatTimestamp(entry.endedAt)}</time> : "Current assignment"],
           ]} />}
         {nextCursor && <Button disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={loadMore}>
           {loadingMore ? "Loading assignments…" : "Load More Assignments"}

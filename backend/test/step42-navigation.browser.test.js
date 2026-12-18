@@ -602,6 +602,44 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if (process.env.SNA_TZ01) {
+      await go("/login");
+      await loginPage();
+      const auditRoute="/platform/audit?from=2026-12-18&to=2026-12-18";
+      const auditDisplays=[];
+      const reportDisplays=[];
+      for (const [index, timezone] of ["UTC","Asia/Karachi","America/New_York","Asia/Dubai"].entries()) {
+        await cdp("Emulation.setTimezoneOverride",{timezoneId:timezone});
+        assert.equal(await ev("Intl.DateTimeFormat().resolvedOptions().timeZone"), timezone);
+        await seed("platform");
+        await go(auditRoute);
+        await wait("Karachi audit fixture", "document.querySelector('.ds-audit-table tbody tr')?.innerText.includes('GMT+5')");
+        assert.equal(auditFilters.fromInstant,"2026-12-17T19:00:00.000Z");
+        assert.equal(auditFilters.until,"2026-12-18T19:00:00.000Z");
+        auditDisplays.push(await ev("document.querySelector('.ds-audit-table tbody td').innerText"));
+        const theme=index%2===0?"light":"dark";
+        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+          select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("audit theme",`document.documentElement.dataset.theme==='${theme}'`);
+        if(index<2){
+          const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+          fs.writeFileSync(path.join(process.env.SNA_TZ01,`audit-${theme}.png`),Buffer.from(data,"base64"));
+        }
+        profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+        await seed("tenant");
+        customerReportMode="active";
+        await go("/reports");
+        const applyReports="[...document.querySelectorAll('main button')].find(button=>button.textContent.trim()==='Apply Filters')";
+        await wait("report filters ready",`!!(${applyReports})`);
+        await ev(`(${applyReports}).click()`);
+        await wait("Karachi report fixture","document.querySelector('main tbody tr')?.innerText.includes('GMT+5')");
+        assert.equal(reportRequests.at(-1).query.timezone,"Asia/Karachi");
+        reportDisplays.push(await ev("document.querySelector('main tbody tr').innerText"));
+      }
+      assert.equal(new Set(auditDisplays).size,1);
+      assert.equal(new Set(reportDisplays).size,1);
+      return;
+    }
     if(process.env.SNA_RESPONSIVE_A11Y){
       const directory=process.env.SNA_RESPONSIVE_A11Y;
       const results=[];
@@ -1352,7 +1390,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     await wait("reseller readiness",has("Platform provisioning required"));
     assert.equal(await ev(has("Reseller unverified fixture")+" && "+has("Available")),true);
     await ev(button("History")+".click()");
-    await wait("reseller history",has("Customer Allocation History")+" && "+has("UTC"));
+    await wait("reseller history",has("Customer Allocation History")+" && "+has("5:00 AM GMT+5"));
     assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('Reseller unverified fixture')"),true);
     await keyPress("Escape",27);
     await wait("reseller history closes","!document.querySelector('dialog[open]')");
@@ -2849,7 +2887,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             const heights=await ev(`Array.from(document.querySelectorAll('.analysis-lifecycle,.analysis-customers,.analysis-fleet'),
               e=>Math.round(e.getBoundingClientRect().height))`);
             assert.equal(new Set(heights).size,1);
-            await wait("summary timestamp includes UTC",`document.querySelector('.analysis-freshness time').innerText.includes('UTC')`);
+            await wait("summary timestamp includes GMT+5",`document.querySelector('.analysis-freshness time').innerText.includes('GMT+5')`);
             const charts=[["Business","Personal"],["Direct SNA","Reseller-Owned"]];
             const amounts=[["7 (70%)","3 (30%)"],["8 (80%)","2 (20%)"]];
             for(const [chart,labels] of charts.entries()){
@@ -3143,7 +3181,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         if(name==="inventory"){
           await wait("history button",`!!${button("History")}`);
           await ev(button("History")+".click()");
-          await wait("history drawer data",has("Customer Allocation History")+" && "+has("UTC"));
+          await wait("history drawer data",has("Customer Allocation History")+" && "+has("GMT+5"));
           await screenshot("reseller-inventory-history-dark");
           await keyPress("Escape",27);
         }
@@ -3153,7 +3191,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           const historyNext="[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Next')";
           assert.equal(await ev(activity+".querySelectorAll('li').length"),5);
           assert.equal(await ev(activity+".querySelector('ul').innerText"),dashboardActivity);
-          assert.deepEqual(await ev(`[...${activity}.querySelectorAll('time')].map(time=>[time.dateTime,time.textContent.includes('UTC')])`),
+          assert.deepEqual(await ev(`[...${activity}.querySelectorAll('time')].map(time=>[time.dateTime,time.textContent.includes('GMT+5')])`),
             Array.from({length:5},()=>["2026-01-01T00:00:00Z",true]));
           for(const theme of ["light","dark"]){
             await setTheme(theme);
@@ -3449,7 +3487,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             await screenshot(type+"-populated-billing");
             customerBillingMode="empty";
             await go("/alerts/events/1");
-            await wait("alert detail data",has("Fixture Alert")+" && "+has("UTC"));
+            await wait("alert detail data",has("Fixture Alert")+" && "+has("GMT+5"));
             await screenshot(type+"-alert-details");
             await go("/billing/invoices/1/print");
             await wait("canonical customer invoice",has("FIXTURE-001")+" && "+has("Print Invoice"));
@@ -3837,7 +3875,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       ["dashboard","Current Provisioning Distribution"],["customers","Directory fixture"],["customers/9","Ownership and Fleet"],
       ["vehicles?gps=installed","Vehicle fixture"],["resellers","Fixture Reseller"],["resellers/8?section=inventory","GPS Inventory Assignment"],
       ["devices","000-browser-fixture"],["devices?deviceId=10","Device Details"],["connectivity","Fixture SIM"],["operations","Unverified Legacy Mapping"],
-      ["health","GPS Provisioning Worker"],["audit","Event Time (UTC)"],["billing","PKR 900.00"],
+      ["health","GPS Provisioning Worker"],["audit","Event Time (GMT+5)"],["billing","PKR 900.00"],
       ["alerts","Geofence Synchronization"],["tenants/new","Customer Type"],
     ];
     for(const [route,marker] of platformViews) {

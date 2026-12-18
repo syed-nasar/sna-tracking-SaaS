@@ -145,11 +145,12 @@ for(const [path,table] of [["geofences","alert_geofences"],["rules","alert_rules
 function history(notifications){
   return async(req,res)=>{
     const {tenantId,userId}=req.auth;
-    const {before,type,severity,vehicle,unread,from,to}=req.query;
+    const {before,type,severity,vehicle,unread,from,to,until}=req.query;
     if((before!=null&&!id(before)) || (vehicle!=null&&!id(vehicle)) ||
        (type!=null&&!types.includes(type)) || (severity!=null&&!severities.includes(severity)) ||
        (unread!=null&&!["true","false"].includes(unread)) ||
-       [from,to].some(v=>v!=null&&(typeof v!=="string"||!Number.isFinite(Date.parse(v))||v.length>32))) return invalid(res);
+       [from,to,until].some(v=>v!=null&&(typeof v!=="string"||!Number.isFinite(Date.parse(v))||v.length>32)) ||
+       (until!=null && (to!=null || new Date(until).toISOString()!==until))) return invalid(res);
     const params=[tenantId];
     const clauses=["e.tenant_id=$1"];
     const add=(sql,value)=>{params.push(value);clauses.push(sql.replace("?",`$${params.length}`));};
@@ -161,6 +162,7 @@ function history(notifications){
     if(vehicle) add("e.vehicle_id=?",vehicle);
     if(from) add("e.occurred_at>=?",new Date(from));
     if(to) add("e.occurred_at<=?",new Date(to));
+    if(until) add("e.occurred_at<?",new Date(until));
     if(notifications && unread!=null) clauses.push(unread==="true"?"n.read_at IS NULL":"n.read_at IS NOT NULL");
     const result=await pool.query(`SELECT ${alias}.id,e.id AS event_id,e.type,e.severity,e.vehicle_id,e.vehicle_name,e.message,e.occurred_at
       ${notifications?",n.read_at":""} FROM alert_events e

@@ -1,6 +1,7 @@
 import { ActionFeedback } from "../components/EnterpriseUi";
 import { Button, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatTimestamp, statusPresentation } from "../components/design-system-format";
+import { APPLICATION_TIME_LABEL, applicationDayBoundary } from "../services/application-time";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import GeofenceWorkspace from "../components/GeofenceWorkspace";
 import { useEffect, useRef, useState } from "react";
@@ -109,8 +110,8 @@ function Timeline({notifications,vehicles,run,busy}) {
     </div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),vehicle:vehicles.map(v=>[v.id,v.name]),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
-      <Field title="From date (UTC)"><input className={control} type="date" onChange={e=>filter("from",e.target.value)} /></Field>
-      <Field title="Through date (UTC)"><input className={control} type="date" onChange={e=>filter("to",e.target.value?`${e.target.value}T23:59:59.999Z`:"")} /></Field>
+      <Field title={`From date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("from",applicationDayBoundary(e.target.value)??"")} /></Field>
+      <Field title={`Through date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("until",applicationDayBoundary(e.target.value,1)??"")} /></Field>
     </div>
     {notifications&&<button className="control mt-3" disabled={busy} onClick={()=>mark(null,true)}>Mark All as Read</button>}
     {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:!result?<StateNotice loading>Loading records</StateNotice>:!result.items.length?<StateNotice>{notifications?"No matching notifications.":"No matching alerts."}</StateNotice>:

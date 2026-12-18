@@ -9,7 +9,7 @@ On 2 December 2026 the product owner approved **Option B: comprehensive operatio
 | Step | Milestone |
 |---|---|
 | 43.5 | Enterprise UI/UX Modernization |
-| Oracle Cloud demo checkpoint | Internal demo and testing deployment; no commercial customer migration |
+| AWS demo checkpoint | Deployment and acceptance before Step 43.6; no commercial customer migration |
 | 43.6 | Comprehensive Operational Feature Expansion |
 | 43.7 | Mobile Applications |
 | 44 | Security, Connectivity and Performance |
@@ -19,7 +19,7 @@ On 2 December 2026 the product owner approved **Option B: comprehensive operatio
 The revised deployment sequence is:
 
 1. Complete Step 43.5 Enterprise UI/UX Modernization.
-2. Oracle Cloud demo deployment checkpoint for internal testing and demonstrations.
+2. AWS demo deployment and acceptance checkpoint.
 3. Step 43.6 Comprehensive Operational Feature Expansion.
 4. Step 43.7 Mobile Applications.
 5. Step 44 Security, Connectivity and Performance.
@@ -38,9 +38,15 @@ The consolidated office cycle passed targeted and broader browser configurations
 
 ## Step 43.5.13 final Git review and publication
 
-**Step 43.5 — Enterprise UI/UX Modernization is Closed — Accepted** within the implemented and verified scope. Final acceptance included all 10 manual checks and 76 passing TAP results representing 71 de-duplicated registered results, with zero failures or skips in the final runs. Approved deferrals and unresolved requirements remain in the register. The product owner authorized Step 43.5.13 — Final Git Review, Commit and Push. Publication is complete upon verification that local and GitHub main point to the reviewed commit. The Oracle Cloud demo deployment checkpoint is next, pending separate authorization.
+**Step 43.5 — Enterprise UI/UX Modernization is Closed — Accepted** within the implemented and verified scope. Final acceptance included all 10 manual checks and 76 passing TAP results representing 71 de-duplicated registered results, with zero failures or skips in the final runs. Approved deferrals and unresolved requirements remain in the register. The product owner authorized Step 43.5.13 — Final Git Review, Commit and Push. Publication is complete upon verification that local and GitHub main point to the reviewed commit. The active demo checkpoint is AWS.
 
 ## Demo deployment checkpoint
+
+AWS is the active demo checkpoint. AWS-03 was accepted after independent verification of the installation; its original exit code 1 and AWS-DEP-05/06 remain historical/open respectively. Owner-reported later connectivity observations do not establish physical movement acceptance. AWS-06 Brevo and AWS-07 final acceptance remain outstanding; retain all twelve DEMO-SCOPE-01 capabilities. The earlier Oracle record below remains historical. The Karachi correction TZ-01 is an immediate maintenance item, with separate AWS release approval required. [AWS evidence](AWS_03_1_DEPENDENCY_ASSESSMENT.md) · [Master register](MASTER_PENDING_ITEMS_REGISTER.md#aws-and-operational-requirements-reconciliation)
+
+Product Owner sequencing decision (18 December 2026): Unified Vehicle Workspace and associated map refinement are the next development priorities after the TZ-01 AWS release and Product Owner acceptance checkpoint. Detailed Step 43.6 sequencing remains subject to dependency review and separate implementation authorization.
+
+AWS-PUB-03 is an approved P1 commercial launch gate under Step 44, or earlier for larger pilots/mobile verification. The owner-approved demo Option A remains in effect. Permanent trusted-proxy and per-client authentication limits require separate implementation and spoofing regression. Stable ingress, protocol hardening and deployed verification are tracked in the register.
 
 The owner reports that Mumbai VCN networking, Internet Gateway, route table, security list and public subnet were provisioned and an SSH RSA key pair was generated. The planned Ubuntu 24.04 ARM64 compute instance is VM.Standard.A1.Flex with 2 OCPUs, 12 GB RAM and a 50 GB boot volume. Oracle host capacity blocked launch. No successful instance or public IP is confirmed, and SSH connectivity and server installation remain pending. The approved retry strategy is up to 48 attempts at 15-minute intervals using the existing network. Retry execution is unconfirmed. The PKR 0 recurring infrastructure target depends on eligibility, allowances and capacity. No paid infrastructure is authorized.
 
@@ -103,6 +109,8 @@ The framework is approved. Per-reference release classifications still require r
 
 ## Step 43.6 approved Phase A planning baseline
 
+The newly discussed unified vehicle workspace (UVW-01–12) and bidirectional GPS migration (MIG-01–07) are proposed scope awaiting approval. The owner confirmed monthly per-vehicle provider-controlled capacity and customer-managed devices, including customer-controlled transfer with the same entitlement (UVW-08 Option A). Advanced pricing and lifecycle automation remain optional/deferred. Assess overlap with existing provisioning, licensing, history and the approved workstreams before revising scope or estimates. [Master register](MASTER_PENDING_ITEMS_REGISTER.md#unified-vehicle-workspace-and-billing)
+
 Phase A is **Closed — Accepted**. The owner approved the technical direction, six-batch structure and Fleetile priorities in the [implementation plan](STEP_43_6_IMPLEMENTATION_PLAN.md). The eleven numbered workstreams remain the traceability structure.
 
 | Batch | Delivery package |
@@ -114,7 +122,7 @@ Phase A is **Closed — Accepted**. The owner approved the technical direction, 
 | E | Vehicle Catalog, Search and Localization |
 | F | Consolidated Operational Acceptance |
 
-AutoTel evidence recovery under 43.6.9 remains independent discovery. IMG-CATALOG-01 remains independently deliverable at P2 once its prerequisites and implementation are authorized. The Oracle Cloud demo checkpoint remains next and is temporarily deferred until the owner resumes work from home. Batch A remains unauthorized pending the checkpoint or an explicit owner decision to change the sequence.
+AutoTel evidence recovery under 43.6.9 remains on hold. IMG-CATALOG-01 remains independently deliverable at P2 once its prerequisites and implementation are authorized. The AWS demo deployment and acceptance checkpoint is active. Batch A remains unauthorized pending the checkpoint or an explicit owner decision to change the sequence.
 
 The following are planning groupings. Final scope, individual priorities and numbered substeps are pending. Each FLT reference has one primary grouping below. Cross-cutting dependencies remain linked in the register.
 
