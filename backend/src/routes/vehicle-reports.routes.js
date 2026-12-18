@@ -4,6 +4,7 @@ const { requireAuth } = require("../middleware/auth.middleware");
 const { authorize } = require("../middleware/authorize.middleware");
 const { driverActivity } = require("../services/driver-activity");
 const reports = require("../services/vehicle-reports");
+const classification = require("../services/trip-classification");
 const { exportReport, types } = require("../services/report-export");
 const pool = require("../config/db");
 const { publicBrand } = require("../services/resellers");
@@ -20,11 +21,16 @@ router.use(rateLimit({
 const run = handler => async (req,res,next) => {
   try { await handler(req,res); }
   catch(error) {
-    if(error instanceof reports.ReportError) return res.status(error.status).json({message:error.message});
+    if(error instanceof reports.ReportError || error instanceof classification.ClassificationError) {
+      return res.status(error.status).json({message:error.message});
+    }
     next(error);
   }
 };
 const type = value => reports.TYPES.includes(value)?value:reports.reject(400,"Unsupported report type.");
+const classified = async (req,filters,reportType) =>
+  classification.apply(req.auth,await reports.fetchDataset(req.auth,filters),filters,reportType);
+const withClassification = (report,dataset) => ({...report,classification:dataset.classification});
 
 router.get("/vehicles/:id/recent-route",run(async(req,res)=>res.json(await reports.recentRoute(req.auth,req.params.id))));
 router.get("/vehicles",run(async(req,res)=>res.json(await reports.options(req.auth,req.query))));
@@ -37,12 +43,25 @@ router.get("/trips/:id",run(async(req,res)=>{
   if(!trip) reports.reject(404,"Trip not found in this vehicle and date range.");
   res.json({trip,route:dataset.route});
 }));
+router.get("/trips/:id/classification/history",run(async(req,res)=>res.json(await classification.history(req.auth,req.params.id))));
+// Classification writes re-verify the trip against the authorized provider dataset, so a
+// client-supplied identifier is never accepted without a matching verified trip.
+router.put("/trips/:id/classification",authorize("vehicles:write"),run(async(req,res)=>{
+  if(!classification.TRIP_ID.test(req.params.id)) reports.reject(404,"Trip not found.");
+  const input=classification.parseClassification(req.body);
+  const filters=reports.parseFilters(req.query);
+  if(filters.vehicles.length!==1) reports.reject(400,"Select the trip vehicle.");
+  const dataset=await reports.fetchDataset(req.auth,filters);
+  const trip=dataset.trips.find(row=>row.id===req.params.id);
+  if(!trip) reports.reject(404,"Trip not found in this vehicle and date range.");
+  res.json(await classification.save(req.auth,trip,input));
+}));
 router.get("/exports/:type/:format",run(async(req,res)=>{
   const reportType=type(req.params.type);
   if(!Object.hasOwn(types,req.params.format)) reports.reject(400,"Unsupported export format.");
   const filters=reports.parseFilters(req.query);
-  const dataset=await reports.fetchDataset(req.auth,filters);
-  const report=reports.assemble(dataset,reportType,filters,false);
+  const dataset=await classified(req,filters,reportType);
+  const report=withClassification(reports.assemble(dataset,reportType,filters,false),dataset);
   const brand=await publicBrand(pool,"tenant",req.auth.tenantId);
   if(brand&&req.params.format==="pdf") {
     const {rows:[asset]}=await pool.query(`SELECT a.png FROM reseller_brand_assets a JOIN tenants t ON t.reseller_id=a.reseller_id
@@ -53,12 +72,16 @@ router.get("/exports/:type/:format",run(async(req,res)=>{
   await reports.recheck(req.auth,dataset.access);
   res.attachment(`sna-${reportType}.${req.params.format}`).type(output.type).send(output.body);
 }));
-router.get("/drivers",run(async(req,res)=>res.json(await driverActivity(req.auth,reports.parseFilters(req.query)))));
+router.get("/drivers",run(async(req,res)=>{
+  const filters=reports.parseFilters(req.query);
+  if(filters.category!=="all") reports.reject(400,"Trip categories do not apply to driver activity.");
+  res.json(await driverActivity(req.auth,filters));
+}));
 router.get("/:type",run(async(req,res)=>{
   const reportType=type(req.params.type);
   const filters=reports.parseFilters(req.query);
-  const dataset=await reports.fetchDataset(req.auth,filters);
-  res.json(reports.assemble(dataset,reportType,filters));
+  const dataset=await classified(req,filters,reportType);
+  res.json(withClassification(reports.assemble(dataset,reportType,filters),dataset));
 }));
 
 module.exports=router;

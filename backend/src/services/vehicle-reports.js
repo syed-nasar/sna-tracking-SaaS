@@ -26,7 +26,7 @@ const bounded = (value, max, fallback) => value==null ? fallback
     ? +value : reject(400,"Invalid pagination.");
 
 function parseFilters(query) {
-  const fields=["from","to","timezone","vehicleId","page","limit","sort"];
+  const fields=["from","to","timezone","vehicleId","page","limit","sort","category"];
   if (Object.keys(query).some(key=>!fields.includes(key))) reject(400,"Unsupported report filter.");
   const from=filterTime(query.from),to=filterTime(query.to);
   if (from<0 || !(to>from) || to-from>31*DAY+7200000 || from>Date.now() || to>Date.now()+2*DAY) {
@@ -43,7 +43,9 @@ function parseFilters(query) {
   if(vehicles.length>MAX_VEHICLES || vehicles.some(value=>!id(value))) reject(400,"Select up to 10 valid vehicle IDs.");
   const sort=query.sort??"newest";
   if(!["newest","oldest","distance","duration","vehicle"].includes(sort)) reject(400,"Invalid sort order.");
-  return {from,to,timezone:tz,day,vehicles:[...new Set(vehicles)],sort,
+  const category=query.category??"all";
+  if(!["all","unclassified","business","personal"].includes(category)) reject(400,"Unsupported trip category.");
+  return {from,to,timezone:tz,day,vehicles:[...new Set(vehicles)],sort,category,
     page:bounded(query.page,10000,1),limit:bounded(query.limit,100,25)};
 }
 
@@ -127,7 +129,9 @@ function normalize(v,window,raw,tripRows,stopRows,tripId) {
       continue;
     }
     previousEnd=end;
-    const reportId=createHash("sha256").update(JSON.stringify([v.id,v.installation,type,first.id,last.id,start,end])).digest("hex");
+    // Stable identity persisted by trip classification. Use the normalized installation instant
+    // rather than database text output, which depends on the session time zone.
+    const reportId=createHash("sha256").update(JSON.stringify([v.id,iso(window.installed),type,first.id,last.id,start,end])).digest("hex");
     const duration=(end-start)/1000;
     const record={id:reportId,vehicleId:v.id,vehicle:v.name,registration:v.registration,
       start:iso(start),end:iso(end),duration,day:window.day(start),

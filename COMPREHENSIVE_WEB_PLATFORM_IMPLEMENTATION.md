@@ -2,7 +2,7 @@
 
 ## Published checkpoint
 
-The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. Batch B remains active locally.
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. The approved twelve-file Manual Fuel Purchases checkpoint was published as c326832108e63641d67d1aed71fab1abfd9f2f2d; a later `git ls-remote` confirmed GitHub main at that hash. Batch B remains active locally.
 
 ## Baseline and continuation
 
@@ -295,7 +295,7 @@ Each link points to the authoritative description, prior verification, dependenc
 | [FLT-02](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
 | [FLT-03](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
 | [FLT-04](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Implemented | Preserve and regression-test / C regression | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
-| [FLT-05](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing | P2 / A | A/B | Credit existing work; use register acceptance criteria and master-prompt scope |
+| [FLT-05](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Missing (now Implemented — acceptance pending locally) | P2 / A | A/B | Credit local evidence; deployed acceptance pending |
 | [FLT-06](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
 | [FLT-07](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Partially implemented | P2 / C | B | Credit existing work; use register acceptance criteria and master-prompt scope |
 | [FLT-08](MASTER_PENDING_ITEMS_REGISTER.md#fleetile-assessment-reconciliation) | Requires investigation | Investigation only / Independent discovery | Evidence or provider decision | Recover evidence or policy before expanding scope |
@@ -413,3 +413,98 @@ Focused Chrome passed 1/1 in 3.40 s with zero failures or skips. It covered navi
 The twelve-file unstaged inventory is `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`, `LOCAL_DATABASE_UPGRADE.md`, `MASTER_PENDING_ITEMS_REGISTER.md`, `backend/database/021_manual_fuel_purchases.sql`, `backend/src/app.js`, `backend/src/routes/fuel.routes.js`, `backend/src/scripts/check-database-schema.js`, `backend/test/step42-auth.integration.test.js`, `backend/test/step42-navigation.browser.test.js`, `frontend/src/App.jsx`, `frontend/src/pages/FuelPurchasesPage.jsx` and `frontend/src/pages/VehicleReportsPage.jsx`. Existing AWS artifacts remain outside this inventory. All 162 original register references remain.
 
 No fuel consumption, efficiency, estimates or sensor integration is inferred from purchase records. Continue next with stable trip classification metadata and its migration, report filtering and exports. Verified driver events, cadence-aware utilization, fleet aggregation and incident lifecycle remain open under the approved rules. No additional commit or deployment is authorized.
+
+### Manual Trip Classification after c326832
+
+Coding agent handover: the interrupted Codex session had committed and pushed the fuel checkpoint as c326832. The working tree had no tracked changes and no trip classification work, so this slice started fresh. The original Codex continuation prompt was not available to the new agent; scope came from this document, the register and the approved FLT-05 rule.
+
+FLT-05 implements the approved manual Unclassified, Business and Personal labels for Business and Personal customers.
+
+- **Stable identity.** The verified report ID was a SHA-256 over vehicle, installation, provider boundary positions and trip times, but the installation component was PostgreSQL `timestamptz::text`, which depends on the session time zone. The office fixture cluster defaults to Asia/Karachi while deployment hosts may use UTC. The ID now hashes the normalized installation instant, so persisted classifications survive time zone differences. The ID still changes with the installation, the boundary positions or the trip times. Trip detail and playback links are transient and unaffected. A trip served from completed installation history keeps the same identity.
+- **Writes.** `PUT /api/reports/trips/:id/classification` needs `vehicles:write` (tenant_admin, manager), one vehicle and a date range. It validates input before provider I/O, re-fetches the authorized dataset (including the post-I/O access recheck), and only accepts an ID matching a verified trip. The tenant, vehicle and trip bounds come from that verified trip, not from client input. Revision 0 creates; otherwise the current revision is required, and stale or concurrent saves return 409. Unchanged saves create no revision. Each change writes the new values and the prior values to an audit row in the same transaction. Archived vehicles that remain in report scope can be classified, consistent with preserved history.
+- **Reads.** Trips, mileage and activity reports add classification fields to verified trips before category filtering, summaries, pagination and exports. The response carries per-category trip count, distance, duration and partial-distance flags over all verified trips. It also discloses classified trips in the period that no longer match a verified provider trip. Stops reject a category filter, and stop totals are never category-filtered. Driver Activity rejects a category filter. `GET .../classification/history` returns tenant-scoped audit entries (latest 100, actor name).
+- **Exports.** CSV, XLSX and PDF trip exports add Category and Reason columns; Notes appear in CSV and XLSX only, to keep the PDF legible. Metadata rows give the filter, the per-category totals and the unmatched count. User text uses the existing formula neutralization.
+- **UI.** Reports adds a Trip category filter for trips, mileage and activity, a Trip categories summary with the unmatched notice, a Category column, and a classification panel. Writers see a form plus history; viewers see the current label and history only. GPS evidence, trip boundaries and installation records are never modified. Tags, automatic classification and new taxonomy values remain excluded.
+
+Migration `022_trip_classifications.sql` is additive and must be applied before the new backend starts. Schema preflight and [local upgrade](LOCAL_DATABASE_UPGRADE.md) instructions cover it.
+
+| Verification | Result |
+|---|---|
+| `node --experimental-test-isolation=none --test backend/test/vehicle-reports.test.js backend/test/trip-classification.test.js backend/test/driver-activity.test.js backend/test/operational-metrics.test.js backend/test/vehicle-telemetry.test.js` | 23 passed, 0 failed or skipped, 0.95 s. Covers identity independence from time zone text, installation and vehicle binding, input bounds, vehicle-matched merge, category summaries, and classified CSV, XLSX and PDF exports with formula neutralization. |
+| Disposable PostgreSQL 16.1, loopback port 55493, migrations except 002 | Seeded a vehicle on the 021 schema. Preflight exited 1 listing exactly the four missing 022 prerequisites. Applied 022; preflight exited 0 and the vehicle was preserved. `STEP42_INTEGRATION=1` HTTP passed 10 TAP results, 0 failed or skipped, 17.21 s. Covers viewer 403, foreign-tenant 404, anonymous 401, invalid category and reason 400, stale revision 409, unknown and malformed trip 404, unchanged no-op, audit previous values and actor, stored vehicle and bounds, foreign-tenant history isolation, category filters, mileage summary, stop and driver-report rejection, classified CSV, identity surviving installation completion, and unmatched disclosure after the provider trip disappears. Cluster stopped. |
+| Chrome, `SNA_TRIP_CLASSIFICATION` with same-origin build | 1 passed, 0 failed or skipped, 4.77 s. Manager classifies, corrects and sees history; table refresh; Business and Personal filters, with the request parameter checked; unmatched notice; viewer sees read-only label and history. Light 1440, Dark 390 and Light 768 with no page overflow. Light desktop and Dark mobile screenshots were inspected. |
+| Frontend production build (`VITE_API_BASE_URL=/api`), ESLint, backend `node --check`, `git diff --check` | Passed. Vite compiled in 2.63 s and ESLint took 39.17 s. |
+
+#### Reconciliation against the original FLT-05 requirements
+
+The Product Owner restated the original requirements; each was checked against the code and the evidence above.
+
+- **Categories:**
+  - Unclassified is the default: no row, revision 0.
+  - Business and Personal are the only other values. There is no mandatory category and no automatic classification.
+- **Changes:**
+  - Authorized assignment and correction require `vehicles:write`.
+  - Stale revisions return 409, and the audit keeps previous values with the actor.
+- **Reasons, notes and tags:**
+  - Reasons are optional free text (up to 200 characters). No predefined reason list is documented or approved, so none was invented.
+  - Notes are optional, up to 500 characters.
+  - Tags were not previously approved and are not implemented.
+- **Views and exports:** filters, summaries and export fields are in place. Viewers are read-only in both the API (403) and the UI.
+- **Tenant isolation:** writes, reads and history are tenant-scoped, and foreign tenants get 404 or empty history.
+- **Driver attribution:** Driver Activity behavior is unchanged and rejects a category filter.
+- **GPS evidence is never modified:**
+  - Classification only appends `category*` fields to the response; a unit test asserts that every GPS-derived field is identical and the input is not mutated.
+  - No telemetry, trip, route, timestamp, distance, duration or installation record is written.
+
+Stable identity:
+
+- **Same ID:**
+  - Repeated requests.
+  - Different or wider date ranges (unit).
+  - Different vehicle filters, because the ID has no request-scope input.
+  - Completed installations after GPS device removal (HTTP).
+  - Archived vehicles, which stay readable and correctable (HTTP).
+  - Database session time zone text (unit).
+- **New ID:** a different installation, vehicle, or delayed provider data that changes trip boundaries (unit and HTTP).
+- **Unmatched labels:** when the ID changes, the old label is never transferred. It is kept in storage and reported only as unmatched, outside category totals (HTTP). The same applies when historical provider data disappears (HTTP). An outage returns 502 rather than a partial report.
+- **Effect of the time zone correction on old IDs:** report trip IDs were never persisted before migration 022. They were used only for transient route-detail requests within one loaded report. No stored identifier or existing consumer is invalidated.
+
+No material defect was found. Telemetry safeguards are unchanged.
+
+Reconciliation verification:
+
+- The same unit command passed 23 tests, 0 failed or skipped, in 0.70 s. It adds the window-invariance, boundary-change and GPS-field-preservation assertions.
+- Fresh disposable PostgreSQL HTTP (upgrade from 021 again) passed 10 TAP results, 0 failed or skipped, in 16.98 s. It adds the archived-vehicle and boundary-change assertions. The cluster was stopped.
+- The frontend was unchanged, so the earlier Chrome evidence still applies.
+
+Evidence is in `D:/Excluded/CRM/sna-fleet/web-trip-classification-20261219/`: `http-*.txt`, `postgres-*.log`, `chrome.txt` and `trip-classification-*.png`. The first fixture attempt hung because `pg_ctl` inherited a PowerShell pipe; it was stopped before any test ran. The second exited at the expected preflight failure because PowerShell treated stderr as terminating. Neither produced test results. All runs used mocked provider data, with no Traccar, physical tracker or AWS access. The full baseline regression was not rerun; unchanged areas keep their prior evidence.
+
+Local unstaged inventory (no commit authorized):
+
+- `backend/database/022_trip_classifications.sql` (new)
+- `backend/src/services/trip-classification.js` (new)
+- `backend/test/trip-classification.test.js` (new)
+- `backend/src/routes/vehicle-reports.routes.js`
+- `backend/src/services/vehicle-reports.js`
+- `backend/src/services/report-export.js`
+- `backend/src/scripts/check-database-schema.js`
+- `backend/test/vehicle-reports.test.js`
+- `backend/test/step42-auth.integration.test.js`
+- `backend/test/step42-navigation.browser.test.js`
+- `frontend/src/pages/VehicleReportsPage.jsx`
+- `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`
+- `MASTER_PENDING_ITEMS_REGISTER.md`
+- `LOCAL_DATABASE_UPGRADE.md`
+
+The six original AWS artifacts remain untracked or ignored and outside this inventory. All 162 register references and the eight approved decisions are retained.
+
+**Exact resume point.**
+
+1. Get Product Owner approval for this fourteen-file checkpoint commit and push. Apply migration 022 to the office development database per the upgrade guide; the running office backend needs it before trip reports work.
+2. Resume Batch B with independently supported work under the approved rules:
+   - Utilization requires a trusted cadence evidence contract and historical eligibility intervals; until then, preserve insufficient coverage.
+   - Active incidents need trustworthy clearing evidence and reconciliation of overlapping rules.
+   - Verified driver events need a time- and installation-scoped provenance join.
+   - Fleet aggregation keeps the ten-vehicle snapshot and its external load gates.
+
+   Billing quantity, sharing, catalog licensing, AWS and native work keep their existing gates.

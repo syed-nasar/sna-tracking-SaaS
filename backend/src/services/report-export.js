@@ -10,7 +10,8 @@ const vehicle = [["vehicle","Vehicle"],["registration","Registration"]];
 const time = [["start","Start"],["end","End"]];
 const columns = {
   trips:[...vehicle,...time,["startLocation","Start coordinates"],["endLocation","End coordinates"],
-    ["distance","Distance (km)"],["duration","Duration (s)"],["averageSpeed","Avg (km/h)"],["maxSpeed","Max (km/h)"],["gaps","GPS gaps"]],
+    ["distance","Distance (km)"],["duration","Duration (s)"],["averageSpeed","Avg (km/h)"],["maxSpeed","Max (km/h)"],["gaps","GPS gaps"],
+    ["category","Category"],["categoryReason","Classification reason"],["categoryNotes","Classification notes"]],
   stops:[...vehicle,...time,["startLocation","Coordinates"],["duration","Stop (s)"],["idle","Observed idle (s)"],["ignitionOff","Observed ignition off (s)"]],
   mileage:[...vehicle,["day","Trip start date"],["trips","Trips"],["distance","Distance (km)"],["moving","Movement (s)"],["partialDistance","Incomplete distance"]],
   activity:[...vehicle,["historyAvailable","History enabled"],["trips","Trips"],["distance","Distance (km)"],["moving","Movement (s)"],
@@ -19,6 +20,7 @@ const columns = {
 const types = {
   csv:"text/csv; charset=utf-8",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pdf:"application/pdf",
 };
+const CATEGORY = {all:"All categories",unclassified:"Unclassified",business:"Business",personal:"Personal"};
 const safe = value => /^[\s\u0000-\u001f]*[=+\-@]/u.test(value) || /^[\t\r\n]/.test(value) ? "'"+value : value;
 
 function clock(timezone) {
@@ -31,6 +33,7 @@ function clock(timezone) {
 }
 function cell(value,key,local,excel=false) {
   if(value==null)return null;
+  if(key==="category")return CATEGORY[value]??null;
   if(TIME.has(key)){
     const {wall,offset}=local(value);
     return excel?new Date(wall.replace(" ","T")+"Z"):`${wall} ${offset}`;
@@ -54,6 +57,13 @@ function describe(report,local,brand) {
   ];
   if(report.type!=="stops") values.push(["Trip totals",`${totals.trips} trips, ${distance}${totals.partialDistance?" (partial)":""}, ${totals.moving} s movement`]);
   if(["stops","activity"].includes(report.type)) values.push(["Stop totals",`${totals.stopped} s stopped, ${totals.idle??"unavailable"} s observed idle`]);
+  const classified=report.classification;
+  if(classified && report.type!=="stops") {
+    values.push(["Trip category filter",CATEGORY[classified.filter]]);
+    values.push(["Trips by manual category",classified.summary.map(row=>
+      `${CATEGORY[row.category]} ${row.trips} trips, ${row.distance==null?"distance unavailable":row.distance.toFixed(3)+" km"}${row.partialDistance?" (partial)":""}`).join("; ")]);
+    values.push(["Classified trips without a matching verified trip",classified.unmatched]);
+  }
   return values;
 }
 
@@ -62,7 +72,8 @@ async function exportReport(report,format,brand) {
   const limit=format==="pdf"?500:5000;
   if(report.totalRows>limit)reject(413,`This ${format.toUpperCase()} export is limited to ${limit} rows. Shorten the date range or select fewer vehicles.`);
   const local=clock(report.range.timezone);
-  const base=columns[report.type];
+  // Free-text notes stay in CSV and XLSX; the landscape PDF keeps category and reason legible.
+  const base=columns[report.type].filter(([key])=>format!=="pdf"||key!=="categoryNotes");
   const excelOffsets=format==="xlsx"?base.filter(([key])=>TIME.has(key)).map(([key,label])=>[`${key}Offset`,`${label} UTC offset`]):[];
   const spec=[...base,...excelOffsets];
   const headers=spec.map(([,name])=>name);

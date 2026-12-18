@@ -18,6 +18,8 @@ import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
 const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity",drivers:"Driver activity"};
+const CATEGORY={unclassified:"Unclassified",business:"Business",personal:"Personal"};
+const CATEGORIZED=new Set(["trips","mileage","activity"]);
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
 const field="grid min-w-0 gap-1 text-sm";
 const control="field-control";
@@ -38,12 +40,86 @@ function period(preset) {
   }
   return {start:shiftCalendarDay(today,preset==="week"?-6:preset==="month"?-29:0),end:today};
 }
-function parameters(filters) {
+function parameters(filters,type) {
   const from=applicationDayBoundary(filters.start);
   const to=applicationDayBoundary(filters.end,1);
   const params=new URLSearchParams({from:from??"",to:to??"",timezone,sort:filters.sort});
   for(const id of filters.vehicles)params.append("vehicleId",id);
+  if(CATEGORIZED.has(type)&&filters.category&&filters.category!=="all")params.set("category",filters.category);
   return params;
+}
+
+function CategorySummary({classification}) {
+  const {filter,summary,unmatched}=classification;
+  return <section className={panel} aria-label="Trip categories">
+    <h2 className="font-semibold">Trip categories</h2>
+    <p className="text-sm text-muted">Manual labels on verified trips.{filter!=="all"?` Report rows and trip totals show ${CATEGORY[filter]} trips only. Stop totals are not filtered by category.`:""}</p>
+    <ul className="mt-2 grid gap-1 text-sm sm:grid-cols-3">
+      {summary.map(row=><li key={row.category}><strong>{CATEGORY[row.category]}</strong> · {formatCount(row.trips,"trip")} · {km(row.distance)}{row.trips&&row.partialDistance?" · partial":""}</li>)}
+    </ul>
+    {unmatched>0&&<p className="mt-2 text-sm text-caution">{formatCount(unmatched,"classified trip")} in this period no longer {unmatched===1?"matches":"match"} a verified trip and {unmatched===1?"is":"are"} excluded from these totals.</p>}
+  </section>;
+}
+
+function TripClassification({trip,filters,canWrite,onSaved,onClose}) {
+  const [form,setForm]=useState(()=>({category:trip.category??"unclassified",reason:trip.categoryReason??"",
+    notes:trip.categoryNotes??"",revision:trip.categoryRevision??0}));
+  const [saving,setSaving]=useState(false);
+  const [notice,setNotice]=useState("");
+  const [saveError,setSaveError]=useState("");
+  const [history,setHistory]=useState(null);
+  const [historyRevision,setHistoryRevision]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    tenantApi.get(`/reports/trips/${trip.id}/classification/history`,{signal:controller.signal})
+      .then(r=>{if(!controller.signal.aborted)setHistory(r.data);})
+      .catch(e=>{if(!controller.signal.aborted)setHistory({error:errorMessage(e)});});
+    return ()=>controller.abort();
+  },[trip.id,historyRevision]);
+  const update=(key,value)=>setForm(current=>({...current,[key]:value}));
+  const save=async event=>{
+    event.preventDefault();
+    if(saving)return;
+    setSaving(true);setSaveError("");setNotice("");
+    try {
+      const {category,reason,notes,revision}=form;
+      const {data}=await tenantApi.put(`/reports/trips/${trip.id}/classification`,{category,reason,notes,revision},
+        {params:parameters({...filters,vehicles:[trip.vehicleId]}),timeout:45000});
+      setForm(current=>({...current,revision:data.revision}));
+      setNotice(data.changed?"Trip classification saved.":"No classification changes to save.");
+      if(data.changed){setHistory(null);setHistoryRevision(v=>v+1);onSaved();}
+    } catch(err) { setSaveError(errorMessage(err)); }
+    finally { setSaving(false); }
+  };
+  return <section className={`${panel} grid gap-3`} aria-label="Trip classification">
+    <div className="flex items-start justify-between gap-2">
+      <div><h2 className="text-lg font-semibold">{trip.vehicle} trip classification</h2>
+        <p className="text-sm text-muted">{fmtTime(trip.start)} to {fmtTime(trip.end)} · {km(trip.distance)}</p></div>
+      <button className="control" type="button" onClick={onClose}>Close classification</button>
+    </div>
+    <p className="text-sm text-muted">Categories are manual labels. They do not change GPS history, trip boundaries or installation records.</p>
+    {canWrite ? <form className="grid gap-3" aria-label="Trip classification form" onSubmit={save}>
+      <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2">
+        <label className={field}>Category<select className={control} value={form.category} onChange={e=>update("category",e.target.value)}>
+          {Object.entries(CATEGORY).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select></label>
+        <label className={field}>Reason<input className={control} maxLength={200} value={form.reason} onChange={e=>update("reason",e.target.value)} /></label>
+        <label className={`${field} sm:col-span-2`}>Notes<textarea className={control} maxLength={500} value={form.notes} onChange={e=>update("notes",e.target.value)} /></label>
+      </fieldset>
+      {saveError&&<p role="alert" className="text-negative">{saveError}</p>}
+      {notice&&<p role="status">{notice}</p>}
+      <div className="flex gap-2"><Button type="submit" variant="primary" disabled={saving} aria-busy={saving||undefined}>{saving?"Saving…":"Save Classification"}</Button></div>
+    </form> : <p className="text-sm">Category · {CATEGORY[form.category]}{form.reason?` · ${form.reason}`:""}</p>}
+    <h3 className="font-semibold">Classification history</h3>
+    {!history ? <StateNotice loading>Loading classification history…</StateNotice>
+      : history.error ? <p role="alert">{history.error}</p>
+        : history.rows.length===0 ? <p className="text-sm text-muted">This trip has not been classified.</p>
+          : <ol className="space-y-2 text-sm">{history.rows.map(row=><li key={row.revision} className="break-words">
+            <p>{CATEGORY[row.category]} · {formatTimestamp(row.recordedAt)} · {row.actor||`User #${row.actorId}`}{row.reason?` · ${row.reason}`:""}</p>
+            {row.notes&&<p className="text-muted">{row.notes}</p>}
+            {row.previous&&<p className="text-muted">Previously {CATEGORY[row.previous.category]}{row.previous.reason?` · ${row.previous.reason}`:""}</p>}
+          </li>)}</ol>}
+  </section>;
 }
 
 function Overview({result}) {
@@ -94,14 +170,15 @@ const columns={
     ["Ignition observation",r=>duration(r.idleObservedSeconds || null)]],
   trips:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Start coordinates",r=>coordinates(r.startLocation)],
     ["End coordinates",r=>coordinates(r.endLocation)],["GPS distance",r=>km(r.distance)],["Duration",r=>duration(r.duration)],
-    ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?formatCount(r.gaps,"gap"):"Verified bounds"]],
+    ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?formatCount(r.gaps,"gap"):"Verified bounds"],
+    ["Category",r=>CATEGORY[r.category]??"Unclassified"]],
   mileage:[["Trip start date",r=>r.day],["Trips",r=>formatCount(r.trips,"trip")],["GPS distance",r=>km(r.distance)],["Movement",r=>duration(r.moving)],["Coverage",r=>r.partialDistance?"Partial":"Recorded"]],
   stops:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Coordinates",r=>coordinates(r.startLocation)],
     ["Stop duration",r=>duration(r.duration)],["Observed idle",r=>duration(r.idle)],["Observed ignition off",r=>duration(r.ignitionOff)]],
   activity:[["Trips",r=>r.trips],["GPS distance",r=>km(r.distance)],["Movement",r=>duration(r.moving)],["Stopped",r=>duration(r.stopped)],
     ["Observed idle",r=>duration(r.idle)],["Max speed",r=>speed(r.maxSpeed)],["History",r=>!r.historyAvailable?"Unavailable":r.partialDistance?"Partial":"Enabled"]],
 };
-function ReportTable({result,open}) {
+function ReportTable({result,open,classify,canWrite}) {
   return <div className="ds-table-frame max-w-full overflow-x-auto" role="region" tabIndex={0} aria-label={TYPES[result.type]}>
     <table className="ds-table w-full whitespace-nowrap bg-panel text-left text-sm">
       <thead className="bg-hover"><tr><th scope="col">{result.type==="drivers"?"Driver":"Vehicle"}</th>
@@ -111,7 +188,8 @@ function ReportTable({result,open}) {
       <tbody>{result.rows.map(r=><tr className="border-t border-line" key={r.id??`${r.vehicleId}:${r.day??""}`}>
         <th scope="row" className="font-medium">{result.type==="drivers" ? r.name : <>{r.vehicle}<span className="block text-xs text-muted">{r.registration||"—"}</span></>}</th>
         {columns[result.type].map(([name,value])=><td key={name}>{value(r)}</td>)}
-        {result.type==="trips"&&<td><Button onClick={()=>open(r)}>View Route</Button></td>}
+        {result.type==="trips"&&<td><div className="flex gap-2"><Button onClick={()=>open(r)}>View Route</Button>
+          <Button onClick={()=>classify(r)}>{canWrite?"Classify":"Category History"}</Button></div></td>}
       </tr>)}</tbody>
     </table>
   </div>;
@@ -283,11 +361,14 @@ export default function VehicleReportsPage() {
   return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} business={session?.profile?.customerType==="business"} /></TenantLayout>;
 }
 export function ReportWorkspace({ vehicleId, business = false } = {}) {
+  const {session}=useAuth();
+  const canWrite=["tenant_admin","manager"].includes(session?.profile?.role);
   const [vehicles,setVehicles]=useState(null);
   const [vehicleQuery,setVehicleQuery]=useState("");
-  const [draft,setDraft]=useState(()=>({...period("week"),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest"}));
+  const [draft,setDraft]=useState(()=>({...period("week"),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest",category:"all"}));
   const [preset,setPreset]=useState("week");
-  const [filters,setFilters]=useState(() => vehicleId ? {...period("week"),vehicles:[String(vehicleId)],sort:"newest"} : null);
+  const [filters,setFilters]=useState(() => vehicleId ? {...period("week"),vehicles:[String(vehicleId)],sort:"newest",category:"all"} : null);
+  const [classifying,setClassifying]=useState(null);
   const [type,setType]=useState("trips");
   const [page,setPage]=useState(1);
   const [revision,setRevision]=useState(0);
@@ -316,7 +397,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
   useEffect(()=>{
     if(!filters)return;
     const controller=new AbortController();
-    const params=parameters(filters);
+    const params=parameters(filters,type);
     params.set("page",page);
     tenantApi.get(`/reports/${type}`,{params,signal:controller.signal,timeout:45000})
       .then(r=>{if(!controller.signal.aborted){setResult(r.data);setError("");}})
@@ -333,9 +414,9 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       .catch(e=>{if(!controller.signal.aborted)setDetailError(errorMessage(e));});
     return ()=>controller.abort();
   },[selected,filters]);
-  const reset=()=>{setResult(null);setError("");setSelected(null);setDetails(null);setDetailError("");};
+  const reset=()=>{setResult(null);setError("");setSelected(null);setDetails(null);setDetailError("");setClassifying(null);};
   const update=(key,value)=>setDraft({...draft,[key]:value});
-  const open=trip=>{setSelected(trip);setDetails(null);setDetailError("");};
+  const open=trip=>{setSelected(trip);setDetails(null);setDetailError("");if(trip)setClassifying(null);};
   const submit=e=>{
     e.preventDefault();
     reset();setPage(1);
@@ -349,7 +430,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
     setExporting(format);setError("");
     try {
       const {data}=await tenantApi.get(`/reports/exports/${type}/${format}`,{
-        params:parameters(filters),responseType:"blob",timeout:60000,signal:controller.signal,
+        params:parameters(filters,type),responseType:"blob",timeout:60000,signal:controller.signal,
       });
       if(controller.signal.aborted)return;
       const url=URL.createObjectURL(data);
@@ -378,6 +459,10 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
         <label className={field}>Sort<select className={control} value={draft.sort} onChange={e=>update("sort",e.target.value)}>
           <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">{type==="drivers"?"Driver":"Vehicle"}</option><option value="distance">Distance</option><option value="duration">Duration</option>
         </select></label>
+        {CATEGORIZED.has(type)&&<label className={field}>Trip category<select className={control} value={draft.category} onChange={e=>update("category",e.target.value)}>
+          <option value="all">All categories</option>
+          {Object.entries(CATEGORY).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+        </select></label>}
       </div>
       {!vehicleId && <>
       <label className={field}>Find a vehicle<input className={control} maxLength={100} value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)} /></label>
@@ -409,12 +494,14 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
     {filters&&!result&&!error&&<StateNotice loading>Loading report…</StateNotice>}
     {result&&<>
       {result.type==="drivers" ? <DriverActivity result={result} /> : <Overview result={result} />}
+      {CATEGORIZED.has(result.type)&&result.classification&&<CategorySummary classification={result.classification} />}
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="grow text-xl font-semibold">{TYPES[type]}</h2>
         {exportFormats.map(format=><Button key={format} disabled={Boolean(exporting)} aria-busy={exporting===format || undefined}
           onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</Button>)}
       </div>
-      {result.rows.length?<ReportTable result={result} open={open} />:<StateNotice>{
+      {result.rows.length?<ReportTable result={result} open={open} canWrite={canWrite}
+        classify={trip=>{setSelected(null);setDetails(null);setClassifying(trip);}} />:<StateNotice>{
         result.vehicles?.length===0 ? "No vehicles are available for reporting."
           : result.type==="trips"&&result.vehicles?.length>0&&result.vehicles.every(vehicle=>!vehicle.historyAvailable)
             ? "No authorized historical positions are available for the selected vehicles. A trusted GPS installation is required."
@@ -427,6 +514,8 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
         busy={reportRevision!==revision}
         onOffsetChange={offset=>{reset();setPage(offset/result.limit+1);}} />}
     </>}
+    {classifying&&filters&&<TripClassification key={classifying.id} trip={classifying} filters={filters} canWrite={canWrite}
+      onClose={()=>setClassifying(null)} onSaved={()=>setRevision(v=>v+1)} />}
     {selected&&<section className={`${panel} grid gap-3`} aria-label="Trip route">
       <div className="flex items-start justify-between gap-2">
         <div><h2 className="text-lg font-semibold">{selected.vehicle} trip route</h2><p className="text-sm text-muted">{fmtTime(selected.start)} · {km(selected.distance)} · {duration(selected.duration)} · {speed(selected.maxSpeed)} max</p></div>

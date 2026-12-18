@@ -71,6 +71,41 @@ test("Karachi report windows group activity and export with the same offset",asy
   assert.match((await exportReport(report,"csv")).body.toString(),/10:30:00 GMT\+05:00/);
 });
 
+test("verified trip identity is independent of database time zone text and bound to the installation",()=>{
+  const id=row=>normalize(row,window,[start,middle,end],[trip],[]).trips[0].id;
+  const utc=id(vehicle);
+  assert.match(utc,/^[a-f0-9]{64}$/);
+  // The same installation instant rendered in another session time zone keeps the identity.
+  assert.equal(id({...vehicle,installation:"2025-11-02 10:00:00+05"}),utc);
+  assert.notEqual(normalize(vehicle,{...window,installed:installed-1000},[start,middle,end],[trip],[]).trips[0].id,utc);
+  assert.notEqual(id({...vehicle,id:"5"}),utc);
+  // Repeated requests and wider or later-ending report windows produce the same identity.
+  assert.equal(id(vehicle),utc);
+  const wider={...window,from:installed+1,to:filters.to+86400000,now:filters.to+86400000};
+  assert.equal(normalize(vehicle,wider,[start,middle,end],[trip],[]).trips[0].id,utc);
+  // A changed provider boundary is a different trip, never the same identity.
+  const shorter={...trip,endPositionId:3,endTime:middle.fixTime};
+  assert.notEqual(normalize(vehicle,window,[start,middle,end],[shorter],[]).trips[0].id,utc);
+});
+
+test("trip exports carry manual categories with formula-safe reasons and category totals",async()=>{
+  const data=normalize(vehicle,window,[start,middle,end],[trip],[]);
+  const trips=data.trips.map(row=>({...row,category:"business",categoryReason:"=cmd",categoryNotes:"@note"}));
+  const report={...assemble({...data,trips,vehicles:[vehicle]},"trips",{...filters,category:"business"},false),
+    classification:{filter:"business",unmatched:2,summary:[
+      {category:"unclassified",trips:0,distance:null,duration:0,partialDistance:false},
+      {category:"business",trips:1,distance:1.5,duration:3600,partialDistance:true},
+      {category:"personal",trips:0,distance:null,duration:0,partialDistance:false}]}};
+  const csv=(await exportReport(report,"csv")).body.toString();
+  assert.match(csv,/"Category","Classification reason","Classification notes"/);
+  assert.match(csv,/"Business","'=cmd","'@note"/);
+  assert.match(csv,/"Trip category filter","Business"/);
+  assert.match(csv,/Business 1 trips, 1\.500 km \(partial\)/);
+  assert.match(csv,/"Classified trips without a matching verified trip","2"/);
+  assert.equal((await exportReport(report,"pdf")).body.subarray(0,4).toString(),"%PDF");
+  assert.equal((await exportReport(report,"xlsx")).body.subarray(0,2).toString(),"PK");
+});
+
 const stationary=raw(77,"2025-11-02T05:17:33.000Z");
 const moving=raw(78,"2025-11-02T05:23:14.000Z");
 const shortStop={deviceId:65,positionId:77,startTime:stationary.fixTime,endTime:stationary.fixTime};

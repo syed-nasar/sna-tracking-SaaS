@@ -481,14 +481,76 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal((await request(driverReport,managerAuth)).coverage.unattributedTrips,1);
       const csv=await request("/reports/exports/trips/csv?"+range,viewerAuth);
       assert.match(csv.toString(),/Updated vehicle name/);
+      const verifiedTrips=await request("/reports/trips?"+range,managerAuth);
+      const trip=verifiedTrips.rows[0];
+      assert.deepEqual([trip.category,trip.categoryRevision],["unclassified",0]);
+      assert.deepEqual(verifiedTrips.classification.summary.map(row=>[row.category,row.trips]),
+        [["unclassified",1],["business",0],["personal",0]]);
+      const classify=(context,body,expected=200,id=trip.id)=>request("/reports/trips/"+id+"/classification?"+range,
+        {...context,method:"PUT",body,expected});
+      const label={category:"business",reason:"Client visit",notes:"Depot delivery",revision:0};
+      await classify(viewerAuth,label,403);
+      await classify(personalAuth,label,404);
+      await classify({},label,401);
+      await classify(managerAuth,{...label,category:"commute"},400);
+      await classify(managerAuth,{...label,reason:"x".repeat(201)},400);
+      await classify(managerAuth,{...label,revision:1},409);
+      await classify(managerAuth,label,404,"0".repeat(64));
+      await classify(managerAuth,label,404,"not-a-verified-trip");
+      const first=await classify(managerAuth,label);
+      assert.deepEqual([first.category,first.revision,first.changed],["business",1,true]);
+      assert.equal((await classify(managerAuth,{...label,revision:1})).changed,false);
+      await classify(tenantAuth,{...label,category:"personal"},409);
+      const second=await classify(tenantAuth,{category:"personal",reason:"Weekend errand",notes:"+danger",revision:1});
+      assert.equal(second.revision,2);
+      const audit=await request("/reports/trips/"+trip.id+"/classification/history",viewerAuth);
+      assert.deepEqual(audit.rows.map(row=>[row.revision,row.category,row.previous?.category??null]),
+        [[2,"personal","business"],[1,"business",null]]);
+      assert.equal(audit.rows[1].actor,"Disposable user");
+      assert.deepEqual((await request("/reports/trips/"+trip.id+"/classification/history",personalAuth)).rows,[]);
+      const stored=await db("SELECT vehicle_id::text,trip_start,trip_end FROM trip_classifications WHERE tenant_id=$1 AND trip_id=$2",[business.id,trip.id]);
+      assert.deepEqual([stored.vehicle_id,stored.trip_start.toISOString(),stored.trip_end.toISOString()],[customerVehicle.id,trip.start,trip.end]);
+      const personalTrips=await request("/reports/trips?"+range+"&category=personal",managerAuth);
+      assert.deepEqual(personalTrips.rows.map(row=>[row.id,row.category,row.categoryReason,row.categoryRevision]),
+        [[trip.id,"personal","Weekend errand",2]]);
+      assert.equal((await request("/reports/trips?"+range+"&category=business",managerAuth)).rows.length,0);
+      const businessMileage=await request("/reports/mileage?"+range+"&category=business",tenantAuth);
+      assert.deepEqual([businessMileage.rows.length,businessMileage.totals.trips],[0,0]);
+      assert.equal(businessMileage.classification.summary.find(row=>row.category==="personal").trips,1);
+      await request("/reports/stops?"+range+"&category=business",{...tenantAuth,expected:400});
+      await request("/reports/trips?"+range+"&category=commute",{...tenantAuth,expected:400});
+      await request(driverReport+"&category=business",{...managerAuth,expected:400});
+      const classifiedCsv=(await request("/reports/exports/trips/csv?"+range,tenantAuth)).toString();
+      assert.match(classifiedCsv,/"Personal","Weekend errand","'\+danger"/);
+      assert.match(classifiedCsv,/Trips by manual category/);
       reportFixture=async()=>{throw Error("Disposable provider outage");};
       await request("/reports/trips?"+range,{...viewerAuth,expected:502});
       await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
       reportFixture=async kind=>intervals[kind];
-      assert.equal((await request("/reports/trips?"+range,viewerAuth)).rows.length,1);
+      // The completed installation serves the same verified trip identity and classification.
+      const historical=await request("/reports/trips?"+range,viewerAuth);
+      assert.deepEqual(historical.rows.map(row=>[row.id,row.category]),[[trip.id,"personal"]]);
+      // Archived vehicles keep classified history in report scope (device already detached, as archival does).
+      await db("UPDATE vehicles SET archived_at=clock_timestamp() WHERE id=$1 RETURNING id",[customerVehicle.id]);
+      const archived=await request("/reports/trips?"+range,managerAuth);
+      assert.deepEqual(archived.rows.map(row=>[row.id,row.category]),[[trip.id,"personal"]]);
+      assert.equal((await classify(managerAuth,{category:"personal",reason:"Weekend errand",notes:"+danger",revision:2})).changed,false);
+      await db("UPDATE vehicles SET archived_at=NULL WHERE id=$1 RETURNING id",[customerVehicle.id]);
+      // A provider boundary change yields a new identity. The prior label is preserved, not transferred,
+      // and is disclosed as unmatched rather than counted in category totals.
+      reportFixture=async kind=>kind==="trips"?[{...intervals.trips[0],endPositionId:3,endTime:points[2].fixTime}]:intervals[kind];
+      const redrawn=await request("/reports/trips?"+range,managerAuth);
+      assert.equal(redrawn.rows.length,1);
+      assert.notEqual(redrawn.rows[0].id,trip.id);
+      assert.deepEqual([redrawn.rows[0].category,redrawn.classification.unmatched],["unclassified",1]);
+      assert.equal(redrawn.classification.summary.find(row=>row.category==="personal").trips,0);
+      assert.equal((await db("SELECT category FROM trip_classifications WHERE tenant_id=$1 AND trip_id=$2",[business.id,trip.id])).category,"personal");
+      reportFixture=async kind=>intervals[kind];
       await request("/reports/trips?"+range,{...personalAuth,expected:404});
       reportFixture=async()=>[];
-      assert.deepEqual((await request("/reports/trips?"+range,viewerAuth)).rows,[]);
+      const unmatched=await request("/reports/trips?"+range,viewerAuth);
+      assert.deepEqual(unmatched.rows,[]);
+      assert.equal(unmatched.classification.unmatched,1);
     });
     await t.test("tenant self-service registration, correction and protected identifier isolation",async()=>{
       const queue=require("../src/services/gps-provisioning.service");

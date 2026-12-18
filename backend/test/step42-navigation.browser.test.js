@@ -449,6 +449,38 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.get("/api/fuel/1/history",(_req,res)=>res.json({rows:[{revision:2,actorId:"1",recordedAt:"2025-01-01T00:00:00Z",
       previous:{vehicle_id:"1",filled_on:"2025-01-01",litres:"40.000",cost:"10000.0000",currency:"PKR",notes:"Fixture"}}]}));
   }
+  const classificationTripId="a".repeat(64);
+  const classificationRequests=[];
+  if(process.env.SNA_TRIP_CLASSIFICATION) {
+    let current={category:"unclassified",reason:"",notes:"",revision:0};
+    const history=[];
+    app.get("/api/reports/trips/"+classificationTripId+"/classification/history",(_req,res)=>res.json({rows:history}));
+    app.put("/api/reports/trips/"+classificationTripId+"/classification",(req,res)=>{
+      if(req.query.vehicleId!=="1"||req.query.category) return res.status(400).json({message:"Select the trip vehicle."});
+      if(req.body.revision!==current.revision) return res.status(409).json({message:"This trip classification changed. Reload before saving."});
+      const {category,reason,notes}=req.body;
+      history.unshift({revision:current.revision+1,actorId:"2",actor:"Fixture Customer",recordedAt:"2026-01-01T11:00:00Z",
+        category,reason,notes,previous:current.revision?{category:current.category,reason:current.reason,notes:current.notes}:null});
+      current={category,reason,notes,revision:current.revision+1};
+      res.json({...current,updatedAt:"2026-01-01T11:00:00Z",changed:true});
+    });
+    app.get("/api/reports/trips",(req,res)=>{
+      classificationRequests.push(req.query.category??"all");
+      const filter=req.query.category??"all";
+      const row={id:classificationTripId,vehicleId:"1",vehicle:"Courier Van",registration:"FIX-101",day:"2026-01-01",
+        start:"2026-01-01T10:00:00Z",end:"2026-01-01T10:11:00Z",startLocation:[24.86,67.0],endLocation:[24.865,67.01],
+        distance:.9,duration:660,averageSpeed:4.9,maxSpeed:42,gaps:0,category:current.category,categoryReason:current.reason,
+        categoryNotes:current.notes,categoryRevision:current.revision};
+      const rows=filter==="all"||filter===current.category?[row]:[];
+      res.json({type:"trips",rows,totalRows:rows.length,page:1,limit:25,trend:[],omitted:0,zeroDurationIntervals:0,
+        vehicles:[{id:"1",historyAvailable:true}],
+        totals:{trips:rows.length,distance:rows.length?.9:null,moving:rows.length*660,stopped:0,averageDistance:null,averageDuration:null,
+          maxSpeed:null,activeVehicles:rows.length,idle:null,partialDistance:false},
+        classification:{filter,unmatched:1,summary:["unclassified","business","personal"].map(category=>({category,
+          trips:category===current.category?1:0,distance:category===current.category?.9:null,
+          duration:category===current.category?660:0,partialDistance:false}))}});
+    });
+  }
   app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries"}]));
   const assignmentReads=[];
   app.get("/api/fleet/drivers/1/assignments",(req,res)=>{
@@ -677,6 +709,55 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await seed("tenant");
       await go("/reports/fuel");
       await wait("viewer sees purchases without correction controls",has("Courier Van")+" && !"+has("Record Fuel Purchase")+" && !Boolean("+button("Correct")+")");
+      return;
+    }
+    if (process.env.SNA_TRIP_CLASSIFICATION) {
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"manager",resellerSlug:null};
+      await go("/login"); await loginPage(); await seed("tenant");
+      await go("/reports");
+      const button=text=>"[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+      const has=text=>"document.body.innerText.includes("+JSON.stringify(text)+")";
+      const setField=(scope,label,value)=>ev("(()=>{const e=[..."+scope+".querySelectorAll('label')].find(l=>l.textContent.startsWith("+JSON.stringify(label)+")).querySelector('input,select,textarea');Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,"+JSON.stringify(value)+");e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()");
+      const filters="document.querySelector('main form')";
+      const classificationForm="document.querySelector('form[aria-label=\"Trip classification form\"]')";
+      await wait("apply filters","Boolean("+button("Apply Filters")+")");
+      await ev(button("Apply Filters")+".click()");
+      await wait("unclassified trip and unmatched disclosure",has("Trip categories")+" && "+has("1 classified trip in this period no longer matches a verified trip"));
+      await ev(button("Classify")+".click()");
+      await wait("classification form","Boolean("+classificationForm+") && "+has("This trip has not been classified."));
+      await setField(classificationForm,"Category","business");
+      await setField(classificationForm,"Reason","Client visit");
+      await setField(classificationForm,"Notes","Depot delivery");
+      await ev(button("Save Classification")+".click()");
+      await wait("saved classification",has("Trip classification saved.")+" && "+has("Business · ")+" && "+has("Client visit"));
+      await wait("refreshed category column","[...document.querySelectorAll('main tbody td')].some(td=>td.textContent==='Business')");
+      await setField(classificationForm,"Category","personal");
+      await ev(button("Save Classification")+".click()");
+      await wait("corrected classification history",has("Previously Business · Client visit"));
+      await setField(filters,"Trip category","business");
+      await ev(button("Apply Filters")+".click()");
+      await wait("business filter excludes personal trip",has("No trips are available for the selected vehicles and dates."));
+      assert.equal(classificationRequests.at(-1),"business");
+      await setField(filters,"Trip category","personal");
+      await ev(button("Apply Filters")+".click()");
+      await wait("personal filter",has("Courier Van")+" && "+has("Stop totals are not filtered by category."));
+      await ev(button("Classify")+".click()");
+      await wait("classification panel for screenshots","Boolean("+classificationForm+")");
+      for(const [theme,width,height] of [["light",1440,900],["dark",390,844],["light",768,1024]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(theme)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        await wait("trip classification "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+        const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+        fs.writeFileSync(path.join(process.env.SNA_TRIP_CLASSIFICATION,"trip-classification-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+      }
+      profiles.tenant={...profiles.tenant,role:"viewer"};
+      await seed("tenant");
+      await go("/reports");
+      await wait("viewer filters","Boolean("+button("Apply Filters")+")");
+      await ev(button("Apply Filters")+".click()");
+      await wait("viewer read-only category controls","Boolean("+button("Category History")+") && !Boolean("+button("Classify")+")");
+      await ev(button("Category History")+".click()");
+      await wait("viewer classification history",has("Category · Personal")+" && "+has("Previously Business")+" && !Boolean("+classificationForm+")");
       return;
     }
     if (process.env.SNA_DRIVER_ACTIVITY) {
