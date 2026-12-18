@@ -28,7 +28,7 @@ Automated verification and representative rendered inspection completed. Audit L
 
 ### Register totals
 
-The register has **161 rows**, comprising 119 retained references and 42 from the AWS and operational reconciliation. The historical authentication requirement traceability table is outside this count.
+The register has **162 rows**, comprising the 161 retained references and one local database upgrade finding. The historical authentication requirement traceability table is outside this count.
 
 | Group | Rows |
 |---|---:|
@@ -44,6 +44,7 @@ The register has **161 rows**, comprising 119 retained references and 42 from th
 | Unified vehicle workspace and billing | 12 |
 | Bidirectional GPS migration | 7 |
 | UI and timezone follow-through | 4 |
+| Local database upgrade | 1 |
 
 | Status | Rows |
 |---|---:|
@@ -56,7 +57,7 @@ The register has **161 rows**, comprising 119 retained references and 42 from th
 | Closed — accepted | 21 |
 | Closed — not a defect | 2 |
 | Requires reconciliation | 26 |
-| Implemented | 3 |
+| Implemented | 4 |
 | Approved — Pending Implementation | 1 |
 | Missing | 16 |
 | Requires investigation | 4 |
@@ -347,6 +348,12 @@ The Product Owner approved capacity based on all nonarchived vehicles, including
 | GPS-MOTION-01 | Requires investigation | Step 43.6 Batch B candidate | Assess smooth marker movement under real cadence and as appropriate in reduced motion. Never interpolate across stale/gap boundaries. Related FLT-16/30. |
 | VEH-ON-BEHALF-01 | Requires reconciliation | Step 43.6 candidate | Assess Platform/Reseller on-behalf vehicle creation/management as a proposal. Document role, tenant, audit and permission boundaries before scope approval. No permission expansion authorized. |
 | TZ-01 | Implemented — verification pending | Immediate correction, AWS deployment and owner acceptance pending | Karachi presentation and reporting/calendar filter bounds replace mixed UTC/browser-local handling. Preserve UTC storage, expiry/freshness and date-only billing and SIM semantics. [Verification and release handoff](TZ_01_TIMEZONE_EVIDENCE.md). Related UX05. |
+
+### Local database upgrade
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| LOCAL-MIG-01 | Implemented | Local upgrade follow-through | The running backend pointed to the office PostgreSQL 16 database on loopback port 5433. Migrations 019 and 020 had not been applied. Both were applied after a private backup and existing records were preserved. The read-only npm startup preflight now identifies missing schema prerequisites. [Local database upgrade](LOCAL_DATABASE_UPGRADE.md). |
 
 ## Reconciliation and owner decisions
 

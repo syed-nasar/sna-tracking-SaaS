@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
+    "db:check": "node src/scripts/check-database-schema.js",
+    "prestart": "npm run db:check",
     "start": "node src/server.js",
+    "predev": "npm run db:check",
     "dev": "nodemon src/server.js"
   },
   "keywords": [],
