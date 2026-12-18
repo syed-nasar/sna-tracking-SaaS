@@ -244,10 +244,8 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
           <div><dt>Lifecycle</dt><dd><StatusBadge domain="lifecycle" status={vehicle.status}/></dd></div>
           <div><dt>GPS Installation</dt><dd>{installed(vehicle)?"Installed":"Not installed"}</dd></div>
           <div><dt>GPS Device ID</dt><dd>{vehicle.traccarDeviceId ?? "Unavailable"}</dd></div>
-          <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position?.deviceTime)}</dd></div>
           <div><dt>Reported Speed</dt><dd>{speedOf(position)}</dd></div>
           <div><dt>Ignition</dt><dd>{ignitionState(vehicle)}</dd></div>
-          <div><dt>Server Receipt Time</dt><dd>{formatTimestamp(position?.serverTime)}</dd></div>
           <div><dt>Last GPS Fix</dt><dd>{formatTimestamp(position?.fixTime)}</dd></div>
           <div><dt>Last Updated</dt><dd>{formatTimestamp(vehicle.lastUpdate)}</dd></div>
           <div><dt>Position</dt><dd>{position?coords(position).map(value=>value.toFixed(5)).join(", "):"Unavailable"}</dd></div>
@@ -255,6 +253,13 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
             <div><dt>Driver</dt><dd>{vehicle.driverName || "Unassigned"}</dd></div>
             <div><dt>Fleet Number</dt><dd>{vehicle.fleetNumber || "Unspecified"}</dd></div></>}
         </dl>
+        {position && <details className="text-sm text-muted">
+          <summary>Technical timing</summary>
+          <dl className="tracking-detail-fields">
+            <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position.deviceTime)}</dd></div>
+            <div><dt>Server Receipt Time</dt><dd>{formatTimestamp(position.serverTime)}</dd></div>
+          </dl>
+        </details>}
         {!position && <p>{positionMessage(vehicle)}</p>}
         <Button disabled={!position} onClick={()=>{dialogRef.current.close();onRecenter();}}>Recenter</Button>
       </div>

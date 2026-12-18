@@ -172,6 +172,26 @@ function history(notifications){
     res.json({items,next:result.rows.length>30?items.at(-1).id:null});
   };
 }
+tenant.get("/daily-summary",async(req,res)=>{
+  const {day}=req.query;
+  if (Object.keys(req.query).length!==1 || typeof day!=="string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) {
+    return invalid(res,"Provide a calendar date in YYYY-MM-DD format.");
+  }
+  const date=new Date(day+"T00:00:00Z");
+  if (!Number.isFinite(+date) || date.toISOString().slice(0,10)!==day) {
+    return invalid(res,"Provide a valid calendar date.");
+  }
+  res.set("Cache-Control","private, no-store");
+  const {rows}=await pool.query(
+    `SELECT id,severity,vehicle_name,message,occurred_at,count(*) OVER()::integer AS total
+     FROM alert_events
+     WHERE tenant_id=$1
+       AND occurred_at>=($2::date::timestamp AT TIME ZONE 'Asia/Karachi')
+       AND occurred_at<(($2::date+1)::timestamp AT TIME ZONE 'Asia/Karachi')
+     ORDER BY occurred_at DESC,id DESC LIMIT 5`,[req.auth.tenantId,day]
+  );
+  res.json({day,total:rows[0]?.total ?? 0,items:rows.map(({total: _total,...event})=>event)});
+});
 tenant.get("/history",history(false));
 tenant.get("/history/:id",async(req,res)=>{
   if(!id(req.params.id)) return invalid(res);

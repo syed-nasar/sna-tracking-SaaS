@@ -63,6 +63,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/vehicles",require("../src/routes/vehicle.routes"));
     app.use("/api/fleet",require("../src/routes/fleet.routes"));
     app.use("/api/alerts",require("../src/routes/alerts.routes").tenant);
+    app.use("/api/telemetry/traccar",require("../src/routes/alerts.routes").source);
     app.use("/api/billing",require("../src/routes/billing.routes").tenant);
     app.use("/api/reports",require("../src/routes/vehicle-reports.routes"));
     const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
@@ -289,7 +290,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.deepEqual(savedFence.vehicles,[customerVehicle.id]);
       await request(fencePath,{...tenantAuth,method:"DELETE",expected:204});
       const event=await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
-        VALUES ($1,$2,$3,'Fixture vehicle','overspeed','warning','Fixture event',now()) RETURNING id`,[business.id,rule.id,customerVehicle.id]);
+        VALUES ($1,$2,$3,'Fixture vehicle','overspeed','warning','Fixture event','2026-12-16T10:00:00Z') RETURNING id`,[business.id,rule.id,customerVehicle.id]);
       const notification=await db(`INSERT INTO alert_notifications(tenant_id,user_id,event_id)
         VALUES ($1,(SELECT id FROM users WHERE tenant_id=$1 AND email=$2),$3) RETURNING id`,[business.id,viewerEmail,event.id]);
       assert.equal((await request("/alerts/history",viewerAuth)).items[0].id,event.id);
@@ -305,6 +306,37 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const window="/alerts/history?from=2026-12-17T19:00:00.000Z&until=2026-12-18T19:00:00.000Z";
       assert.deepEqual((await request(window,viewerAuth)).items.filter(row=>row.message!=="Fixture event").map(row=>row.message),["last","start"]);
       assert.deepEqual((await request(window,personalAuth)).items,[]);
+      const daily="/alerts/daily-summary?day=2026-12-18";
+      const summary=await request(daily,viewerAuth);
+      assert.equal(summary.total,2);
+      assert.deepEqual(summary.items.map(row=>row.message),["last","start"]);
+      assert.deepEqual(await request(daily,personalAuth),{day:"2026-12-18",total:0,items:[]});
+      await request(daily,{expected:401});
+      await request("/alerts/daily-summary?day=2026-02-30",{...viewerAuth,expected:400});
+      await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
+        SELECT $1,$2,$3,'Fixture vehicle','overspeed','warning','Daily alert '||n,'2026-12-18T12:00:00Z'
+        FROM generate_series(1,5) n`,[business.id,rule.id,customerVehicle.id]);
+      const boundedSummary=await request(daily,viewerAuth);
+      assert.equal(boundedSummary.total,7);
+      assert.equal(boundedSummary.items.length,5);
+      assert.equal(boundedSummary.items[0].message,"last");
+      const previousForwardToken=process.env.ALERT_FORWARD_TOKEN;
+      process.env.ALERT_FORWARD_TOKEN="disposable-test-forwarding-fixture-only";
+      const fix="2026-01-01T12:00:00.000Z";
+      const envelope={position:{id:0,deviceId:Number(deviceId),latitude:24.86,longitude:67.01,
+        fixTime:fix,serverTime:fix,valid:true,speed:0}};
+      try {
+        const forwarding={token:process.env.ALERT_FORWARD_TOKEN,body:envelope,expected:202};
+        await request("/telemetry/traccar",forwarding);
+        await request("/telemetry/traccar",forwarding);
+        const queue=await db("SELECT count(*)::integer AS count FROM alert_ingestion WHERE device_id=$1",[deviceId]);
+        assert.equal(queue.count,1);
+        await request("/telemetry/traccar",{...forwarding,expected:400,
+          body:{position:{...envelope.position,fixTime:undefined,deviceTime:fix}}});
+      } finally {
+        if (previousForwardToken===undefined) delete process.env.ALERT_FORWARD_TOKEN;
+        else process.env.ALERT_FORWARD_TOKEN=previousForwardToken;
+      }
       assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,1);
       await request("/alerts/notifications/"+notification.id,{...viewerAuth,method:"PATCH",body:{read:true},expected:204});
       assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,0);

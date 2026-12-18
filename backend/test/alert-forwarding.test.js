@@ -20,7 +20,7 @@ test("Traccar pre-persistence position uses a stable reserved queue key",()=>{
 
 test("only wrapped positions qualify and existing validation still applies",()=>{
   assert.equal(normalize(position),null);
-  for(const patch of [{id:-1},{id:undefined},{id:"0"},{deviceId:0},{valid:false},{serverTime:"invalid"},{latitude:91}]){
+  for(const patch of [{id:-1},{id:undefined},{id:"0"},{deviceId:0},{valid:false},{serverTime:"invalid"},{fixTime:undefined,deviceTime:time},{fixTime:"2026-02-30T00:00:00Z"},{latitude:91}]){
     assert.equal(normalize({...envelope,position:{...position,...patch}}),null);
   }
   assert.equal(normalize({...envelope,device:{id:66}}),null);

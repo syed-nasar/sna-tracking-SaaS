@@ -146,6 +146,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     if(index<0)return res.sendStatus(404);
     fences.splice(index,1);res.sendStatus(204);
   });
+  app.get("/api/alerts/daily-summary",(req,res)=>res.json({day:req.query.day,total:2,items:[{id:"1",severity:"warning",vehicle_name:"Courier Van",message:"Daily alert fixture",occurred_at:"2026-12-18T19:00:00.000Z"}]}));
   app.get("/api/alerts/history",(_req,res)=>res.json({items:[]}));
   let rejectAlertDetail=false;
   app.get("/api/alerts/history/1",(_req,res)=>rejectAlertDetail?res.status(503).json({message:"Alert details temporarily unavailable."}):res.json({message:"Fixture Alert",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T00:00:00Z"}));
@@ -608,6 +609,41 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if (process.env.SNA_BATCH_B) {
+      await go("/login");
+      await loginPage();
+      tenantVehicles[0].gpsInstalledAt=new Date(Date.now()-3600000).toISOString();
+      const panel="document.querySelector('[aria-label=\"Daily operations\"]')";
+      const load="[..."+panel+".querySelectorAll('button')].find(button=>button.textContent.includes('trip snapshot'))";
+      const initialReports=reportRequests.length;
+      for (const [role,theme,width,height] of [["business","light",1440,900],["personal","dark",390,844]]) {
+        profiles.tenant={...profiles.tenant,customerType:role,role:"tenant_admin",resellerSlug:null};
+        customerReportMode=role==="business"?"active":"error";
+        await seed("tenant");
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await go("/dashboard");
+        await wait("daily alert",panel+"?.innerText.includes('Recorded Alerts (2)')");
+        await wait("trip snapshot ready",`!!(${load})`);
+        assert.equal(reportRequests.length,initialReports+(role==="personal"?1:0),"dashboard makes no automatic provider report request");
+        await ev(`(${load}).click()`);
+        if(role==="business"){
+          await wait("verified report totals",panel+"?.innerText.includes('0.9 km')");
+          const query=reportRequests.at(-1).query;
+          assert.equal(query.timezone,"Asia/Karachi");
+          assert.equal(query.vehicleId,"1");
+          assert.match(query.from,/T19:00:00\.000Z$/);
+          assert.equal(Date.parse(query.to)-Date.parse(query.from),86400000);
+        } else {
+          await wait("independent outage",panel+"?.innerText.includes('Trip telemetry is temporarily unavailable') && "+panel+"?.innerText.includes('Recorded Alerts (2)')");
+        }
+        await ev(`(()=>{const control=document.querySelector('select[aria-label="Color theme"]'); control.value='${theme}';control.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("dashboard theme and width",`document.documentElement.dataset.theme==='${theme}' && document.documentElement.scrollWidth<=${width}`);
+        await ev(panel+".scrollIntoView({block:'start'})");
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(process.env.SNA_BATCH_B,`daily-operations-${role}-${theme}.png`),Buffer.from(data,"base64"));
+      }
+      return;
+    }
     if (process.env.SNA_UVW) {
       await go("/login");
       await loginPage();
@@ -646,6 +682,13 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await clickSection("Live Tracking");
       await wait("scoped tracking","document.querySelectorAll('.tracking-leaflet-marker').length===1");
       await wait("historical live trail","!!document.querySelector('.tracking-map path[stroke=\"#0891b2\"]')");
+      await ev("document.querySelector('.tracking-map-caption .tracking-selection-notice button').click()");
+      await wait("primary contact timestamps","document.querySelector('.tracking-vehicle-dialog[open]')?.innerText.includes('Last Updated') && document.querySelector('.tracking-vehicle-dialog[open]')?.innerText.includes('Last GPS Fix')");
+      assert.equal(await ev("document.querySelector('.tracking-vehicle-dialog[open] details')?.open"),false);
+      await ev("document.querySelector('.tracking-vehicle-dialog[open] summary').click()");
+      await wait("expanded technical timing","document.querySelector('.tracking-vehicle-dialog[open] details[open]')?.innerText.includes('Server Receipt Time')");
+      await ev("document.querySelector('.tracking-vehicle-dialog[open]').close()");
+
       for (const [width,height,theme] of [[768,1024,"light"],[390,844,"light"],[360,800,"dark"]]) {
         await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
         await wait("responsive workspace width",`innerWidth===${width} && document.documentElement.scrollWidth<=${width}`);

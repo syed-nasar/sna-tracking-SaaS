@@ -1,5 +1,9 @@
 # Comprehensive remaining web platform implementation
 
+## Published checkpoint
+
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. Batch B is active locally.
+
 ## Baseline and continuation
 
 - Branch main at 98b749d130d69d662090b60c23dda1330d0924f9, matching the local origin/main reference at kickoff. The tracked tree and index started clean.
@@ -71,6 +75,44 @@ Evidence locations are `D:/Excluded/CRM/sna-fleet/web-batch-a-20261219/` for HTT
 - `frontend/test/live-tracking-data.test.js`
 - `MASTER_PENDING_ITEMS_REGISTER.md`
 - `ROADMAP.md`
+- `STEP_43_6_IMPLEMENTATION_PLAN.md`
+
+## Batch B checkpoint – daily operations and forwarding
+
+The published base is a59e3507af036f6d24f8c9f9bf56372c7266df6e. This follow-on is locally verified and unstaged. Scope covers FLT-01, FLT-04, FLT-06, FLT-13 and the customer timestamp refinement. Register statuses preserve the broader pending requirements.
+
+- The Business and Personal dashboards show a scoped Asia/Karachi day of recorded alert events with up to five recent entries linked to existing alert detail. The count is a count of stored events, independent of notification readership and trip telemetry availability.
+- The on-demand trip snapshot reuses the existing verified Reports engine for current vehicles with recorded GPS installations. It displays verified trip count, GPS-derived distance and the same verified-trip duration average. It indicates report coverage and missing data. Above the existing ten-vehicle report limit the dashboard directs the customer to Reports and does not silently sample the fleet. Opening the dashboard does not start historical provider requests.
+- Alert forwarding now shares strict provider timestamps and valid-fix checks. A packet timestamp does not substitute for a GPS fix. The existing ingestion uniqueness, per-rule cooldown, tenant scoping and transition policies are preserved. Disposable HTTP verification proved duplicate replay queues one provisional position. Cross-channel grouping, escalation and quiet rules remain separate decisions.
+- Live Tracking keeps Last Updated and Last GPS Fix in the primary view. The technical timing disclosure retains device and server receipt times when a position is available.
+
+| Focused verification | Final result |
+|---|---|
+| Alert forwarding, provider telemetry, vehicle reports and application time units | 17 passed, 0 failed or skipped, 0.56 s. |
+| Disposable PostgreSQL HTTP, STEP42_INTEGRATION=1 | 8 TAP results passed, 0 failed or skipped, 10.54 s. Karachi boundaries, count versus five-item preview, anonymous and foreign-tenant behavior, duplicate forwarding and malformed fix. Fixture stopped. |
+| Chrome with SNA_BATCH_B | One harness passed, 0 failed or skipped, 3.24 s. Business Light at 1440×900 and Personal Dark at 390×844. Verified report date, scope, manual loading and alerts remaining available through provider outage. |
+| Chrome with SNA_UVW | One execution of the same harness passed, 0 failed or skipped, 4.45 s. Confirmed timing disclosure, selected vehicle, tracking, route/history, and responsive behavior. |
+| Production and fixture builds, frontend lint, changed JavaScript syntax and Git whitespace | Passed. Fixture compilation 2.10 s and frontend lint 14.69 s. |
+
+Use `node --experimental-test-isolation=none --test backend/test/alert-forwarding.test.js backend/test/vehicle-telemetry.test.js backend/test/vehicle-reports.test.js frontend/test/application-time.test.js` for the unit run. The HTTP run used `backend/test/step42-auth.integration.test.js` with the isolated loopback fixture. Both browser runs used `backend/test/step42-navigation.browser.test.js` with the locally built same-origin distribution. See `D:/Excluded/CRM/sna-fleet/web-batch-a-20261219/http-daily-final.txt` and browser evidence under `D:/Excluded/CRM/sna-fleet/web-batch-b-browser-20261219/`. The Business Light and Personal Dark dashboard screenshots were inspected. No new schema migration, development database write or physical tracker verification was performed.
+
+### Continuation
+
+Resume Batch B at FLT-07, FLT-13/26/28 and report-scale follow-through for FLT-01. Agree on the eligible fleet and time denominator, alert and overspeed precedence, and attention-state ordering before deriving those metrics. Preserve the existing scoped report budget until larger fleet rollups are measured. Confirm driver attribution across assignment changes, fuel data and calculation rules, and trip category taxonomy before adding policy-dependent outputs. Tracker-specific signals still require authorized samples. Existing AWS, live provider and native-app restrictions remain active. No additional commit is authorized.
+
+### Proposed Batch B commit inventory
+
+
+- `backend/src/routes/alerts.routes.js`
+- `backend/src/services/alert-worker.js`
+- `backend/test/alert-forwarding.test.js`
+- `backend/test/step42-auth.integration.test.js`
+- `backend/test/step42-navigation.browser.test.js`
+- `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`
+- `frontend/src/components/DailyOperations.jsx`
+- `frontend/src/pages/DashboardPage.jsx`
+- `frontend/src/pages/LiveTrackingPage.jsx`
+- `MASTER_PENDING_ITEMS_REGISTER.md`
 - `STEP_43_6_IMPLEMENTATION_PLAN.md`
 
 ## Reference coverage at kickoff

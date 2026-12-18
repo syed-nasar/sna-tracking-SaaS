@@ -1,11 +1,11 @@
 const { createHash, timingSafeEqual } = require("node:crypto");
 const pool = require("../config/db");
-const { contains, point } = require("./alert-geometry");
+const { contains } = require("./alert-geometry");
+const { providerTime, validProviderFix } = require("./vehicle-telemetry");
 const { smtpEnabled } = require("./alert-email");
 const { nativeEnabled } = require("./alert-geofence-sync");
 const validId = n => Number.isSafeInteger(n) && n > 0;
 const finite = n => typeof n === "number" && Number.isFinite(n);
-const time = value => typeof value === "string" && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? Date.parse(value) : NaN;
 const eventTypes = new Map([
   ["deviceOffline","offline"],["deviceOnline","online"],["ignitionOn","ignition_on"],
   ["ignitionOff","ignition_off"],["alarm:lowBattery","low_battery"],["alarm:powerCut","power_disconnected"],
@@ -29,18 +29,19 @@ function normalize(body) {
   const input=event ?? pos;
   const provisional = !event && body?.position === pos && pos?.id === 0;
   if((!validId(input?.id)&&!provisional)||!validId(input?.deviceId)) return null;
-  const occurred=time(event?event.eventTime:pos.serverTime);
+  const occurred=providerTime(event?event.eventTime:pos.serverTime);
   if(!Number.isFinite(occurred)||occurred>Date.now()+60000) return null;
   if(body?.device && body.device.id!==input.deviceId) return null;
   if(pos && pos.deviceId!==input.deviceId) return null;
-  const fix=time(pos?.fixTime ?? pos?.deviceTime);
-  const received=time(pos?.serverTime);
+  const fix=providerTime(pos?.fixTime);
+  const received=providerTime(pos?.serverTime);
+  const communication=providerTime(body?.device?.lastUpdate);
   const type=eventTypes.get(event?.type==="alarm" ? `alarm:${event.attributes?.alarm}` : event?.type);
   if(event && !type) return {ignored:true};
   if(["entry","exit"].includes(type) && !validId(event.geofenceId)) return null;
   if(["entry","exit"].includes(type) && pos?.valid!==true) return null;
   if(event && !["offline","online"].includes(type) && pos && event.positionId!==pos.id) return null;
-  if(!event && (!point([pos.latitude,pos.longitude])||pos.valid!==true||
+  if(!event && (!validProviderFix(pos)||
     !Number.isFinite(fix)||!Number.isFinite(received))) return null;
   return {
     source:event?"event":"position", id:provisional?provisionalPositionId(pos,fix,received):input.id,
@@ -50,7 +51,7 @@ function normalize(body) {
       fence:["entry","exit"].includes(type)?event.geofenceId:null,
       position:event?null:[pos.latitude,pos.longitude],
       speed:!event&&finite(pos.speed)&&pos.speed>=0&&pos.speed<=1000?pos.speed*1.852:null,
-      communication:Number.isFinite(time(body?.device?.lastUpdate))?time(body.device.lastUpdate):null,
+      communication:Number.isFinite(communication)?communication:null,
     },
   };
 }
