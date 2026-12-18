@@ -433,6 +433,22 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   app.get("/api/vehicles/1/installation-history",(_req,res)=>res.json({id:"1",installations:[{identifier:"000101",installedAt:"2026-01-01T10:00:00Z",endedAt:null,status:"current"}]}));
   app.get("/api/vehicles/devices",(_req,res)=>res.json([{id:"12",deviceName:"Courier GPS",uniqueId:"000101",lifecycleStatus:"installed",gpsStatus:"online",vehicleName:"Courier Van",traccarDeviceId:"12"}]));
   app.get("/api/connectivity",(_req,res)=>res.json([]));
+  if(process.env.SNA_FUEL) {
+    let purchases=[];
+    app.get("/api/fuel/vehicles",(_req,res)=>res.json({vehicles:[{id:"1",name:"Courier Van",archived:false}]}));
+    app.get("/api/fuel",(_req,res)=>res.json({rows:purchases,page:1,limit:50,totalRows:purchases.length,
+      totals:purchases.map(r=>({currency:r.currency,litres:r.litres,cost:r.cost,purchases:1}))}));
+    app.post("/api/fuel",(req,res)=>{
+      purchases=[{...req.body,id:"1",revision:1,vehicle:"Courier Van",unitPrice:"250.0000"}];
+      res.status(201).json({id:"1",revision:1});
+    });
+    app.patch("/api/fuel/1",(req,res)=>{
+      purchases=[{...purchases[0],...req.body,revision:2,unitPrice:"243.9024"}];
+      res.json({id:"1",revision:2});
+    });
+    app.get("/api/fuel/1/history",(_req,res)=>res.json({rows:[{revision:2,actorId:"1",recordedAt:"2025-01-01T00:00:00Z",
+      previous:{vehicle_id:"1",filled_on:"2025-01-01",litres:"40.000",cost:"10000.0000",currency:"PKR",notes:"Fixture"}}]}));
+  }
   app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries"}]));
   const assignmentReads=[];
   app.get("/api/fleet/drivers/1/assignments",(req,res)=>{
@@ -627,6 +643,42 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if (process.env.SNA_FUEL) {
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+      await go("/login"); await loginPage(); await seed("tenant");
+      await go("/reports");
+      await wait("fuel navigation", "Boolean(document.querySelector('main a[href=\"/reports/fuel\"]'))");
+      await ev("document.querySelector('main a[href=\"/reports/fuel\"]').click()");
+      const button=text=>"[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+      const has=text=>"document.body.innerText.includes("+JSON.stringify(text)+")";
+      const form="document.querySelector('form[aria-label=\"Fuel purchase form\"]')";
+      const fill=(label,value)=>ev("(()=>{const e=[..."+form+".querySelectorAll('label')].find(l=>l.textContent.startsWith("+JSON.stringify(label)+")).querySelector('input,select,textarea');Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,"+JSON.stringify(value)+");e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()");
+      await wait("vehicle data",has("Courier Van"));
+      await ev(button("Record Fuel Purchase")+".click()");
+      await fill("Purchase vehicle","1");
+      await fill("Litres purchased","40");
+      await fill("Purchase cost","10000");
+      await ev(button("Save Purchase")+".click()");
+      await wait("recorded purchase",has("40 L purchased")+" && "+has("Fuel purchase saved"));
+      await ev(button("Correct")+".click()");
+      await fill("Litres purchased","41");
+      await ev(button("Save Purchase")+".click()");
+      await wait("corrected purchase",has("41 L purchased"));
+      await ev(button("History")+".click()");
+      await wait("correction history",has("40.000 L"));
+      for(const [theme,width,height] of [["light",1440,900],["dark",390,844],["light",768,1024]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(theme)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        await wait("fuel "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(process.env.SNA_FUEL,"fuel-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+      }
+      profiles.tenant={...profiles.tenant,role:"viewer"};
+      await seed("tenant");
+      await go("/reports/fuel");
+      await wait("viewer sees purchases without correction controls",has("Courier Van")+" && !"+has("Record Fuel Purchase")+" && !Boolean("+button("Correct")+")");
+      return;
+    }
     if (process.env.SNA_DRIVER_ACTIVITY) {
       profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
       await go("/login");

@@ -8,7 +8,9 @@ const schemaCheck = `
            ('vehicle_completed_installations','completion_reason'),
            ('gps_devices','customer_managed'),
            ('gps_provisioning_attempts','customer_nonce'),
-           ('gps_provisioning_attempts','correction_started_at')
+           ('gps_provisioning_attempts','correction_started_at'),
+           ('fuel_purchases','revision'),('fuel_purchases','filled_on'),
+           ('fuel_purchase_audit','previous')
   )
   SELECT table_name || '.' || column_name AS missing FROM required_columns r
   WHERE NOT EXISTS (
@@ -17,7 +19,7 @@ const schemaCheck = `
       AND attname=r.column_name AND attnum>0 AND NOT attisdropped
   )
   UNION ALL
-  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx')) required(name)
+  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx'),('fuel_purchases_tenant_date_idx'),('fuel_purchases_vehicle_idx')) required(name)
   WHERE NOT EXISTS (
     SELECT 1 FROM pg_index
     WHERE indexrelid=to_regclass('public.' || required.name) AND indisvalid
@@ -34,12 +36,12 @@ async function run() {
   try {
     const { rows } = await pool.query(schemaCheck);
     if (rows.length) {
-      console.error("Database schema is missing Unified Vehicle Workspace prerequisites:");
+      console.error("Database schema is missing application prerequisites:");
       for (const { missing } of rows) console.error(`  - ${missing}`);
-      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 and 020.");
+      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 021.");
       process.exitCode = 1;
     } else {
-      console.log("Unified Vehicle Workspace database prerequisites verified.");
+      console.log("Application database prerequisites verified.");
     }
   } catch (error) {
     const code = /^[0-9A-Z_]+$/.test(error.code ?? "") ? ` (${error.code})` : "";

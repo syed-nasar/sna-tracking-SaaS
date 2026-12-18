@@ -35,6 +35,7 @@ import { PrintableInvoice } from "./pages/billing/BillingInvoices";
 const LiveTrackingPage = lazy(() => import("./pages/LiveTrackingPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const PlatformDashboard = lazy(() => import("./pages/platform/PlatformDashboard"));
+const FuelPurchasesPage = lazy(() => import("./pages/FuelPurchasesPage"));
 const VehicleReportsPage = lazy(() => import("./pages/VehicleReportsPage"));
 const ResellerWorkspace = lazy(() => import("./pages/ResellerWorkspace"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage"));
@@ -119,6 +120,7 @@ export default function App() {
           <Route path="/users" element={<UserManagementPage />} />
           <Route path="/fleet" element={<FleetOperationsPage />} />
           <Route path="/devices" element={<CustomerDevicesPage />} />
+          <Route path="/reports/fuel" element={<DeferredPage><FuelPurchasesPage /></DeferredPage>} />
           <Route path="/reports" element={<DeferredPage><VehicleReportsPage /></DeferredPage>} />
           <Route path="/alerts" element={<DeferredPage><AlertsPage /></DeferredPage>} />
           <Route path="/notifications" element={<DeferredPage><AlertsPage notifications /></DeferredPage>} />

@@ -78,6 +78,7 @@ app.use("/api/tenant-brand", resellerRoutes.tenant);
 
 app.use("/api/users", userRoutes);
 app.use("/api/fleet", fleetRoutes);
+app.use("/api/fuel", require("./routes/fuel.routes"));
 app.use("/api/connectivity", connectivityRoutes.tenant);
 app.use("/api/billing", billingRoutes.tenant);
 app.use("/api/alerts", alertRoutes.tenant);

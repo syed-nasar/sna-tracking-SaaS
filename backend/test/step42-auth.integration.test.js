@@ -62,6 +62,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/vehicles",require("../src/routes/vehicle-image.routes"));
     app.use("/api/vehicles",require("../src/routes/vehicle.routes"));
     app.use("/api/fleet",require("../src/routes/fleet.routes"));
+    app.use("/api/fuel",require("../src/routes/fuel.routes"));
     app.use("/api/alerts",require("../src/routes/alerts.routes").tenant);
     app.use("/api/telemetry/traccar",require("../src/routes/alerts.routes").source);
     app.use("/api/billing",require("../src/routes/billing.routes").tenant);
@@ -283,6 +284,32 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.ok(Date.parse(history.assignments[0].endedAt)>=Date.parse(history.assignments[0].startedAt));
       await request("/fleet/drivers/"+driver.id+"/assignments",{...personalAuth,expected:403});
       await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:null},expected:204});
+    });
+    await t.test("manual fuel purchases are scoped, exact, audited and safely exported",async()=>{
+      const payload={vehicleId:customerVehicle.id,filledOn:"2025-01-01",litres:"40.125",cost:"10000.25",currency:"PKR",notes:"=1+1"};
+      await request("/fuel",{...viewerAuth,body:payload,expected:403});
+      await request("/fuel",{...personalAuth,body:payload,expected:404});
+      await request("/fuel",{...managerAuth,body:{...payload,cost:"1.001"},expected:400});
+      await request("/fuel",{...managerAuth,body:{...payload,litres:"0"},expected:400});
+      const saved=await request("/fuel",{...managerAuth,body:payload,expected:201});
+      await request("/fuel",{...tenantAuth,body:{...payload,currency:"USD",cost:"15.25"},expected:201});
+      const range="?from=2025-01-01&to=2025-01-01&vehicleId="+customerVehicle.id;
+      const list=await request("/fuel"+range,viewerAuth);
+      assert.equal(list.totalRows,2);
+      assert.deepEqual(list.totals.map(r=>[r.currency,r.litres,r.cost]),[["PKR","40.125","10000.2500"],["USD","40.125","15.2500"]]);
+      assert.equal(list.rows.find(r=>r.id===saved.id).unitPrice,"249.2274");
+      const csv=await request("/fuel/export.csv"+range,viewerAuth);
+      assert.match(csv.toString(),/"'=1[+]1"/);
+      assert.equal((await request("/fuel"+range,personalAuth)).totalRows,0);
+      await request("/fuel/"+saved.id+"/history",{...personalAuth,expected:404});
+      const corrected=await request("/fuel/"+saved.id,{...tenantAuth,method:"PATCH",
+        body:{...payload,litres:"41.000",revision:1}});
+      assert.equal(corrected.revision,2);
+      await request("/fuel/"+saved.id,{...tenantAuth,method:"PATCH",body:{...payload,revision:1},expected:409});
+      const history=await request("/fuel/"+saved.id+"/history",viewerAuth);
+      assert.equal(history.rows[0].previous.litres,"40.125");
+      assert.equal(history.rows[1].previous,null);
+      await request("/fuel?from=2025-01-01&to=2026-12-31",{...tenantAuth,expected:400});
     });
     await t.test("the fleet-day pilot scopes current vehicles to active tenant sessions",async()=>{
       const {prototypeFleetDay}=require("../src/services/vehicle-reports");

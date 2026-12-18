@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Pagination } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -366,6 +367,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
   const Container = vehicleId ? "section" : "main";
   return <Container className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
     <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history." />
+    {!vehicleId && <Link className="control justify-self-start" to="/reports/fuel">Fuel Purchases</Link>}
     <form className={`${panel} grid gap-3`} onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className={field}>Period<select className={control} value={preset} onChange={e=>{setPreset(e.target.value);if(e.target.value!=="custom")setDraft({...draft,...period(e.target.value)});}}>
