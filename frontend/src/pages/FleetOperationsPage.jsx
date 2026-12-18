@@ -163,18 +163,17 @@ function DriverForm({ driver, saving, onSave, onCancel }) {
   );
 }
 
-function AssignmentHistory({ driver, onClose }) {
+function AssignmentHistoryList({ driver, status }) {
   const [records, setRecords] = useState(null);
   const [nextCursor, setNextCursor] = useState(null);
   const [error, setError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
-  const labelId = useId();
   const request = useRef(null);
   const url = `/fleet/drivers/${driver.id}/assignments`;
 
   useEffect(() => {
     const controller = new AbortController();
-    tenantApi.get(url, { signal: controller.signal }).then(({ data }) => {
+    tenantApi.get(url, { params: { status }, signal: controller.signal }).then(({ data }) => {
       if (!controller.signal.aborted) {
         setRecords(data.assignments);
         setNextCursor(data.nextCursor);
@@ -183,7 +182,7 @@ function AssignmentHistory({ driver, onClose }) {
       if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load assignment history.");
     });
     return () => { controller.abort(); request.current?.abort(); };
-  }, [url]);
+  }, [url, status]);
 
   async function loadMore() {
     if (!nextCursor || request.current) return;
@@ -192,7 +191,7 @@ function AssignmentHistory({ driver, onClose }) {
     setLoadingMore(true);
     setError("");
     try {
-      const { data } = await tenantApi.get(url, { params: { before: nextCursor }, signal: controller.signal });
+      const { data } = await tenantApi.get(url, { params: { before: nextCursor, status }, signal: controller.signal });
       if (controller.signal.aborted) return;
       setRecords((current) => [...current, ...data.assignments]);
       setNextCursor(data.nextCursor);
@@ -204,6 +203,25 @@ function AssignmentHistory({ driver, onClose }) {
     }
   }
 
+  return (<>
+    {error && <p role="alert" className="text-negative">{error}</p>}
+    {!records && !error && <StateNotice loading>Loading assignment history…</StateNotice>}
+    {records && <DataTable rows={records} label="Vehicle Assignments" rowHeader="Vehicle" empty={status === "all" ? "No assignments yet." : "No matching assignments."}
+      columns={[
+        ["Vehicle",entry=>entry.vehicleName],
+        ["Started",entry=><time dateTime={entry.startedAt}>{formatTimestamp(entry.startedAt)}</time>],
+        ["Ended",entry=>entry.endedAt ? <time dateTime={entry.endedAt}>{formatTimestamp(entry.endedAt)}</time> : "Current assignment"],
+      ]} />}
+    {nextCursor && <Button disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={loadMore}>
+      {loadingMore ? "Loading assignments…" : "Load More Assignments"}
+    </Button>}
+
+  </>);
+}
+
+function AssignmentHistory({ driver, onClose }) {
+  const labelId = useId();
+  const [status, setStatus] = useState("all");
   return (
     <Modal labelId={labelId} onClose={onClose} placement="end">
       <section className="space-y-3 p-4 sm:p-5">
@@ -211,17 +229,15 @@ function AssignmentHistory({ driver, onClose }) {
           <h3 id={labelId} className="break-words font-semibold">{driver.fullName} assignment history</h3>
           <Button autoFocus onClick={onClose}>Close history</Button>
         </div>
-        {error && <p role="alert" className="text-negative">{error}</p>}
-        {!records && !error && <StateNotice loading>Loading assignment history…</StateNotice>}
-        {records && <DataTable rows={records} label="Vehicle Assignments" rowHeader="Vehicle" empty="No assignments yet."
-          columns={[
-            ["Vehicle",entry=>entry.vehicleName],
-            ["Started",entry=><time dateTime={entry.startedAt}>{formatTimestamp(entry.startedAt)}</time>],
-            ["Ended",entry=>entry.endedAt ? <time dateTime={entry.endedAt}>{formatTimestamp(entry.endedAt)}</time> : "Current assignment"],
-          ]} />}
-        {nextCursor && <Button disabled={loadingMore} aria-busy={loadingMore || undefined} onClick={loadMore}>
-          {loadingMore ? "Loading assignments…" : "Load More Assignments"}
-        </Button>}
+        <label className="block text-sm">
+          Assignment status
+          <select className={field} value={status} onChange={event=>setStatus(event.target.value)}>
+            <option value="all">All assignments</option>
+            <option value="current">Current</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <AssignmentHistoryList key={status} driver={driver} status={status} />
       </section>
     </Modal>
   );

@@ -2,7 +2,7 @@
 
 ## Published checkpoint
 
-The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. Batch B remains active locally.
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. Batch B remains active locally.
 
 ## Baseline and continuation
 
@@ -188,6 +188,18 @@ A rollback-only PostgreSQL EXPLAIN ANALYZE run used the exact fleet scope SQL an
 For coverage above the fixed budget, prefer a tenant/day job with a resumable cursor and shared admission control over independent dashboard requests or rotating the lowest 20 by wall-clock time. Tie checkpoints to day, tenant and verified installation identity. Recheck authorization on reads and discard affected slices after installation changes. Publish the last verified coverage and its timestamp while remaining slices are pending. Select storage and scheduler only after testing installation-heavy, multi-tenant fixture plans and measuring provider load.
 
 Continue FLT-01 with the installation-heavy query plan and separately authorized provider-load measurements before exposing a dashboard endpoint. Continue the independently approved telemetry and alert work only from confirmed provider data and the existing behavior. Await decisions for new driver attribution, fuel inputs, active incidents and trip categorization. Additional commits and pushes require approval.
+
+## Batch B continuation after c711a9f
+
+Business Driver Assignment History now filters all, current or completed assignments through the existing tenant-scoped read endpoint. Filtering uses recorded interval closure before cursor pagination. Changing filters clears the old results and aborts requests from the previous result list. Karachi timestamp formatting and existing role boundaries carry forward. This is an assignment activity view. It makes no claims about who drove a trip, driver performance, fuel usage, or alert resolution.
+
+Fleet reporting remains incomplete. The published prototype has no customer route and leaves the ten-vehicle dashboard snapshot in place. Coverage counting scans matching records. SQL execution measurements of 0.602 ms and 6.124 ms apply only to the synthetic 250- and 5,000-vehicle fixture queries. Those fixtures had no installed trackers and limited other-tenant records. Installation-heavy plans, provider load and end-to-end dashboard scalability remain unverified. Preserve the resumable tenant/day proposal in the preceding section.
+
+The eight-decision package above remains proposed. Fuel is approved at P2 with detailed inputs and manual record scope pending. No existing approved manual fuel record contract or representative sensor mapping was identified. Existing trip history, filters, exports and playback are credited. New editable categories and stable identity remain decision-gated. Continue next with independently supported trip metadata and hardware-proven telemetry, or further driver activity using recorded assignment intervals without inferring trip attribution. Preserve existing alert rules, cooldowns and delivery until active-alert and overspeed policies are settled.
+
+Local inventory covers `backend/src/routes/fleet.routes.js`, `backend/test/step42-auth.integration.test.js`, `frontend/src/pages/FleetOperationsPage.jsx` and this progress document. There is no migration. Further commits require approval.
+
+Targeted Step 42 HTTP verification on a fresh disposable PostgreSQL database passed 9 TAP results in 17.08 s, with zero failures and skips. Assertions cover current and completed intervals, cursor filtering, invalid status, and the existing Personal-account restriction. An initial run on a reused fixture passed the assignment test but failed GPS registration with an identifier conflict (7 passing and 2 failing TAP results including the parent). The fresh run used existing migrations and the cluster was stopped. Frontend production build compiled in 2.24 s. Frontend ESLint, backend syntax and Git whitespace passed. The new selector was not exercised in Chrome in this cycle. No live provider, physical tracker or AWS verification occurred.
 
 ## Reference coverage at kickoff
 

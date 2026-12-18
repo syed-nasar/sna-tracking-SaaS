@@ -190,8 +190,8 @@ router.patch("/drivers/:id/deactivate", write, async (req, res) => {
 
 router.get("/drivers/:id/assignments", async (req, res) => {
   if (!validId(req.params.id)) return invalid(res);
-  const before = req.query.before ?? null;
-  if (before !== null && !validId(before)) return invalid(res);
+  const { before = null, status = "all" } = req.query;
+  if ((before !== null && !validId(before)) || !["all", "current", "completed"].includes(status)) return invalid(res);
   try {
     const params = [req.auth.tenantId, req.params.id];
     const driver = await pool.query("SELECT id FROM drivers WHERE tenant_id = $1 AND id = $2", params);
@@ -201,8 +201,9 @@ router.get("/drivers/:id/assignments", async (req, res) => {
               a.started_at AS "startedAt", a.ended_at AS "endedAt"
        FROM driver_assignments a JOIN vehicles v ON (v.id, v.tenant_id) = (a.vehicle_id, a.tenant_id)
        WHERE a.tenant_id = $1 AND a.driver_id = $2 AND ($3::bigint IS NULL OR a.id < $3)
+         AND ($4 = 'all' OR ($4 = 'current' AND a.ended_at IS NULL) OR ($4 = 'completed' AND a.ended_at IS NOT NULL))
        ORDER BY a.id DESC LIMIT 51`,
-      [...params, before]
+      [...params, before, status]
     );
     const assignments = rows.slice(0, 50);
     return res.json({ assignments, nextCursor: rows.length > 50 ? assignments.at(-1).id : null });
