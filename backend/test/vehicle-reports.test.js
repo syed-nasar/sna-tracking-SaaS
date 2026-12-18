@@ -160,3 +160,91 @@ test("report feedback distinguishes validated zero durations and conditional war
   assert.deepEqual(reportFeedback({...result,zeroDurationIntervals:1,totals:{activeVehicles:1}}),[]);
   assert.match(reportFeedback({...result,vehicles:[verifiedVehicle,{historyAvailable:false}]})[0],/without a verified installation/);
 });
+
+test("the fleet-day pilot bounds large fleets and exposes verified subtotals and failures",async(t)=>{
+  const {prototypeFleetDay}=require("../src/services/vehicle-reports");
+  const now=Date.parse("2026-12-19T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const startTime="2026-12-19T05:00:00.000Z";
+  const endTime="2026-12-19T05:01:00.000Z";
+  const auth={tenantId:"7",userId:"3",tokenVersion:0};
+  const installed_ms=Date.parse("2026-12-19T04:00:00Z");
+  const mappings=Array.from({length:20},(_,index)=>({
+    id:String(index+1),device_id:String(index+100),inventory_id:String(index+50),
+    installation:new Date(installed_ms).toISOString(),installed_ms,fleet_size:250,
+  }));
+  mappings[19].inventory_id=null;
+  let changes=false,queries=0,requests=0,active=0,peak=0;
+  t.mock.method(pool,"query",async(sql,params)=>{
+    assert.match(sql,/v\.tenant_id=\$1 AND v\.archived_at IS NULL/);
+    assert.deepEqual(params,["7","3",0,20]);
+    queries++;
+    return {rows:changes ? mappings.map(row=>({...row,installation:"changed"})) : mappings};
+  });
+  getFixtureReport=async(kind,params)=>{
+    assert.ok(Date.parse(params.from)>installed_ms);
+    assert.equal(Date.parse(params.to),now);
+    assert.ok(Number(params.deviceId)<119);
+    requests++;
+    active++;peak=Math.max(peak,active);
+    try {
+      await Promise.resolve();
+      if(params.deviceId==="100") throw Error("fixture outage");
+      if(params.deviceId==="101") return [];
+      if(params.deviceId==="102") return kind==="route" ? [
+        {...raw(1,startTime),deviceId:999},{...raw(2,endTime),deviceId:999},
+      ] : [];
+      return kind==="route" ? [
+        {...raw(1,startTime),deviceId:params.deviceId},{...raw(2,endTime),deviceId:params.deviceId},
+      ] : [{...trip,deviceId:params.deviceId,startTime,endTime}];
+    } finally {active--;}
+  };
+  const pending=prototypeFleetDay(auth);
+  await assert.rejects(prototypeFleetDay(auth),{status:503});
+  const result=await pending;
+  assert.equal(queries,2);
+  assert.equal(requests,38);
+  assert.equal(peak,2);
+  assert.equal(result.day,"2026-12-19");
+  assert.equal(result.range.from,"2026-12-18T19:00:00.000Z");
+  assert.deepEqual(result.coverage,{totalVehicles:250,inspected:20,budgetSkipped:230,
+    verified:16,noInstallation:1,noValidFix:2,providerUnavailable:1,deadlineSkipped:0,omitted:0});
+  assert.equal(result.observedSubtotal.trips,16);
+  assert.equal(result.observedSubtotal.averageDuration,60);
+  assert.ok(result.observedSubtotal.distance>0);
+  const previous=getFixtureReport;
+  getFixtureReport=(...args)=>{changes=true;return previous(...args);};
+  await assert.rejects(prototypeFleetDay(auth),{status:409});
+});
+
+test("the fleet-day pilot discards oversized responses and stops admitting reads at its deadline",async(t)=>{
+  const {prototypeFleetDay}=require("../src/services/vehicle-reports");
+  const now=Date.parse("2026-12-19T06:00:00Z");
+  const installed_ms=now-3600000;
+  t.mock.method(Date,"now",()=>now);
+  const deadline=new AbortController();
+  const timeout=t.mock.method(AbortSignal,"timeout",ms=>{
+    assert.equal(ms,35000);
+    return deadline.signal;
+  });
+  const rows=Array.from({length:4},(_,index)=>({
+    id:String(index+1),device_id:String(index+100),inventory_id:String(index+50),
+    installation:new Date(installed_ms).toISOString(),installed_ms,fleet_size:4,
+  }));
+  t.mock.method(pool,"query",async()=>({rows}));
+  const requests=[];
+  getFixtureReport=async(kind,{deviceId},signal)=>{
+    requests.push([kind,deviceId]);
+    if(deviceId==="100") return kind==="route" ? Array(40001).fill(null) : [];
+    assert.equal(deviceId,"101");
+    deadline.abort();
+    signal.throwIfAborted();
+  };
+  const result=await prototypeFleetDay({tenantId:"7",userId:"3",tokenVersion:0});
+  assert.equal(timeout.mock.callCount(),1);
+  assert.deepEqual(requests,[["route","100"],["trips","100"],["route","101"],["trips","101"]]);
+  assert.equal(result.coverage.providerUnavailable,2);
+  assert.equal(result.coverage.deadlineSkipped,2);
+  assert.equal(result.coverage.verified,0);
+  assert.equal(result.observedSubtotal,null);
+});

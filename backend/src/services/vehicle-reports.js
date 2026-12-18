@@ -283,6 +283,84 @@ function assemble(dataset,type,filters,paginate=true) {
     range:{from:iso(filters.from),to:iso(filters.to),timezone:filters.timezone}};
 }
 
+// Local pilot for the current Karachi day. Keep it off the dashboard until provider load is measured.
+const FLEET_DAY_LIMIT = 20;
+let fleetDayActive = false;
+
+async function fleetDayScope(auth) {
+  const {rows} = await pool.query(`
+    SELECT v.id, v.traccar_device_id AS device_id, d.id AS inventory_id,
+           v.gps_installed_at::text AS installation,
+           extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms,
+           count(*) OVER()::integer AS fleet_size
+    FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND t.status='active'
+    JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
+      AND u.role IN ('tenant_admin','manager','viewer')
+    LEFT JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id
+      AND d.lifecycle_status='installed'
+    WHERE v.tenant_id=$1 AND v.archived_at IS NULL
+    ORDER BY (d.id IS NOT NULL AND v.gps_installed_at IS NOT NULL) DESC, v.id
+    LIMIT $4`,[auth.tenantId,auth.userId,auth.tokenVersion,FLEET_DAY_LIMIT]);
+  return rows;
+}
+
+async function prototypeFleetDay(auth) {
+  if(fleetDayActive || active>=3) reject(503,"Reporting is busy. Try again in a moment.");
+  fleetDayActive=true;
+  active++;
+  const controller=new AbortController();
+  const deadline=AbortSignal.any([controller.signal,AbortSignal.timeout(35000)]);
+  try {
+    const now=Date.now();
+    const karachiOffset=5*3600000;
+    const from=Math.floor((now+karachiOffset)/DAY)*DAY-karachiOffset;
+    const to=now+1;
+    const day=iso(from+karachiOffset).slice(0,10);
+    const rows=await fleetDayScope(auth);
+    const totalVehicles=rows[0]?.fleet_size ?? 0;
+    const coverage={totalVehicles,inspected:rows.length,budgetSkipped:totalVehicles-rows.length,verified:0,noInstallation:0,noValidFix:0,
+      providerUnavailable:0,deadlineSkipped:0,omitted:0};
+    const trips=[];
+    for(const row of rows) {
+      const installed=Number(row.installed_ms);
+      const start=Math.max(from,Math.floor(installed)+1);
+      if(!eligible(row) || !id(row.device_id) || !Number.isSafeInteger(Number(row.device_id)) || !(start<to)) {
+        coverage.noInstallation++; continue;
+      }
+      if(deadline.aborted) { coverage.deadlineSkipped++; continue; }
+      const window={from:start,to,now,installed,ended:null,day:()=>day};
+      const params={deviceId:row.device_id,from:iso(start),to:iso(to-1)};
+      const results=await Promise.allSettled(["route","trips"].map(kind=>getReport(kind,params,deadline)));
+      if(results.some(result=>result.status!=="fulfilled" || !Array.isArray(result.value))) {
+        coverage.providerUnavailable++; continue;
+      }
+      const [route,tripRows]=results.map(result=>result.value);
+      if(route.length>MAX_POINTS || tripRows.length>MAX_RECORDS) {
+        coverage.providerUnavailable++; continue;
+      }
+      const normalized=normalize(row,window,route,tripRows,[]);
+      coverage.omitted+=normalized.omitted;
+      if(!route.some(raw=>point(raw,window,row.device_id))) { coverage.noValidFix++; continue; }
+      coverage.verified++;
+      trips.push(...normalized.trips);
+      if(trips.length>MAX_RECORDS) reject(413,"Too many report rows. Narrow your filters.");
+    }
+    const current=await fleetDayScope(auth);
+    if(JSON.stringify(current)!==JSON.stringify(rows)) reject(409,"Vehicle access changed while loading the report. Refresh and try again.");
+    const metrics=summary(trips,[]);
+    return {
+      day,range:{from:iso(from),to:iso(to),timezone:"Asia/Karachi"},coverage,
+      // A successful provider response alone does not prove complete observation for the day.
+      observedSubtotal:coverage.verified ? {
+        trips:metrics.trips,distance:metrics.distance,averageDuration:metrics.averageDuration,
+        partialDistance:metrics.partialDistance,
+      } : null,
+    };
+  } finally {
+    controller.abort(); active--; fleetDayActive=false;
+  }
+}
+
 async function recentRoute(auth, id) {
   if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) reject(400,"Invalid vehicle ID.");
   if (active >= 3) reject(503,"Reporting is busy. Try again in a moment.");
@@ -315,4 +393,4 @@ async function recentRoute(auth, id) {
   }
 }
 
-module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute};
+module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute,prototypeFleetDay};

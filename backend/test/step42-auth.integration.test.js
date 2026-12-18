@@ -269,7 +269,28 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal(current.groupName,"Updated group");
       assert.equal(current.driverName,"Updated driver");
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:null},expected:204});
+      const history=await request("/fleet/drivers/"+driver.id+"/assignments",tenantAuth);
+      assert.equal(history.assignments.length,1);
+      assert.equal(String(history.assignments[0].vehicleId),String(customerVehicle.id));
+      assert.ok(Date.parse(history.assignments[0].endedAt)>=Date.parse(history.assignments[0].startedAt));
+      await request("/fleet/drivers/"+driver.id+"/assignments",{...personalAuth,expected:403});
       await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:null},expected:204});
+    });
+    await t.test("the fleet-day pilot scopes current vehicles to active tenant sessions",async()=>{
+      const {prototypeFleetDay}=require("../src/services/vehicle-reports");
+      const fixture=await account("fleet-pilot",a,"business");
+      const foreign=await account("fleet-foreign",b,"business");
+      await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Current'),($2,'Foreign')",[fixture.id,foreign.id]);
+      await db("INSERT INTO vehicles(tenant_id,name,archived_at) VALUES($1,'Archived',now())",[fixture.id]);
+      const user=await db("SELECT id,token_version FROM users WHERE tenant_id=$1",[fixture.id]);
+      const auth={tenantId:fixture.id,userId:user.id,tokenVersion:user.token_version};
+      const scoped=await prototypeFleetDay(auth);
+      assert.equal(scoped.coverage.totalVehicles,1);
+      assert.equal(scoped.coverage.noInstallation,1);
+      assert.equal(scoped.observedSubtotal,null);
+      const unauthorized=await prototypeFleetDay({...auth,tenantId:foreign.id});
+      assert.equal(unauthorized.coverage.totalVehicles,0);
+      assert.equal(unauthorized.observedSubtotal,null);
     });
     await t.test("customer alert writes, report eligibility and billing permission boundaries",async()=>{
       const payload={name:"Fixture alert",type:"overspeed",severity:"warning",enabled:true,inApp:true,email:false,cooldown:10,threshold:50,vehicleId:customerVehicle.id};
