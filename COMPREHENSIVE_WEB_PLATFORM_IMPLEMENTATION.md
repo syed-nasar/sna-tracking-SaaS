@@ -2,7 +2,7 @@
 
 ## Published checkpoint
 
-The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. Batch B is active locally.
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. Batch B remains active locally.
 
 ## Baseline and continuation
 
@@ -79,7 +79,7 @@ Evidence locations are `D:/Excluded/CRM/sna-fleet/web-batch-a-20261219/` for HTT
 
 ## Batch B checkpoint – daily operations and forwarding
 
-The published base is a59e3507af036f6d24f8c9f9bf56372c7266df6e. This follow-on is locally verified and unstaged. Scope covers FLT-01, FLT-04, FLT-06, FLT-13 and the customer timestamp refinement. Register statuses preserve the broader pending requirements.
+The published base is a59e3507af036f6d24f8c9f9bf56372c7266df6e. This follow-on is locally verified and published in 128674dbe8e314db18f91bff07a807662089a98d. Scope covers FLT-01, FLT-04, FLT-06, FLT-13 and the customer timestamp refinement. Register statuses preserve the broader pending requirements.
 
 - The Business and Personal dashboards show a scoped Asia/Karachi day of recorded alert events with up to five recent entries linked to existing alert detail. The count is a count of stored events, independent of notification readership and trip telemetry availability.
 - The on-demand trip snapshot reuses the existing verified Reports engine for current vehicles with recorded GPS installations. It displays verified trip count, GPS-derived distance and the same verified-trip duration average. It indicates report coverage and missing data. Above the existing ten-vehicle report limit the dashboard directs the customer to Reports and does not silently sample the fleet. Opening the dashboard does not start historical provider requests.
@@ -100,7 +100,7 @@ Use `node --experimental-test-isolation=none --test backend/test/alert-forwardin
 
 Resume Batch B at FLT-07, FLT-13/26/28 and report-scale follow-through for FLT-01. Agree on the eligible fleet and time denominator, alert and overspeed precedence, and attention-state ordering before deriving those metrics. Preserve the existing scoped report budget until larger fleet rollups are measured. Confirm driver attribution across assignment changes, fuel data and calculation rules, and trip category taxonomy before adding policy-dependent outputs. Tracker-specific signals still require authorized samples. Existing AWS, live provider and native-app restrictions remain active. No additional commit is authorized.
 
-### Proposed Batch B commit inventory
+### Published Batch B commit inventory
 
 
 - `backend/src/routes/alerts.routes.js`
@@ -114,6 +114,36 @@ Resume Batch B at FLT-07, FLT-13/26/28 and report-scale follow-through for FLT-0
 - `frontend/src/pages/LiveTrackingPage.jsx`
 - `MASTER_PENDING_ITEMS_REGISTER.md`
 - `STEP_43_6_IMPLEMENTATION_PLAN.md`
+
+## Batch B continuation on 19 December 2026
+
+- Business and Personal dashboards and the Vehicle Workspace reuse the existing vehicle allocation read. Capacity utilization is nonarchived vehicles divided by positive allocated slots. A zero allocation or absent limit receives a text state, and overages above a positive limit remain visible. This display does not change billing or activation.
+- The Business tracking roster offers Recorded alerts first. It uses the existing authenticated tenant alert history for the current Karachi day, separately for critical and warning severity. Within each severity newer qualifying events lead, and ties preserve roster order. Only events after the current installation timestamp qualify. Historical activity does not imply an incident is still active. Offline and stale GPS keep their existing independent indicators. If either result is paginated or unavailable, the roster retains its ordinary order and explains the limitation. No change to event generation, cooldown, notification delivery, alert status, thresholds or backend permissions.
+- FLT-01 retains the ten-vehicle dashboard trip snapshot. The interactive report engine has a shared concurrency cap and per-request vehicle and installation window budgets. Splitting a dashboard load into many requests would multiply provider work and can produce misleading partial totals. In Step 43.6.1, prototype a bounded per-tenant Karachi-day rollup using the existing verified Reports definitions and installation rechecks, with a hard provider concurrency budget, explicit eligible/verified counts and last successful coverage, and a tenant-safe key and invalidation plan. Baseline and load-test at the Step 44 performance gate before raising any budget. Credit accepted numbers and show coverage or unavailable when work cannot finish. Persistence is a separate design decision supported by measurements.
+- FLT-07 decisions remain open. One option is the share of eligible vehicles with verified activity on a Karachi calendar day, showing observed and eligible vehicle counts and marking insufficient coverage unavailable. Another is verified moving time divided by verified observation time in that day, excluding unknown and long gaps, with coverage shown separately. These answer different questions. Confirm denominator, eligible installations and vehicle population, minimum observation and gap thresholds, and whether reporting occurs on partial days before selecting a KPI.
+- Continue FLT-13/26/28 with recorded-severity ordering credited. Active alert and overspeed precedence, any escalation rules, and weighting of stale or unavailable telemetry remain policy decisions. Credit existing trusted trip and playback behavior. New editable trip categories require a taxonomy and stable trip identity. Driver attribution across transfers, driver scoring weights, measured versus estimated fuel inputs, further tracker capability evidence, billing quantity, location-sharing policy and catalog licensing remain separate gates. Continue independent read-only or already approved work without redefining those policies.
+
+### Local changed-file inventory
+
+- `backend/test/step42-navigation.browser.test.js`
+- `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`
+- `MASTER_PENDING_ITEMS_REGISTER.md`
+- `frontend/src/components/VehicleCapacity.jsx`
+- `frontend/src/components/vehicle-capacity.js`
+- `frontend/src/pages/DashboardPage.jsx`
+- `frontend/src/pages/LiveTrackingPage.jsx`
+- `frontend/src/pages/VehicleWorkspace.jsx`
+- `frontend/src/pages/WorkspaceGps.jsx`
+- `frontend/src/pages/vehicle-attention.js`
+- `frontend/test/operational-roster.test.js`
+
+No migration or runtime backend source change in this slice. No extra commit is authorized.
+
+### Local verification
+
+- Targeted units (operational roster, tracking data, application time) passed 10/10 with zero skips in 0.076 s.
+- Same-origin Chrome fixture passed 1/1 with zero skips in 4.12 s. It verifies Business Light and Personal Dark dashboards, vehicle capacity, bounded trip loading, independent alert availability and recorded-alert ordering with a pagination fallback.
+- Production and fixture builds passed (2.26 s and 2.32 s Vite compilation), as did frontend ESLint, browser harness syntax and Git whitespace checks. Fixture output is under `D:/Excluded/CRM/sna-fleet/web-batch-b-roster-20261219/`. Physical trackers, a live provider, isolated PostgreSQL tests for this frontend-only slice and the complete baseline regression were outside this run. The published checkpoint retains its prior disposable PostgreSQL results.
 
 ## Reference coverage at kickoff
 

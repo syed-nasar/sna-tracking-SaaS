@@ -12,6 +12,7 @@ import { MetricCard, RefreshButton, SearchField, StateNotice, StatusBadge } from
 import { Pagination, Panel, SectionHeading } from "../components/EnterpriseUi";
 import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
+import VehicleCapacity from "../components/VehicleCapacity";
 import DailyOperations from "../components/DailyOperations";
 import TenantLayout from "../components/TenantLayout";
 import { tenantApi } from "../services/api";
@@ -175,6 +176,7 @@ export default function DashboardPage() {
           </div>}
         </Panel>
       </div>
+      <VehicleCapacity key={JSON.stringify([session?.profile?.tenantId,session?.profile?.id,lastRefresh])} />
       <DailyOperations key={JSON.stringify([session?.profile?.tenantId,session?.profile?.id,lastRefresh])}
         vehicles={vehicles} vehicleListReady={!loading && !error} personal={personal} />
     </main>

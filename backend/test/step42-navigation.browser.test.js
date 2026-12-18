@@ -147,7 +147,13 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     fences.splice(index,1);res.sendStatus(204);
   });
   app.get("/api/alerts/daily-summary",(req,res)=>res.json({day:req.query.day,total:2,items:[{id:"1",severity:"warning",vehicle_name:"Courier Van",message:"Daily alert fixture",occurred_at:"2026-12-18T19:00:00.000Z"}]}));
-  app.get("/api/alerts/history",(_req,res)=>res.json({items:[]}));
+  let attentionOverflow=false;
+  app.get("/api/alerts/history",(req,res)=>{
+    if (!process.env.SNA_BATCH_B || !req.query.until) return res.json({items:[]});
+    return res.json({items:req.query.severity==="critical" ? [{vehicle_id:"101",severity:"critical",
+      occurred_at:new Date(Math.max(Date.now()-1000,Date.parse(req.query.from))).toISOString()}] : [],
+      next:attentionOverflow ? "1" : null});
+  });
   let rejectAlertDetail=false;
   app.get("/api/alerts/history/1",(_req,res)=>rejectAlertDetail?res.status(503).json({message:"Alert details temporarily unavailable."}):res.json({message:"Fixture Alert",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T00:00:00Z"}));
   app.get("/api/reseller/inventory",(_req,res)=>res.json({items:inventoryDevice ? [
@@ -368,6 +374,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const trackingRows=()=>Array.from({length:mapFixtureCount},(_,i)=>({
     id:String(i+100),name:i===0?"Tracking Fixture Van With a Long Display Name":i===1?"Offline Fixture":"Tracking Vehicle "+i,
     registrationNumber:"MAP-"+i,make:"Fixture",model:"Vehicle",status:"active",traccarDeviceId:i===2?null:String(i+200),
+    gpsInstalledAt:process.env.SNA_BATCH_B?new Date(Date.now()-3600000).toISOString():undefined,
     imageUrl:i===0?"/vehicle-images/test.png":null,gpsStatus:i===1?"offline":i===2||i===4?"unknown":"online",groupId:i%2?"1":null,groupName:i%2?"Dispatch":null,
   }));
   app.get("/api/reports/vehicles/1/recent-route",(_req,res)=>{
@@ -622,6 +629,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await seed("tenant");
         await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
         await go("/dashboard");
+        await wait("vehicle capacity percentage",`document.querySelector('[aria-label="Vehicle capacity"]')?.innerText.includes("40%")`);
+        assert.equal(await ev(`document.querySelectorAll('[aria-label="Vehicle capacity"]').length`),1);
         await wait("daily alert",panel+"?.innerText.includes('Recorded Alerts (2)')");
         await wait("trip snapshot ready",`!!(${load})`);
         assert.equal(reportRequests.length,initialReports+(role==="personal"?1:0),"dashboard makes no automatic provider report request");
@@ -638,10 +647,30 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         }
         await ev(`(()=>{const control=document.querySelector('select[aria-label="Color theme"]'); control.value='${theme}';control.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         await wait("dashboard theme and width",`document.documentElement.dataset.theme==='${theme}' && document.documentElement.scrollWidth<=${width}`);
-        await ev(panel+".scrollIntoView({block:'start'})");
+        await ev(panel+".scrollIntoView({block:'start',behavior:'instant'})");
+        await ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
         const {data}=await cdp("Page.captureScreenshot",{format:"png"});
         fs.writeFileSync(path.join(process.env.SNA_BATCH_B,`daily-operations-${role}-${theme}.png`),Buffer.from(data,"base64"));
       }
+      profiles.tenant={...profiles.tenant,customerType:"business"};
+      customerVehicleMode="tracking";
+      await seed("tenant");
+      await cdp("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await go("/tracking");
+      const chooseOrder = value=>ev(`(()=>{const form=document.querySelector(".tracking-roster-filters");
+        form.open=true;
+        const select=[...form.querySelectorAll("select")].find(el=>el.querySelector('option[value="alerts"]'));
+        select.value='${value}'; select.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      const roster="document.querySelector('.tracking-roster-scroll')";
+      await wait("tracking vehicles ready",roster+"?.innerText.includes('Offline Fixture')");
+      await chooseOrder("alerts");
+      await wait("critical alert ranks before a vehicle without alerts",
+        roster+"?.innerText.trim().startsWith('Offline Fixture')");
+      await chooseOrder("default");
+      attentionOverflow=true;
+      await chooseOrder("alerts");
+      await wait("partial alert history cannot order roster",
+        "document.body.innerText.includes('Too many alerts to order the roster') && "+roster+"?.innerText.trim().startsWith('Tracking Fixture Van')");
       return;
     }
     if (process.env.SNA_UVW) {

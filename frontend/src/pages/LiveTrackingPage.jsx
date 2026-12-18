@@ -18,7 +18,9 @@ import { Pagination } from "../components/EnterpriseUi";
 import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
 import RouteArrows from "../components/RouteArrows";
 import useViewportScrollLock from "../components/use-viewport-scroll-lock";
+import { applicationDay, applicationDayBoundary } from "../services/application-time";
 import { tenantApi } from "../services/api";
+import { orderByRecordedAlerts } from "./vehicle-attention";
 import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, ignitionState, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
 
@@ -314,6 +316,8 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const [installation,setInstallation] = useState("");
   const [availability,setAvailability] = useState("");
   const [speedFilters,setSpeedFilters] = useState({minimum:"",maximum:"",fastestFirst:false});
+  const [attentionFirst,setAttentionFirst] = useState(false);
+  const [attention,setAttention] = useState(null);
   const [offset,setOffset] = useState(0);
   const [listOpen,setListOpen] = useState(!vehicleId);
   const [selection,setSelectedId] = useState(null);
@@ -341,6 +345,25 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
     const timer = setInterval(()=>setClock(Date.now()),5000);
     return ()=>clearInterval(timer);
   },[]);
+
+  const attentionDay = applicationDay(clock);
+  useEffect(() => {
+    if (!attentionFirst) return;
+    const controller = new AbortController();
+    const from = applicationDayBoundary(attentionDay);
+    const until = applicationDayBoundary(attentionDay, 1);
+    Promise.all(["critical", "warning"].map(severity =>
+      tenantApi.get("/alerts/history", { params: { severity, from, until }, signal: controller.signal })
+    )).then(responses => {
+      if (controller.signal.aborted) return;
+      const complete = responses.every(({data}) => data.next == null && Array.isArray(data.items));
+      setAttention({day:attentionDay, status:complete ? "ready" : "limited",
+        events:complete ? responses.flatMap(({data})=>data.items) : []});
+    }).catch(() => {
+      if (!controller.signal.aborted) setAttention({day:attentionDay,status:"unavailable"});
+    });
+    return () => controller.abort();
+  }, [attentionFirst, attentionDay, lastSuccess]);
 
   const fencesRequested = fenceMode === "all" || (fenceMode === "selected" && selectedId != null);
   const shouldLoadFences = fencesRequested && fenceState?.revision !== fenceRevision;
@@ -412,8 +435,11 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const {minimum,maximum,fastestFirst} = speedFilters;
   const invalidRange = [minimum,maximum].some(value=>value!=="" && (!Number.isFinite(Number(value)) || Number(value)<0)) ||
     (minimum!=="" && maximum!=="" && Number(minimum)>Number(maximum));
-  const filtered = positionUnavailable || invalidRange || (minimum==="" && maximum==="" && !fastestFirst)
+  const speedMatches = positionUnavailable || invalidRange || (minimum==="" && maximum==="" && !fastestFirst)
     ? matching : filterAndSortBySpeed(matching,speedFilters,clock);
+  const attentionResult = attention?.day === attentionDay ? attention : null;
+  const filtered = attentionFirst && attentionResult?.status === "ready"
+    ? orderByRecordedAlerts(speedMatches, attentionResult.events, clock) : speedMatches;
   const start = Math.min(offset,Math.max(0,(Math.ceil(filtered.length/PAGE_SIZE)-1)*PAGE_SIZE));
   const pageVehicles = filtered.slice(start,start+PAGE_SIZE);
   const selected = vehicles.find(vehicle=>vehicle.id===selectedId);
@@ -441,7 +467,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const title = personal?"My Vehicle Tracking":"Live Fleet Tracking";
   const roster = personal?"My Vehicles":"Fleet Vehicles";
   const filterCount = [activeGroup,gps,availability,installation,minimum || maximum].filter(Boolean).length;
-  const filtersActive = Boolean(query||filterCount||fastestFirst);
+  const filtersActive = Boolean(query||filterCount||fastestFirst||attentionFirst);
   const mapEmpty = positionUnavailable ? "GPS positions are unavailable."
     : !vehicles.length ? "No vehicles are available for tracking."
     : !vehicles.some(installed) ? "No vehicles have GPS installed."
@@ -457,7 +483,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   }
 
   function clearFilters() {
-    setSearch("");setGroup("");setGps("");setInstallation("");setAvailability("");setSpeedFilters({minimum:"",maximum:"",fastestFirst:false});setOffset(0);
+    setSearch("");setGroup("");setGps("");setInstallation("");setAvailability("");setSpeedFilters({minimum:"",maximum:"",fastestFirst:false});setAttentionFirst(false);setAttention(null);setOffset(0);
   }
 
   function filter(set) {
@@ -505,12 +531,23 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
                   onChange={event=>filter(setSpeedFilters)({...speedFilters,[bound]:event.target.value})} />
               </label>)}
               {invalidRange&&<p role="status">Enter a non-negative speed range with the minimum at or below the maximum.</p>}
-              <label>Roster order<select className="field-control" value={fastestFirst?"speed":"default"} onChange={event=>filter(setSpeedFilters)({...speedFilters,fastestFirst:event.target.value==="speed"})}>
-                <option value="default">Default order</option><option value="speed">Fastest first</option>
+              <label>Roster order<select className="field-control" value={attentionFirst ? "alerts" : fastestFirst ? "speed" : "default"} onChange={event=>{
+                const order=event.target.value;
+                setAttention(null);
+                setAttentionFirst(order==="alerts");
+                filter(setSpeedFilters)({...speedFilters,fastestFirst:order==="speed"});
+              }}>
+                <option value="default">Default order</option><option value="speed">Fastest first</option><option value="alerts">Recorded alerts first</option>
               </select></label>
             </div></details>}
             {filtersActive && <Button onClick={clearFilters}>Clear Filters</Button>}
           </div>
+          {attentionFirst && <p className="text-sm text-muted" role="status">{
+            !attentionResult ? "Loading today's alerts?" :
+              attentionResult.status === "limited" ? "Too many alerts to order the roster. Review Alerts for the full history." :
+              attentionResult.status === "unavailable" ? "Alert ordering is unavailable. Use Refresh to retry." :
+              "Today?s recorded critical alerts first, then warnings. GPS status is shown separately."
+          }</p>}
           <div className="tracking-roster-scroll" tabIndex={0} role="region" aria-label="Scrollable Vehicle Roster">
             {busy&&!loaded ? <StateNotice loading>Loading vehicles…</StateNotice> : !loaded&&error ? <StateNotice>Unable to display vehicles. Use Refresh to retry.</StateNotice> :
               !filtered.length ? <StateNotice>{filtersActive?"No vehicles match your search or filters.":personal?

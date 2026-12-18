@@ -9,7 +9,8 @@ import { formatTimestamp } from "../components/design-system-format";
 import { TrackingWorkspace } from "./LiveTrackingPage";
 import { ReportWorkspace } from "./VehicleReportsPage";
 import { Timeline } from "./AlertsPage";
-import WorkspaceGps, {InstallationHistory,VehicleCapacity} from "./WorkspaceGps";
+import VehicleCapacity from "../components/VehicleCapacity";
+import WorkspaceGps, {InstallationHistory} from "./WorkspaceGps";
 
 const sections = {overview:"Overview", tracking:"Live Tracking", playback:"Trips & Playback", gps:"GPS Device", history:"Installation History", alerts:"Alerts"};
 
