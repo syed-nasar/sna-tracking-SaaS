@@ -47,18 +47,18 @@ The register has **161 rows**, comprising 119 retained references and 42 from th
 
 | Status | Rows |
 |---|---:|
-| Open | 34 |
+| Open | 30 |
 | Deferred | 17 |
-| Partially implemented | 32 |
+| Partially implemented | 27 |
 | Implemented — verification pending | 2 |
-| Implemented — acceptance pending | 0 |
+| Implemented — acceptance pending | 10 |
 | Blocked | 2 |
 | Closed — accepted | 21 |
 | Closed — not a defect | 2 |
 | Requires reconciliation | 26 |
 | Implemented | 3 |
 | Approved — Pending Implementation | 1 |
-| Missing | 17 |
+| Missing | 16 |
 | Requires investigation | 4 |
 
 ### Register maintenance
@@ -262,7 +262,7 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 | FLT-27 | Speed-based filtering | Missing | Existing roster filters are group, connectivity, installation and position; no speed filter or direct test found. GS05, FLT-26. | Define speed ranges, units, zero and stale/unknown treatment. | P2 / B |
 | FLT-28 | Needs-attention-first sorting | Missing | Tracking roster filters and pages results; no dedicated attention ranking or direct tests. UX12, FLT-26. | Define operational ordering and stable ties; avoid ranking unsupported fields as incidents. | P2 / B |
 | FLT-29 | Fastest-first sorting | Missing | Live Tracking displays reported speed without dedicated ranking or direct tests. FLT-27, FLT-28. | Define fresh numeric sort, stable ties and missing placement independently of violations. | P2 / B |
-| FLT-30 | Live route trails with arrows | Missing | Historical route playback and live point direction exist; Chrome covers those separately. No live trail feature or direct tests. UX17, UX18, FLT-16, FLT-23. | Define bounded trail window, gaps, scope, rendering and refresh load without interpolation across known gaps. | P2 / B |
+| FLT-30 | Live route trails with arrows | Implemented — acceptance pending | Scoped 10-minute backfill, up to 40 fixes, guarded merging and directional arrows. Browser fixture and unit verification. UX17, UX18, FLT-16, FLT-23. | Verify actual reporting cadence and map presentation in combined demo acceptance. | P2 / B |
 | FLT-31 | Time-based sharing expiry | Missing | Existing login/invitation expiry is separate. No share-link expiry or direct tests. FLT-10, FLT-32. | Define bounded TTL, UTC deadlines and server-side expiry enforcement. | P1 / D |
 | FLT-32 | Current-trip-based sharing expiry | Missing | Historical trip reconstruction is adjacent, not a real-time trip-end contract. No direct tests. FLT-10, FLT-31. | Validate real-time end detection, stale/unknown behavior and an absolute fallback TTL. | P2 / D |
 | FLT-33 | PIN-protected tracking links | Missing | No share-link PIN workflow or direct tests. FLT-10; separate from FLT-09. | Define optional PIN, secure storage and attempt rate limits with abuse monitoring. | P2 / D |
@@ -310,20 +310,22 @@ UI-IMP-10 retains historical acceptance of the read-only self-role UI. The repor
 
 | Reference | Status | Placement / priority | Evidence, dependency and acceptance |
 |---|---|---|---|
-| UVW-01 | Open | Step 43.6 candidate, proposed P1 | Unified vehicle-centric workspace for Business/Personal, with overview, create/edit, live tracking, GPS details/IMEI/replacement/transfer, trips and playback, alerts/geofences, history and reports/telemetry. Assess Business driver/group support. Retain fleet-wide workflows; reuse APIs. FLT-02/14–17/23/30. |
-| UVW-02 | Open | Step 43.6 candidate, proposed P1 | Support authorized customer GPS registration within capacity. Candidate provision through existing Traccar services; verify global uniqueness, isolation and safe retries. UVW-05/06, MIG-02, migration 017. |
-| UVW-03 | Open | Step 43.6 candidate, proposed P1 | Customer correction of wrong IMEI and separate faulty hardware replacement on existing vehicles. Preserve auditable history and reject conflicting cross-customer identifiers. UVW-04/05. |
-| UVW-04 | Partially implemented | Step 43.6 candidate, proposed P1 | Preserve authorized trips, playback and alerts through replacement. Current reports enforce the current install boundary; recover historical installation windows with ownership/retention checks. UVW-03/09 and FLT-23. |
-| UVW-05 | Partially implemented | Step 43.6 candidate, proposed P1 | Confirmed provider authorizes monthly tracked-vehicle capacity; customers manage within it. Existing licensing warns only. Enforce concurrent cap atomically server-side; at 100 of 100 block an additional activation. Replacement/transfer uses the existing entitlement. UVW-08/10. |
-| UVW-06 | Partially implemented | Step 43.6 candidate, proposed P1 | Existing provider-managed inventory remains; add customer-managed registration/replacement side by side when scope and permissions are approved. Verify configuration and tenant/reseller boundaries. UVW-02/03. |
-| UVW-07 | Open | Step 43.6 candidate, proposed P2 | Show authorized, used and remaining capacity derived from server-side entitlement rules. UVW-05. |
-| UVW-08 | Partially implemented | Step 43.6 candidate, proposed P1 | Option A approved as business policy. Customer may move tracker and entitlement independently without paying for another slot. Reuse Move Installation where appropriate; verify role, atomicity, capacity, transfer audit and history. UVW-09. |
-| UVW-09 | Partially implemented | Step 43.6 candidate, proposed P1 | Existing trust cutoffs prevent previous installs entering a new window. Preserve old trips on original vehicle and new history from new install, plus device transfer audit and no cross-vehicle contamination. UVW-04/08. |
-| UVW-10 | Partially implemented | Step 43.6 candidate, proposed P1 | Reconcile existing subscription/licensing and monthly charges per tracked vehicle. Provider authorizes capacity and tracks charges; customer manages devices within it. Corrections, replacements and transfers do not consume new slots. No approved prices. UVW-05/08; migration 013. |
+| UVW-01 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Business and Personal workspace includes overview, editing, GPS registration/correction, live tracking, scoped playback, alerts and installation history. Archived vehicles remain accessible in the separate directory. Fleet-wide workflows retained. |
+| UVW-02 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Authorized customers queue registration for previously unassigned identifiers. Global case-insensitive local uniqueness, provider discovery, durable retries and tenant/reseller fences protect existing identities. Physical device ownership is outside this model. |
+| UVW-03 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Identifier correction creates a distinct provider identity for the same hardware and swaps only the expected vehicle and installation after durable provisioning. Allocated-device replacement remains a separate action. Both retain interval and audit records. |
+| UVW-04 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Trusted completed windows retain authorized trips/playback after replacement, transfer or archive. Alerts preserve original vehicle association. Earlier unverifiable intervals remain unreconstructed. |
+| UVW-05 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Provider-configured total vehicle allocation counts vehicles with and without GPS. The creation transaction locks by tenant. Archive releases capacity. GPS actions use no separate quota. Preserve legacy or uncapped terms and existing vehicles above a new limit. |
+| UVW-06 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Customer-managed provisioning works alongside provider-managed inventory. Existing allocations cannot be claimed by identifier. The worker revalidates tenant, reseller and role before the provider operation and finalization. |
+| UVW-07 | Implemented — acceptance pending | Authorized local workspace, proposed P2 | Workspace displays authorized, utilized and available vehicle slots using existing plan terms and nonarchived vehicle totals. Customers cannot change their allocation. |
+| UVW-08 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Authorized customers move allocated trackers between active vehicles in the same tenant. No vehicle slot change occurs. The original installation interval is closed and its reports remain scoped. |
+| UVW-09 | Implemented — acceptance pending | Authorized local workspace, proposed P1 | Current and completed intervals use tenant, vehicle, provider identity and fix/receipt bounds. The history view lists available identifiers, Karachi dates and completion reasons. Unsupported historical reconstruction remains excluded. |
+| UVW-10 | Partially implemented | Step 43.6 candidate, proposed P1 | Reconcile existing subscription/licensing and monthly charges per tracked vehicle. Provider authorizes the total vehicle allocation. Existing invoice calculation remains in place. GPS actions never consume another vehicle slot. No approved prices. UVW-05/08; migration 013. |
 | UVW-11 | Deferred | Separate owner approval | Advanced mid-cycle pricing is optional. No mandatory proration, device billing anniversaries or complex automated adjustments. Preserve existing billing behavior. |
 | UVW-12 | Deferred | Separate owner approval | Advanced subscription automation is optional. No new payment gateway, payment automation or suspension policy without approval. Preserve existing functionality and unresolved conversion scope. |
 
-Product Owner sequencing decision (18 December 2026): Unified Vehicle Workspace and associated map refinement are the next development priorities after the TZ-01 AWS release and Product Owner acceptance checkpoint. Detailed Step 43.6 sequencing remains subject to dependency review and separate implementation authorization.
+The Product Owner authorized immediate local development of Unified Vehicle Workspace and associated map refinement. TZ-01 remains locally verified and its AWS rollout is deferred for a combined release and consolidated Product Owner acceptance after the workspace is complete and verified. The existing AWS demo remains in service. Bidirectional GPS migration, remaining Step 43.6 workstreams and AutoTel remain on hold. [Local workspace scope and evidence](UNIFIED_VEHICLE_WORKSPACE_EVIDENCE.md).
+
+The Product Owner approved capacity based on all nonarchived vehicles, including vehicles without GPS. The provider controls the allocation through existing plan terms. Authorized customers may self-register unassigned identifiers and correct identifiers without individual approval. GPS actions use no separate quota. Preserve tenant and reseller isolation, global uniqueness, provider inventory and historical boundaries. Combined TZ-01 and workspace deployment remains on hold pending local verification and separate release approval.
 
 ### Bidirectional GPS migration
 

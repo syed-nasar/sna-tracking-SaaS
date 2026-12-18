@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { useSearchParams } from "react-router-dom";
 import CustomerVehicleCard from "../components/CustomerVehicleCard";
 import { formatCount } from "../components/design-system-format";
 import CustomerPageHeader from "../components/CustomerPageHeader";
@@ -73,7 +75,12 @@ function FormField({
   );
 }
 
+const VehicleWorkspace = lazy(() => import("./VehicleWorkspace"));
+
 export default function VehiclesPage() {
+  const [location, setLocation] = useSearchParams();
+  const workspaceId = location.get("vehicle");
+  const archived = location.get("archive")==="1";
   const brand = useBrand();
   const supportName = brand?.display_name || "SNA Technologies";
   const { session } = useAuth();
@@ -149,7 +156,7 @@ export default function VehiclesPage() {
   const loadVehicles = useCallback(async (signal) => {
     try {
       const response = await tenantApi.get(
-        "/vehicles", { signal }
+        "/vehicles", { signal,params:archived ? {archive:"1"} : undefined }
       );
 
       if (!Array.isArray(response.data)) {
@@ -172,7 +179,7 @@ export default function VehiclesPage() {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [archived]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -200,6 +207,7 @@ export default function VehiclesPage() {
     const query = search.trim().toLowerCase();
 
     const matches = vehicles.filter((vehicle) =>
+      Boolean(vehicle.archivedAt) === archived &&
       (!activeGroup || (vehicle.groupId ?? "ungrouped") === activeGroup) &&
       (!query || [
         vehicle.name,
@@ -220,7 +228,7 @@ export default function VehiclesPage() {
     if (sort === "name") matches.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
     if (sort === "status") matches.sort((a, b) => (a.gpsStatus ?? "").localeCompare(b.gpsStatus ?? ""));
     return matches;
-  }, [vehicles, search, activeGroup, sort]);
+  }, [vehicles, search, activeGroup, sort, archived]);
   const [pageSize, setPageSize] = useState(10);
   const currentPage = Math.min(vehiclePage, Math.max(0, Math.ceil(filteredVehicles.length / pageSize) - 1));
   const displayedVehicles = filteredVehicles.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
@@ -513,10 +521,13 @@ export default function VehiclesPage() {
     }
   };
 
+  const directoryVehicles = vehicles.filter(vehicle => Boolean(vehicle.archivedAt)===archived);
+  const workspaceVehicle = directoryVehicles.find(vehicle => String(vehicle.id) === workspaceId);
   const vehicleActions = vehicle => <div className="flex flex-wrap gap-2">
-    {canManage && <Button onClick={() => setInstallationVehicle(vehicle)} aria-label={`GPS device for ${vehicle.name}`}>GPS Device</Button>}
-    {isBusiness && <Button onClick={() => setOperationsId(vehicle.id)} aria-label={`Operations for ${vehicle.name}`}>Operations</Button>}
-    {canManage ? <Button onClick={() => openEditModal(vehicle)} aria-label={`Edit ${vehicle.name}`}>
+    {workspaceId !== String(vehicle.id) && <Link className="ds-button" to={`/vehicles?vehicle=${vehicle.id}${archived?"&archive=1":""}`}>Open Workspace</Link>}
+    {!archived && canManage && <Button onClick={() => setInstallationVehicle(vehicle)} aria-label={`GPS device for ${vehicle.name}`}>GPS Device</Button>}
+    {!archived && isBusiness && <Button onClick={() => setOperationsId(vehicle.id)} aria-label={`Operations for ${vehicle.name}`}>Operations</Button>}
+    {!archived && canManage ? <Button onClick={() => openEditModal(vehicle)} aria-label={`Edit ${vehicle.name}`}>
       <Pencil size={14} aria-hidden="true" /> Edit
     </Button> : !isBusiness && <span className="text-xs text-muted">View Only</span>}
   </div>;
@@ -524,14 +535,15 @@ export default function VehiclesPage() {
   return (
     <TenantLayout title={labels.layoutTitle}>
       <main className="mx-auto max-w-screen-2xl px-4 py-5 sm:px-7 sm:py-7">
-        <CustomerPageHeader title={labels.heading} description={labels.description}>
+        {!workspaceVehicle && <CustomerPageHeader title={archived?"Archived Vehicles":labels.heading} description={archived?"Review retained vehicle records.":labels.description}>
           <div className="flex flex-wrap items-center gap-3">
-            <Link to="/devices" className="ds-button">
+            <Link to={archived?"/vehicles":"/vehicles?archive=1"} className="ds-button">{archived?"Active Vehicles":"Archived Vehicles"}</Link>
+            {!archived && <Link to="/devices" className="ds-button">
               Device Connectivity
-            </Link>
+            </Link>}
             <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
 
-            {canManage && (
+            {canManage && !archived && (
               <Button
                 type="button"
                 onClick={openAddModal}
@@ -542,7 +554,7 @@ export default function VehiclesPage() {
               </Button>
             )}
           </div>
-        </CustomerPageHeader>
+        </CustomerPageHeader>}
 
         {success && (
           <div
@@ -564,7 +576,14 @@ export default function VehiclesPage() {
           </div>
         )}
 
-        <section className="overflow-hidden rounded-panel border border-line bg-panel shadow-panel">
+        {workspaceId && !loading && !error && (workspaceVehicle ?
+          <Suspense fallback={<p role="status">Loading vehicle workspace…</p>}>
+            <VehicleWorkspace key={workspaceId} vehicle={workspaceVehicle} location={location} setLocation={setLocation}
+              actions={vehicleActions(workspaceVehicle)} onAdd={canManage && !archived ? openAddModal : undefined}
+              onSaved={loadVehicles} />
+          </Suspense> :
+          <p role="status">This vehicle is unavailable. Choose a vehicle from the directory.</p>)}
+        <section hidden={Boolean(workspaceVehicle && !loading && !error)} className="overflow-hidden rounded-panel border border-line bg-panel shadow-panel">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line p-6">
             <div>
               <h3 className="text-lg font-bold">

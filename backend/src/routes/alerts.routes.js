@@ -50,7 +50,7 @@ tenant.get("/settings", async (req,res) => {
       FROM alert_geofences g LEFT JOIN alert_geofence_sync s ON s.geofence_id=g.id
       WHERE g.tenant_id=$1 ORDER BY g.id DESC LIMIT 500`,[tenantId]),
     pool.query("SELECT id,name,description,type,severity,enabled,in_app,email,cooldown,threshold,vehicle_id,group_id FROM alert_rules WHERE tenant_id=$1 ORDER BY id DESC LIMIT 500",[tenantId]),
-    pool.query("SELECT id,name FROM vehicles WHERE tenant_id=$1 ORDER BY name,id",[tenantId]),
+    pool.query("SELECT id,name FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL ORDER BY name,id",[tenantId]),
     pool.query("SELECT id,name FROM vehicle_groups WHERE tenant_id=$1 ORDER BY name,id",[tenantId]),
     pool.query("SELECT in_app,email FROM alert_preferences WHERE user_id=$1",[userId]),
   ]);
@@ -78,7 +78,7 @@ async function saveFence(req,res) {
       b.vehicles.length>2000 || !b.vehicles.every(id)) return invalid(res,"Invalid geofence or geometry");
   const vehicleIds = [...new Set(b.vehicles.map(String))];
   const result = await transaction(async db => {
-    const authorized = await db.query("SELECT id FROM vehicles WHERE tenant_id=$1 AND id=ANY($2::bigint[]) FOR KEY SHARE",[tenantId,vehicleIds]);
+    const authorized = await db.query("SELECT id FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL AND id=ANY($2::bigint[]) FOR SHARE",[tenantId,vehicleIds]);
     if(authorized.rowCount!==vehicleIds.length) return "vehicle";
     const values=[tenantId,b.name.trim(),b.description,shape,b.enabled];
     const sql=targetId

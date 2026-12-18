@@ -54,8 +54,8 @@ async function customers(query) {
 
 async function detail(id) {
   const {rows:[customer]} = await pool.query(`SELECT ${customerFields},
-    (SELECT count(*)::int FROM vehicles v WHERE v.tenant_id=t.id) AS vehicle_count,
-    (SELECT count(*)::int FROM vehicles v WHERE v.tenant_id=t.id AND v.status='active') AS active_vehicle_count,
+    (SELECT count(*)::int FROM vehicles v WHERE v.tenant_id=t.id AND v.archived_at IS NULL) AS vehicle_count,
+    (SELECT count(*)::int FROM vehicles v WHERE v.tenant_id=t.id AND v.archived_at IS NULL AND v.status='active') AS active_vehicle_count,
     (SELECT count(*)::int FROM gps_devices d WHERE d.tenant_id=t.id) AS allocated_gps_count,
     (SELECT count(*)::int FROM gps_devices d WHERE d.tenant_id=t.id AND lifecycle_status='installed') AS installed_gps_count,
     (SELECT s.status FROM billing_subscriptions s WHERE s.tenant_id=t.id ORDER BY s.id DESC LIMIT 1) AS subscription_status

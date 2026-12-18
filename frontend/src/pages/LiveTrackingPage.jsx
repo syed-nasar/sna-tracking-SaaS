@@ -1,7 +1,8 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
 import { divIcon } from "leaflet";
-import { Circle, MapContainer, Marker, Polygon, Popup, Tooltip, useMap } from "react-leaflet";
+import { Circle, MapContainer, Marker, Polygon, Polyline, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import "./live-tracking.css";
 
@@ -15,9 +16,10 @@ import { Button, RefreshButton, SearchField, StateNotice, StatusBadge } from "..
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { Pagination } from "../components/EnterpriseUi";
 import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
+import RouteArrows from "../components/RouteArrows";
 import useViewportScrollLock from "../components/use-viewport-scroll-lock";
 import { tenantApi } from "../services/api";
-import { connectivity, direction, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
+import { appendTrail, canBridge, connectivity, direction, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
 
 const DEFAULT_CENTER = [24.8607,67.0011];
@@ -97,8 +99,70 @@ const markerSymbols = {Moving:"&#8226;",Idle:"&#10073;&#10073;",Stopped:"&#9632;
 const carSymbol = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 2-5h10l2 5M3 11l2-1h14l2 1v6H3zm2 6v2m14-2v2M6 14h2m8 0h2"/></svg>';
 
 
+
+function SelectedTrail({ vehicle }) {
+  const [points, setPoints] = useState([]);
+  const position = vehicle.position;
+  const {id,gpsInstalledAt} = vehicle;
+  useEffect(() => {
+    if (!gpsInstalledAt) return;
+    const controller = new AbortController();
+    tenantApi.get(`/reports/vehicles/${id}/recent-route`,{signal:controller.signal})
+      .then(({data}) => {
+        if (controller.signal.aborted || Date.parse(data.installation) !== Date.parse(gpsInstalledAt)) return;
+        setPoints(current => {
+          const byTime = new Map([...data.points,...current].map(fix => [Date.parse(fixTime(fix)),fix]));
+          const now = Date.now();
+          return [...byTime.entries()].sort(([a],[b])=>a-b).reduce((trail,[at,fix]) => {
+            if (!Number.isFinite(at) || now-at>600000) return trail;
+            return appendTrail(trail,fix,at);
+          },[]);
+        });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  },[id,gpsInstalledAt]);
+  const online = connectivity(vehicle) === "online" && !vehicle.positionDegraded;
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setPoints(prior => online ? appendTrail(prior, position, Date.now()) : []);
+    });
+    return () => { active = false; };
+  }, [position, online]);
+
+  return online && freshPosition(position) && points.length > 1 &&
+    <><Polyline positions={points.map(coords)} pathOptions={{color:"#0891b2",weight:5,opacity:0.85}} />
+      <RouteArrows segments={[points.map(coords)]} /></>;
+}
+
 function VehicleMarker({vehicle,selected,onSelect}) {
   const marker = useRef(null);
+  const previous = useRef(null);
+  const { position, gpsInstalledAt, traccarDeviceId, positionDegraded } = vehicle;
+  const online = connectivity(vehicle) === "online";
+  useEffect(() => {
+    const node = marker.current;
+    const prior = previous.current;
+    previous.current = {position,gpsInstalledAt,traccarDeviceId};
+    if (!node) return;
+    node.setLatLng(coords(position));
+    if (!selected || !online || positionDegraded || !freshPosition(position) || !animates() ||
+        prior?.gpsInstalledAt !== gpsInstalledAt || prior?.traccarDeviceId !== traccarDeviceId ||
+        !canBridge(prior?.position, position)) return;
+    const [lat, lng] = coords(prior.position);
+    const start = performance.now();
+    let frame;
+    function draw(now) {
+      const progress = Math.min(1, (now - start) / 450);
+      node.setLatLng([lat + (position.latitude - lat) * progress, lng + (position.longitude - lng) * progress]);
+      if (progress < 1) frame = requestAnimationFrame(draw);
+    }
+    node.setLatLng([lat, lng]);
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [position,gpsInstalledAt,traccarDeviceId,positionDegraded,online,selected]);
   const [state,tone] = motionStatus(vehicle);
   const course = direction(vehicle);
   const name = nameOf(vehicle);
@@ -132,7 +196,7 @@ function VehicleMarker({vehicle,selected,onSelect}) {
         <div><strong>{name}</strong><div>{vehicle.registrationNumber || "Registration unavailable"}</div><div>{modelOf(vehicle)}</div></div>
       </div>
       <VehicleStatuses vehicle={vehicle}/>
-      <dl className="tracking-popup-facts"><div><dt>Reported Speed</dt><dd>{speedOf(vehicle.position)}</dd></div><div><dt>Last Fix</dt><dd>{formatTimestamp(fixTime(vehicle.position))}</dd></div></dl>
+      <dl className="tracking-popup-facts"><div><dt>Reported Speed</dt><dd>{speedOf(vehicle.position)}</dd></div><div><dt>Last GPS Fix</dt><dd>{formatTimestamp(vehicle.position?.fixTime)}</dd></div><div><dt>Last Updated</dt><dd>{formatTimestamp(vehicle.lastUpdate)}</dd></div></dl>
     </Popup>
   </Marker>;
 }
@@ -149,7 +213,7 @@ function TrackingVehicleRow({ vehicle, selected, following, canFollow, onSelect,
         <strong title={nameOf(vehicle)}>{nameOf(vehicle)}</strong>
         <span>{vehicle.registrationNumber || "No registration"} · {modelOf(vehicle)}</span>
         <VehicleStatuses vehicle={vehicle} installation inline/>
-        <span className="tracking-row-fix">{vehicle.position?`Last Fix ${formatTimestamp(fixTime(vehicle.position))}`:"No GPS position"}</span>
+        <span className="tracking-row-fix">{vehicle.position?`Last GPS Fix ${formatTimestamp(vehicle.position?.fixTime)}`:"No GPS position"}</span>
         <span className="tracking-row-expand-label">{selected?"Hide tracking details":"Show tracking details"}<ChevronDown size={14} aria-hidden="true"/></span>
       </button>
     </div>
@@ -182,7 +246,8 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
           <div><dt>GPS Device ID</dt><dd>{vehicle.traccarDeviceId ?? "Unavailable"}</dd></div>
           <div><dt>Device Reported Time</dt><dd>{formatTimestamp(position?.deviceTime ?? fixTime(position))}</dd></div>
           <div><dt>Reported Speed</dt><dd>{speedOf(position)}</dd></div>
-          <div><dt>Last Fix</dt><dd>{formatTimestamp(fixTime(position))}</dd></div>
+          <div><dt>Last GPS Fix</dt><dd>{formatTimestamp(position?.fixTime)}</dd></div>
+          <div><dt>Last Updated</dt><dd>{formatTimestamp(vehicle.lastUpdate)}</dd></div>
           <div><dt>Position</dt><dd>{position?coords(position).map(value=>value.toFixed(5)).join(", "):"Unavailable"}</dd></div>
           {business&&<><div><dt>Group</dt><dd>{vehicle.groupName || "Ungrouped"}</dd></div>
             <div><dt>Driver</dt><dd>{vehicle.driverName || "Unassigned"}</dd></div>
@@ -229,18 +294,22 @@ export default function LiveTrackingPage() {
   return <TrackingWorkspace key={`${profile?.tenantId}:${profile?.id}`} personal={profile?.customerType==="personal"} brand={brand}/>;
 }
 
-function TrackingWorkspace({personal,brand}) {
+export function TrackingWorkspace({personal,brand,vehicleId}) {
   const [automatic,setAutomatic] = useState(true);
   const {vehicles:records,loaded,error,positionError,lastSuccess,busy,refresh} = useLiveTracking(automatic);
-  const vehicles = useMemo(()=>error ? records.map(vehicle=>({...vehicle,positionDegraded:true})) : records,[records,error]);
+  const vehicles = useMemo(() => {
+    const scoped = vehicleId ? records.filter(vehicle => String(vehicle.id) === String(vehicleId)) : records;
+    return error ? scoped.map(vehicle => ({...vehicle,positionDegraded:true})) : scoped;
+  }, [records,error,vehicleId]);
   const [search,setSearch] = useState("");
   const [group,setGroup] = useState("");
   const [gps,setGps] = useState("");
   const [installation,setInstallation] = useState("");
   const [availability,setAvailability] = useState("");
   const [offset,setOffset] = useState(0);
-  const [listOpen,setListOpen] = useState(true);
-  const [selectedId,setSelectedId] = useState(null);
+  const [listOpen,setListOpen] = useState(!vehicleId);
+  const [selection,setSelectedId] = useState(null);
+  const selectedId = vehicleId ? vehicles[0]?.id : selection;
   const [command,setCommand] = useState(null);
   const [followId,setFollowId] = useState(null);
   const [layer,setLayer] = useState("street");
@@ -382,8 +451,10 @@ function TrackingWorkspace({personal,brand}) {
     return value=>{set(value);setOffset(0);};
   }
 
-  return <TenantLayout title={personal?"My Tracking":title}>
-    <main className="tracking-workspace">
+  const Layout = vehicleId ? "div" : TenantLayout;
+  const Container = vehicleId ? "section" : "main";
+  return <Layout {...(!vehicleId && {title:personal?"My Tracking":title})}>
+    <Container className="tracking-workspace">
       <CustomerPageHeader title={title} description={personal?"Locate your vehicles and review their latest reported GPS information.":"Locate fleet vehicles and review their latest reported GPS information."}>
         <div className="tracking-refresh customer-dashboard-actions">
           <div className="analysis-freshness" aria-live="polite"><Clock3 size={16} aria-hidden="true"/><div>
@@ -394,8 +465,8 @@ function TrackingWorkspace({personal,brand}) {
         </div>
       </CustomerPageHeader>
 
-      <FleetSummary vehicles={vehicles} loaded={loaded} positionUnavailable={positionUnavailable}/>
-      <p className="tracking-scope">All authorized vehicles{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position","vehicles with GPS positions")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position","vehicles without GPS positions")}`:""}. Connectivity and motion are separate.</p>
+      {!vehicleId && <FleetSummary vehicles={vehicles} loaded={loaded} positionUnavailable={positionUnavailable}/>}
+      <p className="tracking-scope">{vehicleId ? "Selected vehicle" : "All authorized vehicles"}{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position","vehicles with GPS positions")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position","vehicles without GPS positions")}`:""}. Connectivity and motion are separate.</p>
       {(error||positionError) && <p role="alert" className="tracking-warning">{error||positionError}{error&&loaded?" Showing the last successful vehicle data.":""}</p>}
 
       <div className="tracking-grid" ref={workspace} data-roster={listOpen} data-expanded={expanded}
@@ -441,7 +512,7 @@ function TrackingWorkspace({personal,brand}) {
             <details className="tracking-overlay-control">
               <summary><Layers size={15} aria-hidden="true"/>Geofences ({overlays.length})</summary>
               <div><label className="grid gap-1">Visibility<select className="field-control" value={fenceMode} onChange={event=>setFenceMode(event.target.value)}>
-                <option value="hidden">Hide Geofences</option><option value="selected">Selected Vehicle's Geofences</option><option value="all">All Loaded Geofences</option>
+                <option value="hidden">Hide Geofences</option><option value="selected">Selected Vehicle's Geofences</option>{!vehicleId && <option value="all">All Loaded Geofences</option>}
               </select></label><label><input type="checkbox" checked={showDisabled} onChange={event=>setShowDisabled(event.target.checked)}/> Show Disabled Geofences</label>
               {fencesRequested && (!fenceState || shouldLoadFences) && <span role="status">Loading geofences…</span>}
               {fencesRequested && (fenceState?.rows.length ?? 0)>=500 && <p role="status">The server returned its limit of 500 geofences. Additional geofences may exist, including for the selected vehicle.</p>}
@@ -460,20 +531,26 @@ function TrackingWorkspace({personal,brand}) {
               <EnterpriseTileLayer layer={layer} revision={tileRevision} onTileError={()=>setTileFailed(true)} />
               <MapCamera located={located} command={command} following={following&&canFollow?selected.position:null} onStop={stopFollow}/>
               <Fences fences={overlays}/>
+              {selectedInFilters?.position && <SelectedTrail key={JSON.stringify([selectedInFilters.id,selectedInFilters.traccarDeviceId,selectedInFilters.gpsInstalledAt])} vehicle={selectedInFilters} />}
               {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}/>)}
             </MapContainer>
             {tileFailed && <div className="tracking-tile-warning" role="status">Map tiles could not load. Vehicle information is still available.
               <Button onClick={()=>{setTileFailed(false);setTileRevision(value=>value+1);}}>Retry Tiles</Button></div>}
             {loaded&&!located.length && <div className="tracking-map-empty" role="status"><MapPin size={18} aria-hidden="true"/><div><strong>{mapEmpty}</strong><p>Default map view. No vehicle location is shown.</p></div></div>}
           </div>
-          <div className="tracking-map-caption"><span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible</span>
+          <div className="tracking-map-caption">
+            {vehicleId && selected && <Button disabled={!following && !canFollow} onClick={() => setFollowId(following ? null : selected.id)}>
+              {following ? "Stop Following" : "Follow Vehicle"}
+            </Button>}
+            <span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible</span>
             {selected&&!selectedVisible&&!listOpen&&<div className="tracking-selection-notice"><span>Selected: <strong>{nameOf(selected)}</strong></span>
               <Button ref={selectionDetailsFallback} onClick={event=>openDetails(event.currentTarget)}>Vehicle Details</Button></div>}
             <span role="status">{following?(canFollow?"Following Vehicle":"Follow Paused"):""}</span></div>
         </section>
       </div>
+      {selected && !vehicleId && <Link className="ds-button" to={`/vehicles?vehicle=${selected.id}&section=playback`}>Open Vehicle Playback</Link>}
       {selected&&<VehicleDetailsDialog vehicle={selected} business={!personal} dialogRef={detailsDialog} onClose={restoreDetailsFocus}
         onRecenter={()=>setCommand({points:[coords(selected.position)],zoom:16})}/>}
-    </main>
-  </TenantLayout>;
+    </Container>
+  </Layout>;
 }

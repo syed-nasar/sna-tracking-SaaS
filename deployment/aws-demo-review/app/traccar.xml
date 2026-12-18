@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">
+<properties>
+    <!-- Root-owned private copy in /etc/sna-demo. XML-escape inserted values. -->
+    <entry key="web.address">127.0.0.1</entry>
+    <entry key="web.port">8082</entry>
+    <entry key="web.path">/opt/sna-demo-deps/traccar-6.18.1/web</entry>
+    <entry key="database.changelog">/opt/sna-demo-deps/traccar-6.18.1/schema/changelog-master.xml</entry>
+    <entry key="database.driver">org.postgresql.Driver</entry>
+    <entry key="database.url">jdbc:postgresql://127.0.0.1:5432/sna_traccar_demo</entry>
+    <entry key="database.user">sna_demo_traccar_db</entry>
+    <entry key="database.password">REPLACE_PRIVATELY</entry>
+    <entry key="database.maxPoolSize">5</entry>
+    <entry key="database.registerUnknown">false</entry>
+    <entry key="event.status.enable">true</entry>
+    <entry key="protocols.enable">osmand</entry>
+    <entry key="osmand.address">127.0.0.1</entry>
+    <entry key="osmand.port">5055</entry>
+    <entry key="forward.type">json</entry>
+    <entry key="forward.url">http://127.0.0.1:3000/api/telemetry/traccar</entry>
+    <entry key="forward.header">Authorization: Bearer REPLACE_PRIVATELY</entry>
+    <entry key="forward.retry.enable">true</entry>
+    <entry key="forward.retry.delay">1000</entry>
+    <entry key="forward.retry.count">5</entry>
+    <entry key="forward.retry.limit">100</entry>
+    <entry key="event.forward.type">json</entry>
+    <entry key="event.forward.url">http://127.0.0.1:3000/api/telemetry/traccar</entry>
+    <entry key="event.forward.header">Authorization: Bearer REPLACE_PRIVATELY</entry>
+</properties>

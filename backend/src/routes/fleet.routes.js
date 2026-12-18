@@ -233,7 +233,7 @@ router.patch("/vehicles/:id/details", write, async (req, res) => {
         `UPDATE vehicles SET group_id = CASE WHEN $3 THEN $4 ELSE group_id END,
            fleet_number = CASE WHEN $5 THEN $6 ELSE fleet_number END,
            operational_notes = CASE WHEN $7 THEN $8 ELSE operational_notes END, updated_at = NOW()
-         WHERE tenant_id = $1 AND id = $2`,
+         WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL`,
         [tenantId, req.params.id, body.groupId !== undefined, body.groupId ?? null,
           body.fleetNumber !== undefined, body.fleetNumber?.trim() || null,
           body.operationalNotes !== undefined, body.operationalNotes?.trim() || null]
@@ -263,7 +263,7 @@ router.put("/vehicles/:id/driver", write, async (req, res) => {
         if (!driver.rows[0].is_active) return 409;
       }
       const params = [tenantId, vehicleId];
-      const vehicle = await client.query("SELECT id FROM vehicles WHERE tenant_id = $1 AND id = $2 FOR UPDATE", params);
+      const vehicle = await client.query("SELECT id FROM vehicles WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL FOR UPDATE", params);
       if (!vehicle.rowCount) return 404;
 
       const current = await client.query(

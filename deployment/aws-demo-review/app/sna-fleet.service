@@ -1,0 +1,25 @@
+[Unit]
+Description=SNA Fleet demo API
+After=postgresql@16-main.service sna-demo-traccar.service
+StartLimitIntervalSec=120
+StartLimitBurst=2
+
+[Service]
+Type=simple
+User=sna-demo-api
+Group=sna-demo-api
+WorkingDirectory=/srv/sna-demo/current/backend
+EnvironmentFile=/etc/sna-demo/backend.env
+ExecCondition=/usr/bin/systemctl is-active --quiet postgresql@16-main.service
+ExecCondition=/usr/bin/systemctl is-active --quiet sna-demo-traccar.service
+ExecStart=/opt/sna-demo-deps/node-v22.24.0/bin/node src/server.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=30s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sna-demo/vehicle-images

@@ -11,11 +11,12 @@ const VEHICLE_FIELDS = `
   make,
   model,
   status,
+  archived_at,
   image_url,
   image_type
 `;
 
-async function getVehiclesByTenant(tenantId, includeOperations = false) {
+async function getVehiclesByTenant(tenantId, includeOperations = false, archived = false) {
   if (includeOperations) {
     const result = await pool.query(
       `SELECT v.*, g.name AS group_name, d.id AS driver_id, d.full_name AS driver_name
@@ -24,17 +25,17 @@ async function getVehiclesByTenant(tenantId, includeOperations = false) {
        LEFT JOIN driver_assignments a ON (a.vehicle_id, a.tenant_id) = (v.id, v.tenant_id)
          AND a.ended_at IS NULL
        LEFT JOIN drivers d ON (d.id, d.tenant_id) = (a.driver_id, a.tenant_id)
-       WHERE v.tenant_id = $1 ORDER BY v.id`,
-      [tenantId]
+       WHERE v.tenant_id = $1 AND (v.archived_at IS NOT NULL)=$2 ORDER BY v.id`,
+      [tenantId,archived]
     );
     return result.rows;
   }
   const result = await pool.query(
     `SELECT ${VEHICLE_FIELDS}
      FROM vehicles
-     WHERE tenant_id = $1
+     WHERE tenant_id = $1 AND (archived_at IS NOT NULL)=$2
      ORDER BY id`,
-    [tenantId]
+    [tenantId,archived]
   );
 
   return result.rows;
@@ -44,7 +45,7 @@ async function getVehicleById(tenantId, vehicleId) {
   const result = await pool.query(
     `SELECT ${VEHICLE_FIELDS}
      FROM vehicles
-     WHERE tenant_id = $1
+     WHERE tenant_id = $1 AND archived_at IS NULL
        AND id = $2`,
     [tenantId, vehicleId]
   );
@@ -95,7 +96,7 @@ async function updateVehicle(tenantId, vehicleId, details) {
        image_url = $8,
        image_type = $9,
        updated_at = NOW()
-     WHERE tenant_id = $1
+     WHERE tenant_id = $1 AND archived_at IS NULL
        AND id = $2
      RETURNING ${VEHICLE_FIELDS}`,
     [

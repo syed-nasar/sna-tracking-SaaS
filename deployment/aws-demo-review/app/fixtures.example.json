@@ -1,0 +1,16 @@
+{
+  "platformToken": "REPLACE_PRIVATELY",
+  "resellerToken": "REPLACE_PRIVATELY",
+  "resellerId": "REPLACE_PRIVATELY",
+  "tenants": {
+    "sna-demo-direct": {"id": "REPLACE_PRIVATELY", "token": "REPLACE_PRIVATELY"},
+    "sna-demo-tracknova": {"id": "REPLACE_PRIVATELY", "token": "REPLACE_PRIVATELY"},
+    "sna-demo-personal": {"id": "REPLACE_PRIVATELY", "token": "REPLACE_PRIVATELY"}
+  },
+  "brandAssets": {
+    "logo": {"file": "/var/lib/sna-demo/fixtures/tracknova-light.png", "sha256": "REPLACE_PRIVATELY", "storedSha256": "REPLACE_PRIVATELY"},
+    "dark-logo": {"file": "/var/lib/sna-demo/fixtures/tracknova-dark.png", "sha256": "REPLACE_PRIVATELY", "storedSha256": "REPLACE_PRIVATELY"},
+    "favicon": {"file": "/var/lib/sna-demo/fixtures/tracknova-favicon.png", "sha256": "REPLACE_PRIVATELY", "storedSha256": "REPLACE_PRIVATELY"}
+  },
+  "vehicleImage": {"file": "/var/lib/sna-demo/fixtures/synthetic-vehicle.png", "sha256": "REPLACE_PRIVATELY"}
+}

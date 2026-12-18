@@ -80,7 +80,7 @@ function Settings({data,reload,canWrite,tab,run,busy}) {
   </div>;
 }
 
-function Timeline({notifications,vehicles,run,busy}) {
+export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
   const [filters,setFilters] = useState({});
   const [cursor,setCursor] = useState(null);
   const [snapshot,setSnapshot] = useState(null);
@@ -92,11 +92,11 @@ function Timeline({notifications,vehicles,run,busy}) {
   const refresh=()=>setVersion(v=>v+1);
   useEffect(()=>{
     const controller=new AbortController();
-    tenantApi.get(`/alerts/${endpoint}`,{params:{...filters,before:cursor},signal:controller.signal})
+    tenantApi.get(`/alerts/${endpoint}`,{params:{...filters,before:cursor,...(vehicleId && {vehicle:vehicleId})},signal:controller.signal})
       .then(r=>{if(!controller.signal.aborted)setSnapshot({key,data:r.data});})
       .catch(e=>{if(!controller.signal.aborted)setSnapshot({key,error:message(e)});});
     return ()=>controller.abort();
-  },[cursor,endpoint,filters,key]);
+  },[cursor,endpoint,filters,key,vehicleId]);
   const filter=(key,value)=>{setCursor(null);setFilters({...filters,[key]:value||undefined});};
   const mark=(id,read)=>void run(async()=>{
     await tenantApi.patch(id?`/alerts/notifications/${id}`:"/alerts/notifications/read-all",{read});
@@ -109,7 +109,7 @@ function Timeline({notifications,vehicles,run,busy}) {
       <RefreshButton busy={!current} onRefresh={refresh} />
     </div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),vehicle:vehicles.map(v=>[v.id,v.name]),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
+      {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),...(!vehicleId && {vehicle:vehicles.map(v=>[v.id,v.name])}),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
       <Field title={`From date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("from",applicationDayBoundary(e.target.value)??"")} /></Field>
       <Field title={`Through date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("until",applicationDayBoundary(e.target.value,1)??"")} /></Field>
     </div>

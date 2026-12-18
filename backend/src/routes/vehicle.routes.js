@@ -1,6 +1,8 @@
 
 const express = require("express");
-const { parseId: parsePositiveId, respondError, recordVehicleCreation, setInstallation } = require("../services/gps-inventory.service");
+const rateLimit = require("express-rate-limit");
+const { requestCustomerDevice,retryCustomerDevice } = require("../services/gps-provisioning.service");
+const { parseId: parsePositiveId, respondError, recordVehicleCreation, setInstallation, trackingCapacity, archiveVehicle } = require("../services/gps-inventory.service");
 const router = express.Router();
 
 const pool = require("../config/db");
@@ -97,6 +99,7 @@ function formatVehicle(vehicle) {
     make: vehicle.make,
     model: vehicle.model,
     status: vehicle.status,
+    archivedAt: vehicle.archived_at ?? null,
     traccarDeviceId: vehicle.traccar_device_id,
     imageUrl: vehicle.image_url || null,
     imageType: vehicle.image_type || null,
@@ -134,7 +137,7 @@ router.get("/", async (req, res) => {
       console.error("Unable to retrieve GPS device status:", error.code || error.response?.status || "unavailable");
       return [];
     });
-    const vehicles = await vehicleRepository.getVehiclesByTenant(req.auth.tenantId, includeOperations);
+    const vehicles = await vehicleRepository.getVehiclesByTenant(req.auth.tenantId, includeOperations,req.query.archive==="1");
 
     const devicesById = new Map(
       devices.map((device) => [
@@ -147,14 +150,15 @@ router.get("/", async (req, res) => {
       const liveDevice = devicesById.get(
         String(vehicle.traccar_device_id)
       );
-      const device = !vehicle.gps_installed_at ||
-        Date.parse(liveDevice?.lastUpdate) > new Date(vehicle.gps_installed_at).valueOf()
-        ? liveDevice : null;
+      const contact = Date.parse(liveDevice?.lastUpdate);
+      const trustedContact = vehicle.gps_installed_at && contact > Date.parse(vehicle.gps_installed_at) && contact <= Date.now();
+      const device = !vehicle.gps_installed_at || trustedContact ? liveDevice : null;
 
       return {
         ...formatVehicle(vehicle),
+        gpsInstalledAt: vehicle.gps_installed_at ?? null,
         gpsStatus: device?.status || "unknown",
-        lastUpdate: device?.lastUpdate || null,
+        lastUpdate: trustedContact ? liveDevice.lastUpdate : null,
         ...(includeOperations && {
           groupId: vehicle.group_id,
           groupName: vehicle.group_name,
@@ -187,7 +191,7 @@ async function listTenantDevices(req, res, availableOnly = false) {
     const result = await pool.query(
       `SELECT d.id, d.traccar_device_id AS "traccarDeviceId",
         d.device_name AS "deviceName", d.unique_identifier AS "uniqueId", d.manufacturer,
-        d.model, d.device_type AS "deviceType", d.lifecycle_status AS "lifecycleStatus",
+        d.model, d.device_type AS "deviceType", d.lifecycle_status AS "lifecycleStatus", d.provisioning_status AS "provisioningStatus", d.customer_managed AS "customerManaged",
         v.id AS "vehicleId", v.name AS "vehicleName", v.gps_installed_at
        FROM gps_devices d LEFT JOIN vehicles v
          ON (v.traccar_device_id, v.tenant_id) = (d.traccar_device_id, d.tenant_id)
@@ -211,6 +215,79 @@ async function listTenantDevices(req, res, availableOnly = false) {
     return respondError(res, error);
   }
 }
+
+function requestTracker(correction) {
+  return async (req,res) => {
+    const body=req.body;
+    const id=correction ? parsePositiveId(req.params.id) : null;
+    if (!isObject(body) || Object.keys(body).some(key=>!["uniqueId","name","manufacturer","model"].includes(key)) ||
+        !validText(body.name,150) || typeof body.uniqueId!=="string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(body.uniqueId.trim()) || (correction && !id) ||
+        ["manufacturer","model"].some(key=>body[key]!=null && (typeof body[key]!=="string" || body[key].trim().length>100))) {
+      return res.status(400).json({message:"Enter valid GPS device details."});
+    }
+    try {
+      return res.status(202).json(await requestCustomerDevice(req.auth,{
+        uniqueId:body.uniqueId.trim(),name:body.name.trim(),
+        manufacturer:body.manufacturer?.trim()||null,model:body.model?.trim()||null,
+      },id));
+    } catch (error) {
+      return respondError(res,error);
+    }
+  };
+}
+
+const customerProvisioningLimit=rateLimit({
+  windowMs:60000,limit:15,standardHeaders:"draft-7",legacyHeaders:false,keyGenerator:req=>String(req.auth.tenantId),
+});
+router.post("/devices/register",authorize("vehicles:write"),customerProvisioningLimit,requestTracker(false));
+router.post("/:id/gps-identifier",authorize("vehicles:write"),customerProvisioningLimit,requestTracker(true));
+router.post("/devices/:id/retry",authorize("vehicles:write"),customerProvisioningLimit,async(req,res)=>{
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({message:"Invalid GPS device ID."});
+  try {
+    await retryCustomerDevice(req.auth,id);
+    return res.status(204).end();
+  } catch (error) {
+    return respondError(res,error);
+  }
+});
+
+router.get("/:id/installation-history",async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({message:"Invalid vehicle ID."});
+  try {
+    const result = await pool.query(
+      `WITH vehicle AS (SELECT id,tenant_id,traccar_device_id,gps_installed_at,archived_at,name FROM vehicles WHERE id=$1 AND tenant_id=$2)
+       SELECT vehicle.id,vehicle.name,vehicle.archived_at AS "archivedAt",COALESCE(
+         (SELECT json_agg(history ORDER BY "installedAt" DESC) FROM (
+           SELECT d.unique_identifier AS identifier,v.gps_installed_at AS "installedAt",NULL::timestamptz AS "endedAt",
+             'current' AS status,NULL::text AS reason
+           FROM vehicle v JOIN gps_devices d ON (d.traccar_device_id,d.tenant_id)=(v.traccar_device_id,v.tenant_id)
+           WHERE d.lifecycle_status='installed' AND v.gps_installed_at IS NOT NULL
+           UNION ALL
+           SELECT COALESCE(h.device_identifier,d.unique_identifier),h.started_at,h.ended_at,'completed',h.completion_reason
+           FROM vehicle_completed_installations h JOIN vehicle v ON (v.id,v.tenant_id)=(h.vehicle_id,h.tenant_id)
+           LEFT JOIN gps_devices d ON (d.id,d.traccar_device_id)=(h.inventory_id,h.device_id)
+           ORDER BY "installedAt" DESC LIMIT 100
+          ) history),'[]') AS installations
+       FROM vehicle`,[id,req.auth.tenantId]
+    );
+    return result.rowCount ? res.json(result.rows[0]) : res.status(404).json({message:"Vehicle not found."});
+  } catch (error) {
+    return respondError(res,error);
+  }
+});
+
+router.get("/tracking-capacity", async (req,res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    return res.json(await trackingCapacity(pool,req.auth.tenantId));
+  } catch (error) {
+    return respondError(res,error);
+  }
+});
 
 router.get("/available-devices", (req, res) => listTenantDevices(req, res, true));
 router.get("/devices", (req, res) => listTenantDevices(req, res));
@@ -238,6 +315,17 @@ router.put("/:id/gps-device", authorize("vehicles:write"), async (req, res) => {
     return res.status(204).end();
   } catch (error) {
     return respondError(res, error);
+  }
+});
+
+router.delete("/:id", authorize("vehicles:write"), async (req,res) => {
+  const vehicleId = parsePositiveId(req.params.id);
+  if (!vehicleId) return res.status(400).json({message:"Invalid vehicle ID."});
+  try {
+    await archiveVehicle(req.auth.tenantId,vehicleId,req.auth);
+    return res.status(204).end();
+  } catch (error) {
+    return respondError(res,error);
   }
 });
 
@@ -308,9 +396,7 @@ router.post(
           },
           client
         );
-      const vehicle = deviceId
-        ? await recordVehicleCreation(req.auth.tenantId, deviceId, req.auth, create)
-        : await create();
+      const vehicle = await recordVehicleCreation(req.auth.tenantId, deviceId, req.auth, create);
 
       return res
         .status(201)

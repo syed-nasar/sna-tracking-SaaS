@@ -1,0 +1,23 @@
+[Unit]
+Description=SNA demo private Traccar
+After=postgresql@16-main.service
+StartLimitIntervalSec=180
+StartLimitBurst=2
+
+[Service]
+Type=simple
+User=sna-demo-traccar
+Group=sna-demo-traccar
+WorkingDirectory=/var/lib/sna-demo/traccar
+ExecCondition=/usr/bin/systemctl is-active --quiet postgresql@16-main.service
+ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms128m -Xmx1g -jar /opt/sna-demo-deps/traccar-6.18.1/tracker-server.jar /etc/sna-demo/traccar.xml
+Restart=on-failure
+RestartSec=10s
+TimeoutStartSec=35s
+TimeoutStopSec=40s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/sna-demo/traccar

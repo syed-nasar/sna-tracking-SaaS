@@ -42,7 +42,7 @@ export function EnterpriseTileLayer({ layer, revision = 0, onTileError }) {
     maxZoom={19} eventHandlers={onTileError ? { tileerror: onTileError } : undefined} />;
 }
 
-function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint, follow, expanded }) {
+function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint, follow, onManualViewport, expanded }) {
   const map = useMap();
   const latestFitPoints = useRef(fitPoints);
   const latestExpanded = useRef(expanded);
@@ -145,12 +145,41 @@ function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint
     return () => cancelAnimationFrame(frame);
   }, [expanded, map]);
 
+  useEffect(() => {
+    if (!onManualViewport) return;
+    const container = map.getContainer();
+    const onKey = event => {
+      if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","+","-","="].includes(event.key)) onManualViewport();
+    };
+    const onControl = event => {
+      if (event.target.closest(".leaflet-control-zoom")) onManualViewport();
+    };
+    const onTouch = event => { if (event.touches.length > 1) onManualViewport(); };
+    map.on("dragstart boxzoomstart dblclick",onManualViewport);
+    container.addEventListener("wheel",onManualViewport,{passive:true});
+    container.addEventListener("touchstart",onTouch,{passive:true});
+    container.addEventListener("keydown",onKey);
+    container.addEventListener("click",onControl,true);
+    return () => {
+      map.off("dragstart boxzoomstart dblclick",onManualViewport);
+      container.removeEventListener("wheel",onManualViewport);
+      container.removeEventListener("touchstart",onTouch);
+      container.removeEventListener("keydown",onKey);
+      container.removeEventListener("click",onControl,true);
+    };
+  },[map,onManualViewport]);
+
   const followLatitude = Array.isArray(followPoint) ? followPoint[0] : null;
   const followLongitude = Array.isArray(followPoint) ? followPoint[1] : null;
 
   useEffect(() => {
     if (follow && Number.isFinite(followLatitude) && Number.isFinite(followLongitude)) {
-      map.panTo([followLatitude, followLongitude], { animate: false });
+      const point = [followLatitude,followLongitude];
+      const pixel = map.latLngToContainerPoint(point);
+      const {x,y} = map.getSize();
+      if (pixel.x < x*0.2 || pixel.x > x*0.8 || pixel.y < y*0.2 || pixel.y > y*0.8) {
+        map.panTo(point,{animate:!window.matchMedia("(prefers-reduced-motion: reduce)").matches,duration:0.25});
+      }
     }
   }, [follow, followLatitude, followLongitude, map]);
 
@@ -166,6 +195,7 @@ export default function EnterpriseMap({
   fitKey = "",
   followPoint = null,
   follow = false,
+  onManualViewport,
   children,
   className = "",
   heightClass = "h-[22rem]",
@@ -270,7 +300,7 @@ export default function EnterpriseMap({
         scrollWheelZoom className="h-full w-full" aria-label={label}>
         <EnterpriseTileLayer layer={layer} revision={tileRevision} onTileError={() => setTileFailed(true)} />
         <MapCommands fitPoints={fitPoints} initialBounds={initialBounds} fitRequest={fitRequest} fitKey={fitKey}
-          followPoint={followPoint} follow={follow} expanded={expanded} />
+          followPoint={followPoint} follow={follow} onManualViewport={onManualViewport} expanded={expanded} />
         {children}
       </MapContainer>
       {tileFailed && <div className="enterprise-map-tile-warning" role="status">

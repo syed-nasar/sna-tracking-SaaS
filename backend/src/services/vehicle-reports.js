@@ -50,6 +50,7 @@ async function scope(auth,ids,limit=MAX_VEHICLES+1,search=null) {
   return (await pool.query(`SELECT v.id,v.name,v.registration_number AS registration,
     v.traccar_device_id AS device_id,d.id AS inventory_id,
     v.gps_installed_at::text AS installation,
+    EXISTS (SELECT 1 FROM vehicle_completed_installations h WHERE (h.vehicle_id,h.tenant_id)=(v.id,v.tenant_id)) AS completed_history,
     extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms
     FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND t.status='active'
     JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
@@ -61,7 +62,7 @@ async function scope(auth,ids,limit=MAX_VEHICLES+1,search=null) {
     ORDER BY v.id LIMIT $5`,[auth.tenantId,auth.userId,auth.tokenVersion,ids.length?ids:null,limit,search])).rows;
 }
 function eligible(v) { return v.inventory_id!=null && v.installation!=null; }
-function vehicle(v) { return {id:v.id,name:v.name,registration:v.registration,historyAvailable:eligible(v)}; }
+function vehicle(v) { return {id:v.id,name:v.name,registration:v.registration,historyAvailable:eligible(v)||v.completed_history===true}; }
 async function options(auth,query) {
   if(Object.keys(query).some(key=>key!=="q") ||
       (query.q!=null && (typeof query.q!=="string" || query.q.length>100))) reject(400,"Invalid vehicle search.");
@@ -71,7 +72,7 @@ async function options(auth,query) {
 function point(raw, window, deviceId) {
   const at=time(raw?.fixTime),received=time(raw?.serverTime);
   if(String(raw?.deviceId)!==deviceId || !(at>=window.from&&at<window.to) ||
-      !(received>window.installed&&received<=window.now) || at>window.now+60000 ||
+      !(received>window.installed&&received<=window.now) || (window.ended!=null && received>=window.ended) || at>window.now+60000 ||
       raw.valid!==true || !Number.isFinite(raw.latitude) || Math.abs(raw.latitude)>90 ||
       !Number.isFinite(raw.longitude) || Math.abs(raw.longitude)>180) return null;
   return {id:String(raw.id),at,latitude:raw.latitude,longitude:raw.longitude,
@@ -187,11 +188,29 @@ async function fetchDataset(auth,filters,tripId) {
     if(rows.length>MAX_VEHICLES) reject(400,"Select up to 10 vehicles for each report.");
     const result={trips:[],stops:[],omitted:0,zeroDurationIntervals:0,route:null,vehicles:rows.map(vehicle),access:rows};
     const deadline=AbortSignal.any([controller.signal,AbortSignal.timeout(35000)]);
-    for(const v of rows){
-      if(!eligible(v))continue;
+    const windows = rows.filter(eligible);
+    const historicalIds = rows.filter(v=>v.completed_history).map(v=>v.id);
+    if (historicalIds.length) {
+      const {rows:completed} = await pool.query(
+        `SELECT v.id,v.name,v.registration_number AS registration,h.device_id,h.inventory_id,
+          h.started_at::text AS installation,extract(epoch FROM h.started_at)*1000 AS installed_ms,
+          extract(epoch FROM h.ended_at)*1000 AS ended_ms
+          FROM vehicle_completed_installations h
+          JOIN vehicles v ON (v.id,v.tenant_id)=(h.vehicle_id,h.tenant_id)
+          JOIN gps_devices d ON (d.id,d.traccar_device_id)=(h.inventory_id,h.device_id)
+          WHERE h.tenant_id=$1 AND h.vehicle_id=ANY($2::bigint[])
+            AND h.started_at<$4::timestamptz AND h.ended_at>$3::timestamptz
+          ORDER BY h.started_at,h.vehicle_id LIMIT 21`,
+        [auth.tenantId,historicalIds,iso(filters.from),iso(filters.to)]
+      );
+      if (completed.length>20) reject(413,"Too many historical installations. Narrow the date range.");
+      windows.push(...completed);
+    }
+    for(const v of windows){
       const installed=Number(v.installed_ms);
       const from=Math.max(filters.from,Math.floor(installed)+1);
-      const now=Date.now(),to=Math.min(filters.to,now+1);
+      const ended=v.ended_ms==null?null:Number(v.ended_ms);
+      const now=Date.now(),to=Math.min(filters.to,now+1,ended==null?Infinity:Math.ceil(ended));
       if(!(from<to))continue;
       if(!/^[1-9]\d*$/.test(v.device_id) || !Number.isSafeInteger(Number(v.device_id))) continue;
       const params={deviceId:v.device_id,from:iso(from),to:iso(to-1)};
@@ -205,7 +224,7 @@ async function fetchDataset(auth,filters,tripId) {
         reject(502,"Historical telemetry is temporarily unavailable.");
       }
       if(!reports.every(Array.isArray)) reject(502,"Traccar returned an invalid report.");
-      const normalized=normalize(v,{from,to,now,installed,day:filters.day},...reports,tripId);
+      const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day},...reports,tripId);
       result.trips.push(...normalized.trips);result.stops.push(...normalized.stops);
       result.omitted+=normalized.omitted;
       result.zeroDurationIntervals+=normalized.zeroDurationIntervals;
@@ -264,4 +283,36 @@ function assemble(dataset,type,filters,paginate=true) {
     range:{from:iso(filters.from),to:iso(filters.to),timezone:filters.timezone}};
 }
 
-module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck};
+async function recentRoute(auth, id) {
+  if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) reject(400,"Invalid vehicle ID.");
+  if (active >= 3) reject(503,"Reporting is busy. Try again in a moment.");
+  active++;
+  try {
+    const rows = await scope(auth,[id]);
+    if (!rows.length) reject(404,"Vehicle not found.");
+    const [vehicle] = rows;
+    if (!eligible(vehicle)) return {installation:null,points:[]};
+    const installed = Number(vehicle.installed_ms);
+    const now = Date.now();
+    const from = Math.max(now-600000,Math.floor(installed)+1);
+    if (from > now) return {installation:iso(installed),points:[]};
+    let raw;
+    try {
+      raw = await getReport("route",{deviceId:vehicle.device_id,from:iso(from),to:iso(now)},AbortSignal.timeout(12000));
+    } catch {
+      reject(502,"Recent GPS history is temporarily unavailable.");
+    }
+    if (!Array.isArray(raw) || raw.length > MAX_POINTS) reject(502,"Recent GPS history exceeded its processing limit.");
+    const byTime = new Map();
+    for (const entry of raw) {
+      const fix = point(entry,{from,to:now+1,now,installed},vehicle.device_id);
+      if (fix) byTime.set(fix.at,{latitude:fix.latitude,longitude:fix.longitude,fixTime:iso(fix.at),valid:true});
+    }
+    await recheck(auth,rows);
+    return {installation:iso(installed),points:[...byTime.values()].sort((a,b)=>time(a.fixTime)-time(b.fixTime)).slice(-40)};
+  } finally {
+    active--;
+  }
+}
+
+module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute};

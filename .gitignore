@@ -35,3 +35,5 @@ storage/
 Thumbs.db
 desktop.ini
 PostGrestStart.bat
+# Original local AWS demo archive
+/AWS_04_1.rar

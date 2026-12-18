@@ -491,4 +491,52 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     assert.equal(result.gps.status,"unknown");
     assert.ok(!JSON.stringify(result).includes("internal-"));
   });
+    await t.test("vehicle capacity serializes creation and archive releases a slot",async()=>{
+      const inventory=require("../src/services/gps-inventory.service");
+      const account=await one("INSERT INTO tenants(name,slug,status) VALUES ('Capacity fixture','capacity-fixture','active') RETURNING id");
+      const admin=await one("SELECT id FROM platform_admins ORDER BY id LIMIT 1");
+      const plan=await one("INSERT INTO billing_plans(code,name,audience) VALUES ('CAPACITY_FIXTURE','Capacity fixture','both') RETURNING id");
+      const edition=await one(`INSERT INTO billing_plan_versions(plan_id,effective_on,interval_months,currency,base_price,excess_price,
+        included_devices,device_limit,trial_days,grace_days,payment_days,published_by)
+        VALUES ($1,current_date-1,1,'PKR',10,0,1,1,0,0,0,$2) RETURNING id`,[plan.id,admin.id]);
+      const subscription=await one(`INSERT INTO billing_subscriptions(tenant_id,status,starts_on,next_bill_on,anchor_on,renewal_mode)
+        VALUES ($1,'active',current_date,current_date,current_date,'manual') RETURNING id`,[account.id]);
+      await pool.query(`INSERT INTO billing_subscription_terms(subscription_id,plan_version_id,effective_on,approved_by)
+        VALUES ($1,$2,current_date,$3)`,[subscription.id,edition.id,admin.id]);
+      const actor={adminId:admin.id};
+      const create=(name,device=null)=>inventory.recordVehicleCreation(account.id,device,actor,client=>
+        require("../src/repositories/vehicle.repository").createVehicle(account.id,{name,traccarDeviceId:device},client));
+      const results=await Promise.allSettled([create("Capacity A"),create("Capacity B")]);
+      assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+      assert.equal(results.find(r=>r.status==="rejected").reason.status,409);
+      const vehicle=results.find(r=>r.status==="fulfilled").value;
+      assert.equal(vehicle.traccar_device_id,null);
+      await pool.query(`INSERT INTO gps_devices(tenant_id,traccar_device_id,unique_identifier,status,lifecycle_status,provisioning_status,provider_verified_at)
+        VALUES ($1,90001,'capacity-a','assigned','reserved','provisioned',now()),
+               ($1,90002,'capacity-b','assigned','reserved','provisioned',now())`,[account.id]);
+      assert.deepEqual(await inventory.trackingCapacity(pool,account.id),{authorized:1,utilized:1,available:0});
+      await assert.rejects(create("Attached overflow","90002"),{status:409});
+      await inventory.setInstallation({tenantId:account.id,vehicleId:vehicle.id,traccarDeviceId:"90001",actor});
+      assert.deepEqual(await inventory.trackingCapacity(pool,account.id),{authorized:1,utilized:1,available:0});
+      await inventory.archiveVehicle(account.id,vehicle.id,actor);
+      assert.equal((await one("SELECT completion_reason FROM vehicle_completed_installations WHERE tenant_id=$1 AND vehicle_id=$2",
+        [account.id,vehicle.id])).completion_reason,"vehicle_archived");
+      assert.deepEqual(await inventory.trackingCapacity(pool,account.id),{authorized:1,utilized:0,available:1});
+      assert.equal((await create("New vehicle","90002")).traccar_device_id,"90002");
+      const increased=await one(`INSERT INTO billing_plan_versions(plan_id,effective_on,interval_months,currency,base_price,excess_price,
+        included_devices,device_limit,trial_days,grace_days,payment_days,published_by)
+        VALUES ($1,current_date,1,'PKR',10,0,1,2,0,0,0,$2) RETURNING id,effective_on::text AS effective_on`,[plan.id,admin.id]);
+      const member=await one(`INSERT INTO users(tenant_id,full_name,email,password_hash,role)
+        VALUES ($1,'Capacity owner','capacity-owner@example.test','unused','tenant_admin') RETURNING id`,[account.id]);
+      const body={planVersionId:increased.id,effectiveOn:increased.effective_on};
+      const termsRoute="/platform/billing/subscriptions/"+subscription.id+"/terms";
+      const tenantCredential=sign("sna-fleet-users",member.id,{tenantId:account.id,role:"tenant_admin",tokenVersion:0});
+      assert.equal((await call(termsRoute,tenantCredential,"POST",body)).status,401);
+      await request(termsRoute,"POST",body,201);
+      assert.deepEqual(await inventory.trackingCapacity(pool,account.id),{authorized:2,utilized:1,available:1});
+      await create("Additional vehicle");
+      assert.deepEqual(await inventory.trackingCapacity(pool,account.id),{authorized:2,utilized:2,available:0});
+    });
+
+
 });

@@ -26,7 +26,7 @@ test("GPS provisioning HTTP and durable queue on disposable PostgreSQL", { skip:
   assert.equal((await one("SELECT to_regclass('public.gps_devices') AS present")).present, null);
   const migrations = fs.readdirSync(directories).filter((name) => /^\d{3}.*\.sql$/.test(name)).sort();
   const apply = (file) => sql(fs.readFileSync(path.join(directories, file), "utf8"));
-  for (const file of migrations.filter((name) => !/^(002|017)/.test(name))) await apply(file);
+  for (const file of migrations.filter((name) => !/^(002|017|020)/.test(name))) await apply(file);
 
   const admin = await one("INSERT INTO platform_admins(full_name,email,password_hash) VALUES ('Fixture','fixture@example.test','unused') RETURNING id");
   const tenant = await one("INSERT INTO tenants(name,slug) VALUES ('Disposable','fixture') RETURNING id");
@@ -43,6 +43,7 @@ test("GPS provisioning HTTP and durable queue on disposable PostgreSQL", { skip:
   const reserved = await one(`INSERT INTO gps_devices(unique_identifier,tenant_id,status,lifecycle_status)
     VALUES ('reserved-stock',$1,'assigned','reserved') RETURNING id`, [tenant.id]);
   await apply(migrations.find((name) => name.startsWith("017")));
+  await apply(migrations.find((name) => name.startsWith("020")));
   const inventory = (id) => one("SELECT * FROM gps_devices WHERE id=$1", [id]);
   assert.equal((await inventory(legacy.id)).provisioning_status, "legacy");
   assert.equal((await inventory(installed.id)).provider_verified_at, null);

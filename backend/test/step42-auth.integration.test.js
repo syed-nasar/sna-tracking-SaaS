@@ -17,7 +17,8 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
   const imageService = require("../src/services/vehicle-image.service");
   const images = new Map();
   const provider = require("../src/services/traccar.service");
-  t.mock.method(provider, "getDevices", async () => []);
+  let deviceFixture = [];
+  t.mock.method(provider, "getDevices", async () => deviceFixture);
   let reportFixture = async () => [];
   t.mock.method(provider, "getReport", (...args) => reportFixture(...args));
   t.mock.method(imageService, "saveImage", async buffer => {
@@ -294,7 +295,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       await request("/alerts/notifications/"+notification.id,{...viewerAuth,method:"PATCH",body:{read:true},expected:204});
       assert.equal((await request("/alerts/notifications/unread",viewerAuth)).count,0);
       const candidates=await request("/reports/vehicles",viewerAuth);
-      assert.equal(candidates.vehicles.find(vehicle=>vehicle.id===customerVehicle.id).historyAvailable,false);
+      assert.equal(candidates.vehicles.find(vehicle=>vehicle.id===customerVehicle.id).historyAvailable,true);
       assert.equal((await request("/reports/vehicles",personalAuth)).vehicles.some(vehicle=>vehicle.id===customerVehicle.id),false);
       const range="from=2025-01-01T00:00:00Z&to=2025-01-02T00:00:00Z&timezone=UTC&vehicleId="+customerVehicle.id;
       for(const kind of ["trips","stops","mileage","activity"]){
@@ -318,6 +319,20 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         fixTime:`2025-01-01T01:${minute}:00Z`,serverTime:`2025-01-01T01:${minute}:00Z`,
         latitude:24.9+id/1000,longitude:67.1,speed});
       const points=[point(1,"00",4),point(2,"01",4),point(3,"02",0),point(4,"03",0)];
+      const recent = new Date(Date.now()-15000).toISOString();
+      const heartbeat = new Date(Date.now()-5000).toISOString();
+      reportFixture=async()=>[
+        {...points[0],fixTime:recent,serverTime:recent},
+        {...points[1],deviceId:Number(deviceId)+1,fixTime:recent,serverTime:recent},
+        points[2],
+      ];
+      deviceFixture=[{id:Number(deviceId),status:"online",lastUpdate:heartbeat}];
+      const trail=await request("/reports/vehicles/"+customerVehicle.id+"/recent-route",viewerAuth);
+      assert.deepEqual(trail.points.map(fix=>fix.fixTime),[recent]);
+      const current=(await request("/vehicles",viewerAuth)).find(vehicle=>vehicle.id===customerVehicle.id);
+      assert.equal(current.lastUpdate,heartbeat);
+      await request("/reports/vehicles/"+customerVehicle.id+"/recent-route",{...personalAuth,expected:404});
+      deviceFixture=[];
       const intervals={
         route:points,
         trips:[{deviceId:Number(deviceId),startPositionId:1,endPositionId:2,startTime:points[0].fixTime,endTime:points[1].fixTime}],
@@ -337,8 +352,54 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.match(csv.toString(),/Updated vehicle name/);
       reportFixture=async()=>{throw Error("Disposable provider outage");};
       await request("/reports/trips?"+range,{...viewerAuth,expected:502});
+      await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
+      reportFixture=async kind=>intervals[kind];
+      assert.equal((await request("/reports/trips?"+range,viewerAuth)).rows.length,1);
+      await request("/reports/trips?"+range,{...personalAuth,expected:404});
       reportFixture=async()=>[];
       assert.deepEqual((await request("/reports/trips?"+range,viewerAuth)).rows,[]);
+    });
+    await t.test("tenant self-service registration, correction and protected identifier isolation",async()=>{
+      const queue=require("../src/services/gps-provisioning.service");
+      const registered=[];
+      let loseResponse=false;
+      const traccar={
+        provisioningDevices:async()=>[...registered,{id:79999,uniqueId:"external-protected"}],
+        createDevice:async details=>{
+          const created={...details,id:80000+registered.length};
+          registered.push(created);
+          if(loseResponse)throw Object.assign(new Error("synthetic connection loss"),{code:"ECONNRESET"});
+          return created;
+        },
+      };
+      const register=body=>request("/vehicles/devices/register",{...tenantAuth,body,expected:202});
+      await request("/vehicles/devices/register",{...viewerAuth,body:{name:"Read only",uniqueId:"never-created"},expected:403});
+      const first=await register({name:"Customer GPS",uniqueId:"customer-gps-1"});
+      await request("/vehicles/devices/register",{...personalAuth,body:{name:"Duplicate",uniqueId:"CUSTOMER-GPS-1"},expected:409});
+      await queue.processNext(traccar);
+      const ready=await db("SELECT traccar_device_id,provisioning_status FROM gps_devices WHERE id=$1",[first.id]);
+      assert.equal(ready.provisioning_status,"provisioned");
+      await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",
+        body:{traccarDeviceId:ready.traccar_device_id,expectedDeviceId:null},expected:204});
+      const duplicate=await register({name:"Existing provider GPS",uniqueId:"external-protected"});
+      await queue.processNext(traccar);
+      assert.equal((await db("SELECT provisioning_status FROM gps_devices WHERE id=$1",[duplicate.id])).provisioning_status,"conflict");
+      assert.equal(registered.length,1);
+
+      loseResponse=true;
+      const corrected=await request(vehiclePath+"/gps-identifier",{...tenantAuth,body:{name:"Corrected",uniqueId:"customer-gps-2"},expected:202});
+      await queue.processNext(traccar);
+      assert.equal((await db("SELECT traccar_device_id FROM vehicles WHERE id=$1",[customerVehicle.id])).traccar_device_id,ready.traccar_device_id);
+      await db("UPDATE gps_provisioning_attempts SET next_retry_at=clock_timestamp() WHERE device_id=$1",[corrected.id]);
+      await queue.processNext(traccar);
+      assert.equal(registered.length,2,"no duplicate provider POST after uncertain response");
+      const history=await request(vehiclePath+"/installation-history",tenantAuth);
+      assert.ok(history.installations.some(entry=>entry.identifier==="customer-gps-1" && entry.reason==="identifier_corrected"));
+      assert.ok(history.installations.some(entry=>entry.identifier==="customer-gps-2" && entry.status==="current"));
+      await request(vehiclePath+"/installation-history",{...personalAuth,expected:404});
+      await request(vehiclePath,{...tenantAuth,method:"DELETE",expected:204});
+      assert.equal((await request(vehiclePath+"/installation-history",tenantAuth)).installations[0].reason,"vehicle_archived");
+      assert.ok((await request("/vehicles?archive=1",tenantAuth)).some(vehicle=>vehicle.id===customerVehicle.id));
     });
     for(const token of [businessLogin.accessToken,personalLogin.accessToken])
       await request("/reseller/inventory",{token,expected:401});

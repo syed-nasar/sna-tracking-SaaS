@@ -7,7 +7,8 @@ const vehicles = `SELECT v.id,v.name,v.registration_number,v.status,t.id AS tena
   (d.id IS NOT NULL AND v.gps_installed_at IS NOT NULL) AS trusted_history
   FROM vehicles v JOIN tenants t ON t.id=v.tenant_id LEFT JOIN resellers r ON r.id=t.reseller_id
   LEFT JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id
-    AND d.tenant_id=v.tenant_id AND d.lifecycle_status='installed'`;
+    AND d.tenant_id=v.tenant_id AND d.lifecycle_status='installed'
+  WHERE v.archived_at IS NULL`;
 
 async function vehicleSummary() {
   const {rows:[result]}=await pool.query(`SELECT count(*)::int AS total,

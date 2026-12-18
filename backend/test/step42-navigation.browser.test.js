@@ -369,12 +369,16 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     registrationNumber:"MAP-"+i,make:"Fixture",model:"Vehicle",status:"active",traccarDeviceId:i===2?null:String(i+200),
     imageUrl:i===0?"/vehicle-images/test.png":null,gpsStatus:i===1?"offline":i===2||i===4?"unknown":"online",groupId:i%2?"1":null,groupName:i%2?"Dispatch":null,
   }));
+  app.get("/api/reports/vehicles/1/recent-route",(_req,res)=>{
+    const now=Date.now();
+    res.json({installation:tenantVehicles[0].gpsInstalledAt,points:[-30,-15].map((seconds,index)=>({valid:true,fixTime:new Date(now+seconds*1000).toISOString(),latitude:24.854+index*.0004,longitude:67.008}))});
+  });
   app.get("/api/vehicles/positions",(_req,res)=>{
     mapPositionReads++;
     if(mapPositionFailure)return res.status(502).json({message:"Fixture position outage."});
     if(mapNoPositions)return res.json([]);
     const now=Date.now();
-    res.json(trackingRows().filter(v=>v.traccarDeviceId).map((vehicle,i)=>({vehicleId:vehicle.id,position:{
+    res.json((process.env.SNA_UVW ? tenantVehicles : trackingRows()).filter(v=>v.traccarDeviceId).map((vehicle,i)=>({vehicleId:vehicle.id,position:{
       deviceId:vehicle.traccarDeviceId,valid:i!==2,latitude:24.855+(i%35)*.0008,longitude:67.008+Math.floor(i/35)*.0008+i%7*.0003,
       speed:i===1?0:18,course:75,fixTime:new Date(now-(i===1?180000:0)).toISOString(),attributes:{motion:i!==1,ignition:i!==1}
     }})));
@@ -417,6 +421,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   app.get("/api/vehicles/100/image",(_req,res)=>res.type("image/png").send(require("pngjs").PNG.sync.write(new (require("pngjs").PNG)({width:32,height:18}))));
   app.get("/api/vehicles/1/image",(_req,res)=>res.type("image/png").send(Buffer.from("not a valid image")));
   app.get("/api/vehicles/3/image",(_req,res)=>res.type("image/png").send(require("pngjs").PNG.sync.write(new (require("pngjs").PNG)({width:32,height:18}))));
+  app.get("/api/vehicles/tracking-capacity",(_req,res)=>res.json({authorized:5,utilized:2,available:3}));
+  app.get("/api/vehicles/1/installation-history",(_req,res)=>res.json({id:"1",installations:[{identifier:"000101",installedAt:"2026-01-01T10:00:00Z",endedAt:null,status:"current"}]}));
   app.get("/api/vehicles/devices",(_req,res)=>res.json([{id:"12",deviceName:"Courier GPS",uniqueId:"000101",lifecycleStatus:"installed",gpsStatus:"online",vehicleName:"Courier Van",traccarDeviceId:"12"}]));
   app.get("/api/connectivity",(_req,res)=>res.json([]));
   app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries"}]));
@@ -602,6 +608,65 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    if (process.env.SNA_UVW) {
+      await go("/login");
+      await loginPage();
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+      await seed("tenant");
+      await cdp("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await go("/vehicles?vehicle=1");
+      const clickSection = name => ev("[...document.querySelectorAll('nav[aria-label=\"Vehicle workspace sections\"] button')].find(button=>button.textContent===" + JSON.stringify(name) + ").click()");
+      await wait("selected vehicle","document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'");
+      for (const theme of ["light","dark"]) {
+        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+          select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("workspace theme",`document.documentElement.dataset.theme==='${theme}'`);
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(process.env.SNA_UVW,`workspace-${theme}.png`),Buffer.from(data,"base64"));
+      }
+      tenantVehicles[0].gpsInstalledAt=new Date(Date.now()-600000).toISOString();
+      customerReportMode="active";
+      await clickSection("Trips & Playback");
+      await wait("scoped report","document.querySelector('main tbody tr')?.innerText.includes('GMT+5')");
+      assert.equal(reportRequests.at(-1).query.vehicleId,"1");
+      assert.equal(reportRequests.at(-1).query.timezone,"Asia/Karachi");
+      await ev("[...document.querySelectorAll('main button')].find(button=>button.textContent.trim()==='View Route').click()");
+      const follow = "document.querySelector('.trip-playback-controls input[type=checkbox]')";
+      await wait("playback default following",follow+".checked");
+      await ev("document.querySelector('.leaflet-control-zoom-in').click()");
+      await wait("manual zoom pauses follow","!"+follow+".checked");
+      await ev(follow+".click()");
+      await wait("follow enabled again",follow+".checked");
+      await ev(`(()=>{const timeline=document.querySelector('[aria-label="Playback timeline"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(timeline,timeline.max);
+        timeline.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4')");
+      await clickSection("Installation History");
+      await wait("installation history in Karachi","document.querySelector('[aria-label=\"Installation history\"]')?.innerText.includes('GMT+5')");
+      await clickSection("Live Tracking");
+      await wait("scoped tracking","document.querySelectorAll('.tracking-leaflet-marker').length===1");
+      await wait("historical live trail","!!document.querySelector('.tracking-map path[stroke=\"#0891b2\"]')");
+      for (const [width,height,theme] of [[768,1024,"light"],[390,844,"light"],[360,800,"dark"]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await wait("responsive workspace width",`innerWidth===${width} && document.documentElement.scrollWidth<=${width}`);
+        await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+          select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("responsive workspace theme",`document.documentElement.dataset.theme==='${theme}'`);
+        if(width<768){
+          const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+          fs.writeFileSync(path.join(process.env.SNA_UVW,`workspace-mobile-${theme}.png`),Buffer.from(data,"base64"));
+        }
+      }
+      await clickSection("Alerts");
+      await wait("scoped alerts","document.querySelector('main').innerText.includes('Alert History')");
+      await go("/vehicles?vehicle=999999&section=playback");
+      await wait("unavailable vehicle","document.querySelector('main').innerText.includes('This vehicle is unavailable')");
+      profiles.tenant={...profiles.tenant,customerType:"personal"};
+      await seed("tenant");
+      await go("/vehicles?vehicle=1&section=gps");
+      await wait("personal GPS workspace","!!document.querySelector('#vehicle-workspace-title') && !!document.querySelector('[aria-label=\"GPS device details\"]')");
+      return;
+    }
     if (process.env.SNA_TZ01) {
       await go("/login");
       await loginPage();

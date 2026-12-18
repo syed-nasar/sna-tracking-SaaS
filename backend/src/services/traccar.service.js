@@ -26,7 +26,7 @@ const provisioningOptions = {
   headers: { Accept: "application/json" },
 };
 
-async function provisioningDevices() {
+async function provisioningDevices(includeAttributes = false) {
   // In 6.17 filtered lookups are permission-scoped, and all=true is global only for admins.
   const email = process.env.TRACCAR_EMAIL;
   if (!email || !process.env.TRACCAR_PASSWORD || !process.env.TRACCAR_BASE_URL) return null;
@@ -36,12 +36,12 @@ async function provisioningDevices() {
   if (!Array.isArray(users) || !users.some((user) =>
     user?.email?.toLowerCase() === email.toLowerCase() && user.administrator === true)) return null;
   const { data } = await traccarApi.get("/api/devices", {
-    ...provisioningOptions, params: { all: true, excludeAttributes: true },
+    ...provisioningOptions, params: { all: true, excludeAttributes: !includeAttributes },
   });
   return data;
 }
 
-async function createDevice({ name, uniqueId }) {
+async function createDevice({ name, uniqueId, attributes }) {
   if (
     typeof name !== "string" ||
     !name.trim() ||
@@ -54,6 +54,7 @@ async function createDevice({ name, uniqueId }) {
   const response = await traccarApi.post("/api/devices", {
     name: name.trim(),
     uniqueId: uniqueId.trim(),
+    ...(attributes && {attributes}),
   }, provisioningOptions);
 
   return response.data;

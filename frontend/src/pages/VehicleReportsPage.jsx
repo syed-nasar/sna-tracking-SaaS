@@ -5,6 +5,7 @@ import { CircleMarker, Polyline, Tooltip } from "react-leaflet";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
+import RouteArrows from "../components/RouteArrows";
 import EnterpriseMap from "../components/EnterpriseMap";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { APPLICATION_TIME_ZONE as timezone, applicationDay, applicationDayBoundary, shiftCalendarDay } from "../services/application-time";
@@ -122,7 +123,7 @@ function TripRoute({trip,route}) {
   const [playing,setPlaying]=useState(false);
   const [playbackAt,setPlaybackAt]=useState(()=>points[0]?.at??0);
   const [playbackSpeed,setPlaybackSpeed]=useState(1);
-  const [followPlayback,setFollowPlayback]=useState(false);
+  const [followPlayback,setFollowPlayback]=useState(true);
   const playhead=useRef(playbackAt);
   const seek=useCallback(at=>{
     playhead.current=at;
@@ -188,7 +189,7 @@ function TripRoute({trip,route}) {
     </dl>
     <EnterpriseMap label={`${trip.vehicle} historical route map`} center={routePosition(points[0])} zoom={14}
       initialBounds={fitPoints} fitPoints={fitPoints} fitKey={trip.id}
-      follow={followPlayback} followPoint={selectedPoint?routePosition(selectedPoint):null} heightClass="h-[24rem]"
+      follow={followPlayback} onManualViewport={() => setFollowPlayback(false)} followPoint={selectedPoint?routePosition(selectedPoint):null} heightClass="h-[24rem]"
       controls={<section className="trip-playback-controls" aria-label="Historical trip playback">
         <div className="trip-playback-buttons">
           <Button type="button" aria-label={playing?"Pause trip playback":"Play trip playback"}
@@ -241,6 +242,7 @@ function TripRoute({trip,route}) {
       </section>}>
       {segments.map((segment,index)=>segment.positions.length>1&&<Polyline key={`${segment.id}:${index}`}
         positions={segment.positions} pathOptions={{color:"#2563eb",weight:4}} />)}
+      <RouteArrows segments={segments.map(segment=>segment.positions)} />
       <RouteMarker markerClass="trip-route-marker trip-route-marker-start" center={routePosition(points[0])} radius={sameEndpoints?11:8}
         label={`Start marker at ${fmtTime(points[0].time)}, coordinates ${coordinates(routePosition(points[0]))}, reported speed ${speed(points[0].speed)}.`}
         pathOptions={{color:"#116342",fillColor:"#e1f5ea",fillOpacity:sameEndpoints?0:1,weight:3}}>
@@ -265,12 +267,12 @@ export default function VehicleReportsPage() {
   const key=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
   return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} /></TenantLayout>;
 }
-function ReportWorkspace() {
+export function ReportWorkspace({ vehicleId } = {}) {
   const [vehicles,setVehicles]=useState(null);
   const [vehicleQuery,setVehicleQuery]=useState("");
-  const [draft,setDraft]=useState(()=>({...period("week"),vehicles:[],sort:"newest"}));
+  const [draft,setDraft]=useState(()=>({...period("week"),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest"}));
   const [preset,setPreset]=useState("week");
-  const [filters,setFilters]=useState(null);
+  const [filters,setFilters]=useState(() => vehicleId ? {...period("week"),vehicles:[String(vehicleId)],sort:"newest"} : null);
   const [type,setType]=useState("trips");
   const [page,setPage]=useState(1);
   const [revision,setRevision]=useState(0);
@@ -286,6 +288,7 @@ function ReportWorkspace() {
   const exportRequest=useRef(null);
   useEffect(()=>()=>exportRequest.current?.abort(),[]);
   useEffect(()=>{
+    if (vehicleId) return;
     const controller=new AbortController();
     const timer=setTimeout(()=>{
       tenantApi.get("/reports/vehicles",{params:{q:vehicleQuery},signal:controller.signal})
@@ -294,7 +297,7 @@ function ReportWorkspace() {
         .finally(()=>{if(!controller.signal.aborted)setVehicleRevision(revision);});
     },250);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[revision,vehicleQuery]);
+  },[revision,vehicleQuery,vehicleId]);
   useEffect(()=>{
     if(!filters)return;
     const controller=new AbortController();
@@ -345,7 +348,8 @@ function ReportWorkspace() {
     } finally {exportRequest.current=null;if(!controller.signal.aborted)setExporting("");}
   };
   const pageCount=result?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
-  return <main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
+  const Container = vehicleId ? "section" : "main";
+  return <Container className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
     <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history." />
     <form className={`${panel} grid gap-3`} onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -358,6 +362,7 @@ function ReportWorkspace() {
           <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">Vehicle</option><option value="distance">Distance</option><option value="duration">Duration</option>
         </select></label>
       </div>
+      {!vehicleId && <>
       <label className={field}>Find a vehicle<input className={control} maxLength={100} value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)} /></label>
       <label className={field}>Vehicles<select multiple className={control} size={Math.min(5,Math.max(2,vehicles?.vehicles.length??0))}
         value={draft.vehicles} onChange={e=>{const visible=new Set(vehicles.vehicles.map(v=>v.id));update("vehicles",[
@@ -372,8 +377,10 @@ function ReportWorkspace() {
       {vehicles?.more&&<p className="text-sm text-caution">Showing the first 100 matches. Search by name or registration to narrow the list.</p>}
       {vehicleError&&<p role="alert">{vehicleError}</p>}
       {!vehicles&&!vehicleError&&<StateNotice loading>Loading vehicles…</StateNotice>}
+      </>}
+      {vehicleId && <p className="text-sm text-muted">Dates use {timezone}.</p>}
       <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button>
-        <RefreshButton busy={vehicleRevision!==revision || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
+        <RefreshButton busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
           onRefresh={()=>setRevision(v=>v+1)} /></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">
@@ -410,5 +417,5 @@ function ReportWorkspace() {
       </div>
       {detailError?<p role="alert">{detailError}</p>:details?<TripRoute key={selected.id} {...details} />:<StateNotice loading>Loading historical route…</StateNotice>}
     </section>}
-  </main>;
+  </Container>;
 }

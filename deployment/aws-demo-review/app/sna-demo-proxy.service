@@ -1,0 +1,24 @@
+[Unit]
+Description=SNA Fleet demo loopback-only Nginx
+After=sna-fleet.service
+StartLimitIntervalSec=120
+StartLimitBurst=2
+
+[Service]
+Type=simple
+User=sna-demo-proxy
+Group=sna-demo-proxy
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+RuntimeDirectory=sna-demo-proxy
+RuntimeDirectoryMode=0700
+TimeoutStartSec=20s
+TimeoutStopSec=30s
+ExecCondition=/usr/bin/systemctl is-active --quiet sna-fleet.service
+ExecStartPre=/usr/sbin/nginx -t -c /etc/sna-demo-nginx.conf
+ExecStart=/usr/sbin/nginx -c /etc/sna-demo-nginx.conf -g "daemon off;"
+KillSignal=SIGQUIT
+Restart=on-failure
+RestartSec=5s
+PrivateTmp=true

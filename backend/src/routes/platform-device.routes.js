@@ -380,7 +380,7 @@ router.get("/inventory/:id/vehicles", handle(async (req, res) => {
   if (!device.tenantId) return res.json([]);
   const { rows } = await pool.query(
     `SELECT id, name, traccar_device_id AS "traccarDeviceId" FROM vehicles
-     WHERE tenant_id = $1 ORDER BY name, id`, [device.tenantId]
+     WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY name, id`, [device.tenantId]
   );
   res.json(rows);
 }));

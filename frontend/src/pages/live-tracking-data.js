@@ -41,7 +41,8 @@ export function attachPositions(vehicles, rows, previous = []) {
   return vehicles.map(vehicle => {
     const old = prior.get(String(vehicle.id));
     const position = rows ? incoming.get(String(vehicle.id)) :
-      installed(vehicle) && old?.traccarDeviceId === vehicle.traccarDeviceId ? old.position : null;
+      installed(vehicle) && old?.traccarDeviceId === vehicle.traccarDeviceId &&
+      old.gpsInstalledAt === vehicle.gpsInstalledAt ? old.position : null;
     const accepted = installed(vehicle) && validCoordinates(position) &&
       (position.deviceId == null || String(position.deviceId) === String(vehicle.traccarDeviceId));
     return {...vehicle, position:accepted ? position : null,
@@ -49,4 +50,28 @@ export function attachPositions(vehicles, rows, previous = []) {
       positionDegraded:!rows};
 
   });
+}
+
+// A trail is a bounded sample of actual fixes received while a vehicle is selected.
+export function appendTrail(prior, position, now) {
+  if (position?.valid !== true || !freshPosition(position, now)) return [];
+  const points = prior.filter(point => now - Date.parse(fixTime(point)) <= 600_000);
+  const previous = points.at(-1);
+  if (!previous) return [position];
+  const elapsed = Date.parse(fixTime(position)) - Date.parse(fixTime(previous));
+  if (elapsed <= 0) return points;
+  if (!canBridge(previous, position)) return [position];
+  return [...points.slice(-39), position];
+}
+
+export function canBridge(from, to) {
+  if (from?.valid !== true || to?.valid !== true || !validCoordinates(from) || !validCoordinates(to)) return false;
+  const elapsed = Date.parse(fixTime(to)) - Date.parse(fixTime(from));
+  if (!(elapsed > 0 && elapsed <= FRESH_FIX) || Math.abs(to.longitude - from.longitude) > 180) return false;
+  const radians = Math.PI / 180;
+  const a = Math.sin((to.latitude - from.latitude) * radians / 2) ** 2 +
+    Math.cos(from.latitude * radians) * Math.cos(to.latitude * radians) *
+    Math.sin((to.longitude - from.longitude) * radians / 2) ** 2;
+  const meters = 12_742_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+  return meters <= 35 + elapsed * 0.065;
 }

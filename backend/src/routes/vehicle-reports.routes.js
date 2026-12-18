@@ -25,6 +25,7 @@ const run = handler => async (req,res,next) => {
 };
 const type = value => reports.TYPES.includes(value)?value:reports.reject(400,"Unsupported report type.");
 
+router.get("/vehicles/:id/recent-route",run(async(req,res)=>res.json(await reports.recentRoute(req.auth,req.params.id))));
 router.get("/vehicles",run(async(req,res)=>res.json(await reports.options(req.auth,req.query))));
 router.get("/trips/:id",run(async(req,res)=>{
   if(!/^[a-f0-9]{64}$/.test(req.params.id)) reports.reject(404,"Trip not found.");

@@ -1,7 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const pool = require("../config/db");
 const provider = require("./traccar.service");
-const { fail, parseId, transaction, event } = require("./gps-inventory.service");
+const { fail, parseId, transaction, event, changeState, revalidateActor, lockTenant, setInstallationInTransaction } = require("./gps-inventory.service");
 
 const active = ["pending", "processing", "retry"];
 const maxAttempts = 5;
@@ -55,6 +55,72 @@ async function enqueue(client, device, actor, mode, action, requestedId = null) 
   return attempt.id;
 }
 
+async function requestCustomerDevice(actor, { uniqueId, name, manufacturer, model }, vehicleId = null) {
+  return transaction(async client => {
+    await lockTenant(client,actor.tenantId);
+    await revalidateActor(client,actor.tenantId,actor);
+    let previous = null;
+    if (vehicleId) {
+      const {rows} = await client.query(
+        `SELECT d.id,v.gps_installed_at::text AS installation FROM vehicles v JOIN gps_devices d
+          ON (d.traccar_device_id,d.tenant_id)=(v.traccar_device_id,v.tenant_id)
+          WHERE v.tenant_id=$1 AND v.id=$2 AND v.archived_at IS NULL AND v.gps_installed_at IS NOT NULL AND d.lifecycle_status='installed'
+          FOR UPDATE OF v,d`,[actor.tenantId,vehicleId]
+      );
+      previous = rows[0];
+      if (!previous) fail(404,"No eligible GPS installation was found.");
+    }
+    const {rows:[device]} = await client.query(
+      `INSERT INTO gps_devices(tenant_id,reseller_id,device_name,unique_identifier,manufacturer,model,status,
+          lifecycle_status,provisioning_status,customer_managed)
+        SELECT id,reseller_id,$2,$3,$4,$5,'assigned','reserved','pending',true FROM tenants WHERE id=$1
+        RETURNING id`,[actor.tenantId,name,uniqueId,manufacturer,model]
+    );
+    const {rows:[attempt]} = await client.query(
+      `INSERT INTO gps_provisioning_attempts(device_id,tenant_user_id,tenant_actor_version,customer_nonce,
+        correction_vehicle_id,correction_from_device_id,correction_started_at,mode,status)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,'provision','pending') RETURNING id`,
+      [device.id,actor.userId,actor.tokenVersion,randomUUID(),vehicleId,previous?.id ?? null,previous?.installation ?? null]
+    );
+    await audit(client,attempt.id,vehicleId ? "identifier_correction_requested" : "customer_provisioning_requested");
+    return {id:device.id,provisioningStatus:"pending"};
+  });
+}
+
+async function retryCustomerDevice(actor,id) {
+  return transaction(async client => {
+    await lockTenant(client,actor.tenantId);
+    await revalidateActor(client,actor.tenantId,actor);
+    const {rows:[device]} = await client.query(
+      "SELECT id FROM gps_devices WHERE id=$1 AND tenant_id=$2 AND customer_managed AND lifecycle_status='reserved' AND provisioning_status='failed' FOR UPDATE",
+      [id,actor.tenantId]
+    );
+    if (!device) fail(404,"No retryable GPS registration was found.");
+    const {rows:[attempt]} = await client.query(
+      `UPDATE gps_provisioning_attempts SET status='pending',completed_at=NULL,
+         attempt_count=0,next_retry_at=clock_timestamp(),tenant_user_id=$2,tenant_actor_version=$3
+       WHERE id=(SELECT max(id) FROM gps_provisioning_attempts WHERE device_id=$1)
+         AND customer_nonce IS NOT NULL AND status='failed'
+         AND outcome_code IN ('provider_unavailable','provider_timeout','provider_configuration','uncertain_create','local_persistence')
+       RETURNING id`,[id,actor.userId,actor.tokenVersion]
+    );
+    if (!attempt) fail(409,"This registration requires service-provider reconciliation.");
+    await client.query("UPDATE gps_devices SET provisioning_status='pending' WHERE id=$1",[id]);
+    await audit(client,attempt.id,"customer_retry_requested");
+  });
+}
+
+async function customerAuthorized(client,current,attempt) {
+  const {rowCount} = await client.query(
+    `SELECT u.id FROM users u JOIN tenants t ON t.id=u.tenant_id
+     WHERE u.tenant_id=$1 AND u.id=$2 AND u.token_version=$3 AND u.is_active
+       AND u.role IN ('tenant_admin','manager') AND t.status='active'
+       AND t.reseller_id IS NOT DISTINCT FROM $4::bigint FOR SHARE OF u,t`,
+    [current.tenant_id,attempt.tenant_user_id,attempt.tenant_actor_version,current.reseller_id]
+  );
+  return current.customer_managed && rowCount>0;
+}
+
 async function claim() {
   return transaction(async (client) => {
     const { rows: [device] } = await client.query(
@@ -92,7 +158,8 @@ async function fenced(job, operation) {
     );
     if (!current || !rowCount) return null;
     const eligible = sameInventory(job.device, current) &&
-      !["faulty", "retired"].includes(current.lifecycle_status) && await authorized(client, job.attempt.platform_admin_id);
+      !["faulty", "retired"].includes(current.lifecycle_status) && (job.attempt.customer_nonce
+        ? await customerAuthorized(client,current,job.attempt) : await authorized(client, job.attempt.platform_admin_id));
     return operation(client, current, eligible);
   });
 }
@@ -134,9 +201,10 @@ function discover(rows, device, attempt) {
 
 async function resolve(job, traccar) {
   const { device, attempt } = job;
+  const customer = Boolean(attempt.customer_nonce);
   let rows;
   try {
-    rows = await traccar.provisioningDevices();
+    rows = await traccar.provisioningDevices(customer);
   } catch (error) {
     return providerFailure(error, false);
   }
@@ -144,13 +212,17 @@ async function resolve(job, traccar) {
   const found = discover(rows, device, attempt);
   if (found.code) return found;
   if (found.match) {
+    if (customer && (!device.provider_create_uncertain || !rows.some(row =>
+      String(row.id)===found.match.id && row.attributes?.snaProvisioningReference===attempt.customer_nonce))) {
+      return outcome("identity_mismatch","conflict");
+    }
     const action = attempt.mode === "manual" ? "manual_recovery_completed" :
       attempt.mode === "verify" ? "provider_identity_verified" : "provider_device_reused";
     return { status: "provisioned", mapping: found.match, action };
   }
   if (device.provider_create_uncertain) return outcome("uncertain_create", "retry");
-  if (attempt.mode !== "provision" || device.tenant_id || device.reseller_id ||
-      device.lifecycle_status !== "available") return outcome("missing_device", "conflict");
+  if (attempt.mode !== "provision" || (customer ? device.lifecycle_status !== "reserved" :
+      device.tenant_id || device.reseller_id || device.lifecycle_status !== "available")) return outcome("missing_device", "conflict");
 
   // Persist intent before POST. A crash or timeout leaves discovery as the only safe next action.
   const allowed = await fenced(job, async (client, current, eligible) => {
@@ -164,9 +236,10 @@ async function resolve(job, traccar) {
   try {
     created = await traccar.createDevice({
       name: device.device_name || ("GPS " + device.unique_identifier), uniqueId: device.unique_identifier,
+      ...(customer && {attributes:{snaProvisioningReference:attempt.customer_nonce}}),
     });
   } catch (error) {
-    if (error.response?.status === 400) {
+    if (error.response?.status === 400 && !customer) {
       // Traccar 6.17 uses HTTP 400 for both invalid details and exact duplicates.
       let recheck;
       try {
@@ -180,12 +253,14 @@ async function resolve(job, traccar) {
       if (recheck.status === "conflict") return recheck;
       if (recheck.code) return outcome("uncertain_create", "retry");
     }
+    if (customer && [400,409,422].includes(error.response?.status)) return outcome("uncertain_create","retry");
     const result = providerFailure(error, true);
     // Authentication or a confirmed validation rejection allows a later corrected request.
     return { ...result, clearIntent: ["provider_configuration", "provider_validation"].includes(result.code) };
   }
   const mapping = identity(created);
-  if (!mapping || normalize(mapping.uniqueId) !== normalize(device.unique_identifier)) {
+  if (!mapping || normalize(mapping.uniqueId) !== normalize(device.unique_identifier) ||
+      (customer && created.attributes?.snaProvisioningReference !== attempt.customer_nonce)) {
     return outcome("identity_mismatch", "conflict");
   }
   return { status: "provisioned", mapping, action: "provider_device_created" };
@@ -195,7 +270,19 @@ async function finalize(job, result) {
   const { device, attempt } = job;
   return fenced(job, async (client, current, eligible) => {
     if (!eligible) result = outcome("ineligible", "conflict");
-    const { mapping, code, action, clearIntent } = result;
+    if (result.mapping && attempt.correction_vehicle_id) {
+      const {rows:[prior]} = await client.query(
+        `SELECT v.id,v.traccar_device_id,d.id AS inventory_id,d.customer_managed
+        FROM vehicles v JOIN gps_devices d ON (d.traccar_device_id,d.tenant_id)=(v.traccar_device_id,v.tenant_id)
+        JOIN gps_provisioning_attempts request ON request.id=$3 AND request.correction_started_at=v.gps_installed_at
+        WHERE v.id=$1 AND v.tenant_id=$2 AND v.archived_at IS NULL FOR UPDATE OF v,d`,
+        [attempt.correction_vehicle_id,current.tenant_id,attempt.id]
+      );
+      // A changed installation leaves the new device reserved for explicit customer action.
+      result = prior?.inventory_id === attempt.correction_from_device_id
+        ? {...result,prior} : {...result,code:"installation_changed"};
+    }
+    const { mapping, code, action, clearIntent, prior } = result;
     const status = result.status === "retry" && attempt.attempt_count >= maxAttempts ? "failed" : result.status;
     if (mapping) {
       await client.query(
@@ -203,8 +290,16 @@ async function finalize(job, result) {
          provider_verified_at=clock_timestamp(),provider_create_uncertain=false,provisioning_status=$4,
          updated_at=clock_timestamp() WHERE id=$1`, [device.id, mapping.id, mapping.uniqueId, status]
       );
+      if (prior) {
+        const actor={userId:attempt.tenant_user_id,tokenVersion:attempt.tenant_actor_version};
+        await setInstallationInTransaction(client,{
+          tenantId:current.tenant_id,vehicleId:prior.id,traccarDeviceId:mapping.id,expected:prior.traccar_device_id,actor,completionReason:"identifier_corrected",
+        });
+        if (prior.customer_managed) await changeState(client,{id:prior.inventory_id},"retired",null);
+        await audit(client,attempt.id,"identifier_corrected");
+      }
       if (!current.traccar_device_id || !current.unique_identifier) {
-        await event(client, device.id, "linked", { adminId: attempt.platform_admin_id }, { traccarDeviceId: mapping.id });
+        await event(client, device.id, "linked", { adminId: attempt.platform_admin_id,userId:attempt.tenant_user_id }, { traccarDeviceId: mapping.id });
         await audit(client, attempt.id, "provider_mapping_linked");
       }
       await audit(client, attempt.id, action);
@@ -289,4 +384,4 @@ function startProvisioningWorker() {
   };
 }
 
-module.exports = { enqueue, processNext, history, startProvisioningWorker, diagnostics, discover, providerFailure };
+module.exports = { enqueue, processNext, history, startProvisioningWorker, diagnostics, discover, providerFailure, requestCustomerDevice, retryCustomerDevice };

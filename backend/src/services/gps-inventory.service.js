@@ -134,12 +134,39 @@ async function reservedDevice(client, tenantId, traccarDeviceId) {
   return device;
 }
 
+async function trackingCapacity(client, tenantId) {
+  const {rows:[capacity]} = await client.query(
+    `SELECT (SELECT version.device_limit
+        FROM billing_subscriptions subscription
+        JOIN LATERAL (SELECT plan_version_id FROM billing_subscription_terms
+          WHERE subscription_id=subscription.id AND effective_on<=GREATEST(subscription.starts_on,(NOW() AT TIME ZONE 'UTC')::date)
+          ORDER BY effective_on DESC,id DESC LIMIT 1) terms ON TRUE
+        JOIN billing_plan_versions version ON version.id=terms.plan_version_id
+        WHERE subscription.tenant_id=$1 AND subscription.status IN ('trialing','active','past_due','suspended')) AS authorized,
+      (SELECT count(*)::integer FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL) AS utilized`,
+    [tenantId]
+  );
+  return {...capacity,available:capacity.authorized == null ? null : Math.max(0,capacity.authorized-capacity.utilized)};
+}
+
+async function lockTrackingCapacity(client,tenantId) {
+  await client.query("SELECT id FROM tenants WHERE id=$1 FOR NO KEY UPDATE",[tenantId]);
+}
+
+async function requireAvailableSlot(client,tenantId) {
+  const {available} = await trackingCapacity(client,tenantId);
+  if (available === 0) fail(409,"No vehicle slots are available. Contact your service provider.");
+}
+
 async function recordVehicleCreation(tenantId, traccarDeviceId, actor, createVehicle) {
   return transaction(async (client) => {
+    await lockTrackingCapacity(client,tenantId);
     await lockTenant(client, tenantId);
     await revalidateActor(client, tenantId, actor);
-    const device = await reservedDevice(client, tenantId, traccarDeviceId);
+    await requireAvailableSlot(client,tenantId);
+    const device = traccarDeviceId ? await reservedDevice(client, tenantId, traccarDeviceId) : null;
     const vehicle = await createVehicle(client);
+    if (!device) return vehicle;
     await changeState(client, device, "installed", tenantId);
     await event(client, device.id, "installed", actor, {
       tenantId, vehicleId: vehicle.id, fromLifecycle: "reserved", toLifecycle: "installed",
@@ -148,15 +175,14 @@ async function recordVehicleCreation(tenantId, traccarDeviceId, actor, createVeh
   });
 }
 
-async function setInstallation({ tenantId, vehicleId, traccarDeviceId, fromVehicleId, expected, actor, removeDeviceId }) {
-  return transaction(async (client) => {
+async function setInstallationInTransaction(client,{ tenantId, vehicleId, traccarDeviceId, fromVehicleId, expected, actor, removeDeviceId, completionReason }) {
     // Platform administrators can recover an installed device from a suspended account.
     await lockTenant(client, tenantId, !traccarDeviceId && Boolean(actor.adminId));
     await revalidateActor(client, tenantId, actor);
 
     const { rows: vehicles } = await client.query(
-      `SELECT id, traccar_device_id FROM vehicles
-       WHERE tenant_id = $1 AND id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`,
+      `SELECT id, traccar_device_id,gps_installed_at::text AS installation FROM vehicles
+       WHERE tenant_id = $1 AND archived_at IS NULL AND id = ANY($2::bigint[]) ORDER BY id FOR UPDATE`,
       [tenantId, fromVehicleId ? [vehicleId, fromVehicleId] : [vehicleId]]
     );
     const target = vehicles.find((vehicle) => vehicle.id === vehicleId);
@@ -198,6 +224,14 @@ async function setInstallation({ tenantId, vehicleId, traccarDeviceId, fromVehic
       [tenantId, target.id, traccarDeviceId]
     );
 
+    for (const vehicle of [source,target].filter(item=>item?.installation)) {
+      const reason=vehicle===source ? "transferred" : completionReason ?? (next ? "replaced" : "removed");
+      await client.query(
+        `UPDATE vehicle_completed_installations h SET completion_reason=$4,device_identifier=d.unique_identifier
+         FROM gps_devices d WHERE d.id=h.inventory_id AND h.tenant_id=$1 AND h.vehicle_id=$2 AND h.started_at=$3`,
+        [tenantId,vehicle.id,vehicle.installation,reason]
+      );
+    }
     if (previous) {
       await changeState(client, previous, "reserved", tenantId);
       await event(client, previous.id, next ? "replaced" : "removed", actor, {
@@ -212,10 +246,25 @@ async function setInstallation({ tenantId, vehicleId, traccarDeviceId, fromVehic
         previousDeviceId: previous?.id ?? null, fromLifecycle: next.lifecycle_status, toLifecycle: "installed",
       });
     }
+}
+
+async function setInstallation(options) {
+  return transaction(client => setInstallationInTransaction(client,options));
+}
+
+async function archiveVehicle(tenantId,vehicleId,actor) {
+  return transaction(async client => {
+    await lockTrackingCapacity(client,tenantId);
+    await setInstallationInTransaction(client,{tenantId,vehicleId,traccarDeviceId:null,actor,completionReason:"vehicle_archived"});
+    await client.query("UPDATE vehicles SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantId,vehicleId]);
+    await client.query(
+      "UPDATE driver_assignments SET ended_at=GREATEST(clock_timestamp(),started_at) WHERE tenant_id=$1 AND vehicle_id=$2 AND ended_at IS NULL",
+      [tenantId,vehicleId]
+    );
   });
 }
 
 module.exports = {
   InventoryError, fail, respondError, parseId, transaction, event, changeState, changeAllocation,
-  recordVehicleCreation, setInstallation, requireProvisioned,
+  recordVehicleCreation, setInstallation, requireProvisioned, trackingCapacity, setInstallationInTransaction, archiveVehicle, revalidateActor, lockTenant,
 };
