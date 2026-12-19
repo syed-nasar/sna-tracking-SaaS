@@ -293,3 +293,151 @@ test("the fleet-day pilot discards oversized responses and stops admitting reads
   assert.equal(result.coverage.verified,0);
   assert.equal(result.observedSubtotal,null);
 });
+
+// FLT-01 fleet-wide slices against a simulated provider and an in-memory tenant fleet.
+function simulatedFleet(t,{size,untracked=[],now}) {
+  process.env.JWT_SECRET ??= "fixture-only-secret-for-continuation-signing-0001";
+  const installed_ms=now-6*3600000;
+  const fleet=Array.from({length:size},(_,index)=>({
+    id:String(index+1),device_id:String(index+1000),inventory_id:untracked.includes(index+1)?null:String(index+500),
+    installation:new Date(installed_ms).toISOString(),installed_ms,
+  }));
+  const state={fleet,sliceQueries:0,censusQueries:0,mutateSlice:null};
+  t.mock.method(pool,"query",async(sql,params)=>{
+    assert.deepEqual(params.slice(0,3),["7","3",0]);
+    assert.match(sql,/v\.tenant_id=\$1 AND v\.archived_at IS NULL/);
+    if(/count\(\*\)/.test(sql)) {
+      state.censusQueries++;
+      const tracked=state.fleet.filter(row=>row.inventory_id!=null).length;
+      return {rows:[{total:state.fleet.length,tracked,max_id:state.fleet.at(-1)?.id??"0"}]};
+    }
+    state.sliceQueries++;
+    assert.equal(params[4],20);
+    const rows=state.fleet.filter(row=>BigInt(row.id)>BigInt(params[3])).slice(0,params[4]).map(row=>({...row}));
+    return {rows:state.mutateSlice?state.mutateSlice(rows):rows};
+  });
+  return state;
+}
+const fleetAuth={tenantId:"7",userId:"3",tokenVersion:0};
+const simulatedReport=({fail=[],noFix=[]}={})=>async(kind,params)=>{
+  await new Promise(resolve=>setImmediate(resolve));
+  const device=Number(params.deviceId);
+  if(fail.includes(device)) throw Error("simulated provider outage");
+  const startTime=new Date(Date.parse(params.from)+60000).toISOString();
+  const endTime=new Date(Date.parse(params.from)+660000).toISOString();
+  if(kind==="route") return noFix.includes(device)?[]:[
+    {...raw(1,startTime),deviceId:device},{...raw(2,endTime),deviceId:device}];
+  return noFix.includes(device)?[]:[{...trip,deviceId:device,startTime,endTime}];
+};
+
+test("fleet-day slices resume across the whole fleet with bounded provider concurrency",async(t)=>{
+  const {fleetDaySlice}=require("../src/services/vehicle-reports");
+  const now=Date.parse("2026-12-19T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const db=simulatedFleet(t,{size:45,untracked:[5,30],now});
+  const requested=new Map();
+  let inFlight=0,peak=0;
+  const base=simulatedReport({fail:[1010],noFix:[1020]});
+  getFixtureReport=async(kind,params,signal)=>{
+    requested.set(`${kind}:${params.deviceId}`,(requested.get(`${kind}:${params.deviceId}`)??0)+1);
+    inFlight++;peak=Math.max(peak,inFlight);
+    try { return await base(kind,params,signal); } finally { inFlight--; }
+  };
+  const slices=[];
+  let result=await fleetDaySlice(fleetAuth,{});
+  slices.push(result);
+  while(result.continuation) { result=await fleetDaySlice(fleetAuth,{continuation:result.continuation}); slices.push(result); }
+  assert.deepEqual(slices.map(slice=>[slice.status,slice.coverage.processed]),[["in_progress",20],["in_progress",40],["finished",45]]);
+  // Two vehicles at a time, each with a route and a trips read.
+  assert.ok(peak<=4);
+  // Every tracked vehicle is read exactly once; untracked vehicles are never sent to the provider.
+  assert.equal(requested.size,86);
+  assert.ok([...requested.values()].every(count=>count===1));
+  assert.equal(requested.has("route:1004"),false);
+  assert.deepEqual(result.coverage,{totalVehicles:45,trackedVehicles:43,remaining:0,processed:45,verified:41,
+    noInstallation:2,noValidFix:1,providerUnavailable:1,omitted:0});
+  // One outage and one vehicle without a fix keep the result partial, with the verified subtotal labelled as such.
+  assert.equal(result.complete,false);
+  assert.equal(result.observedSubtotal.trips,41);
+  assert.equal(result.observedSubtotal.averageDuration,600);
+  assert.equal(result.day,"2026-12-19");
+  assert.equal(result.range.from,"2026-12-18T19:00:00.000Z");
+  // The window is fixed by the first slice and reused by every later slice.
+  assert.ok(slices.every(slice=>slice.range.to===slices[0].range.to));
+  assert.equal(db.censusQueries,2);
+
+  // A fully verified fleet is complete; a fleet that changes before the last slice is not.
+  getFixtureReport=simulatedReport();
+  let full=await fleetDaySlice(fleetAuth,{});
+  while(full.continuation) full=await fleetDaySlice(fleetAuth,{continuation:full.continuation});
+  assert.deepEqual([full.complete,full.coverage.verified,full.fleetChanged],[true,43,false]);
+  let changed=await fleetDaySlice(fleetAuth,{});
+  db.fleet.push({...db.fleet.at(-1),id:"46",device_id:"1045",inventory_id:"545"});
+  while(changed.continuation) changed=await fleetDaySlice(fleetAuth,{continuation:changed.continuation});
+  assert.deepEqual([changed.status,changed.fleetChanged,changed.complete],["finished",true,false]);
+});
+
+test("fleet-day continuations are bound to the session and reject tampering, expiry and access changes",async(t)=>{
+  const {fleetDaySlice}=require("../src/services/vehicle-reports");
+  let now=Date.parse("2026-12-19T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const db=simulatedFleet(t,{size:30,now});
+  getFixtureReport=simulatedReport();
+  const first=await fleetDaySlice(fleetAuth,{});
+  const [body,signature]=first.continuation.split(".");
+  const state=JSON.parse(Buffer.from(body,"base64url").toString());
+  const forged=Buffer.from(JSON.stringify({...state,cursor:"29",coverage:{...state.coverage,verified:29}})).toString("base64url");
+  await assert.rejects(fleetDaySlice(fleetAuth,{continuation:`${forged}.${signature}`}),{status:400});
+  await assert.rejects(fleetDaySlice({...fleetAuth,userId:"4"},{continuation:first.continuation}),{status:400});
+  await assert.rejects(fleetDaySlice({...fleetAuth,tokenVersion:1},{continuation:first.continuation}),{status:400});
+  await assert.rejects(fleetDaySlice(fleetAuth,{continuation:"x".repeat(5000)}),{status:400});
+  await assert.rejects(fleetDaySlice(fleetAuth,{continuation:first.continuation,vehicleId:"1"}),{status:400});
+  // A vehicle whose installation changes during provider reads invalidates the slice.
+  db.mutateSlice=rows=>{ if(db.sliceQueries%2===0) rows[0].installation="changed"; return rows; };
+  await assert.rejects(fleetDaySlice(fleetAuth,{continuation:first.continuation}),{status:409});
+  db.mutateSlice=null;
+  now+=30*60000;
+  await assert.rejects(fleetDaySlice(fleetAuth,{continuation:first.continuation}),{status:400});
+  // Only one fleet slice runs per process at a time.
+  now-=30*60000;
+  const pending=fleetDaySlice(fleetAuth,{});
+  await assert.rejects(fleetDaySlice(fleetAuth,{}),{status:503});
+  await pending;
+});
+
+test("fleet-day slices time out slow vehicles and never advance past vehicles cut off by the slice deadline",async(t)=>{
+  const {fleetDaySlice}=require("../src/services/vehicle-reports");
+  const now=Date.parse("2026-12-19T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  simulatedFleet(t,{size:6,now});
+  let slice=new AbortController();
+  const vehicleTimers=[];
+  t.mock.method(AbortSignal,"timeout",ms=>{
+    if(ms===25000) return slice.signal;
+    assert.equal(ms,10000);
+    const controller=new AbortController();
+    vehicleTimers.push(controller);
+    return controller.signal;
+  });
+  const hang=signal=>new Promise((_,fail)=>signal.addEventListener("abort",()=>fail(signal.reason),{once:true}));
+  const fine=simulatedReport();
+  getFixtureReport=async(kind,params,signal)=>{
+    // Vehicle 2 hangs until its own ten-second timeout fires.
+    if(params.deviceId==="1001") { queueMicrotask(()=>vehicleTimers.at(-1).abort()); return hang(signal); }
+    // Vehicle 4 is still reading when the slice deadline expires.
+    if(params.deviceId==="1003") { setImmediate(()=>slice.abort()); return hang(signal); }
+    return fine(kind,params,signal);
+  };
+  const first=await fleetDaySlice(fleetAuth,{});
+  assert.equal(first.status,"in_progress");
+  assert.equal(first.coverage.providerUnavailable,1);
+  assert.ok(first.coverage.processed<=3);
+  const state=JSON.parse(Buffer.from(first.continuation.split(".")[0],"base64url").toString());
+  assert.ok(BigInt(state.cursor)<4n);
+  // The next slice resumes at the first uncommitted vehicle and completes the fleet.
+  slice=new AbortController();
+  getFixtureReport=async(kind,params,signal)=>params.deviceId==="1001"?hang(signal):fine(kind,params,signal);
+  let result=await fleetDaySlice(fleetAuth,{continuation:first.continuation});
+  while(result.continuation) result=await fleetDaySlice(fleetAuth,{continuation:result.continuation});
+  assert.deepEqual([result.coverage.processed,result.coverage.verified,result.coverage.providerUnavailable,result.complete],[6,5,1,false]);
+});

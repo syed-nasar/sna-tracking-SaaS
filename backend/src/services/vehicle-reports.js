@@ -1,4 +1,4 @@
-const { createHash } = require("node:crypto");
+const { createHash, createHmac, timingSafeEqual } = require("node:crypto");
 const pool = require("../config/db");
 const { getReport } = require("./traccar.service");
 const { providerTime, validProviderFix } = require("./vehicle-telemetry");
@@ -384,6 +384,155 @@ async function prototypeFleetDay(auth) {
   }
 }
 
+// FLT-01 fleet-wide current-day aggregation in resumable slices. The route is disabled unless
+// REPORTS_FLEET_DAY=enabled, because actual Traccar provider load has not been measured.
+// Each call processes at most FLEET_SLICE vehicles in id order with bounded provider concurrency,
+// per-vehicle and per-slice deadlines, and returns cumulative counts only (bounded payload).
+// The continuation is HMAC-signed and bound to tenant, user, token version and the fixed window,
+// so a client cannot skip vehicles, alter totals or reuse it in another session. Results are
+// labelled complete only when every tracked vehicle was verified and the fleet did not change.
+const FLEET_SLICE = 20;
+const FLEET_PROVIDER_CONCURRENCY = 2;
+const FLEET_SLICE_DEADLINE_MS = 25000;
+const FLEET_VEHICLE_TIMEOUT_MS = 10000;
+const FLEET_CONTINUATION_MS = 30 * 60000;
+const FLEET_MAX_VEHICLES = 10000;
+let fleetSliceActive = false;
+
+const fleetScopeSql = `FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND t.status='active'
+    JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
+      AND u.role IN ('tenant_admin','manager','viewer')
+    LEFT JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id
+      AND d.lifecycle_status='installed'
+    WHERE v.tenant_id=$1 AND v.archived_at IS NULL`;
+async function fleetCensus(auth) {
+  const {rows:[row]}=await pool.query(`SELECT count(*)::integer AS total,
+      count(*) FILTER (WHERE d.id IS NOT NULL AND v.gps_installed_at IS NOT NULL)::integer AS tracked,
+      coalesce(max(v.id),0)::text AS max_id ${fleetScopeSql}`,[auth.tenantId,auth.userId,auth.tokenVersion]);
+  return row;
+}
+async function fleetSliceRows(auth,after) {
+  return (await pool.query(`SELECT v.id,v.traccar_device_id AS device_id,d.id AS inventory_id,
+      v.gps_installed_at::text AS installation,extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms
+    ${fleetScopeSql} AND v.id>$4::bigint ORDER BY v.id LIMIT $5`,
+  [auth.tenantId,auth.userId,auth.tokenVersion,after,FLEET_SLICE])).rows;
+}
+function continuationKey() {
+  const secret=process.env.JWT_SECRET;
+  if(!secret || secret.length<32) reject(503,"Fleet reporting is not configured.");
+  return createHmac("sha256",secret).update("sna-fleet-day-continuation-v1").digest();
+}
+function signContinuation(state) {
+  const body=Buffer.from(JSON.stringify(state)).toString("base64url");
+  return `${body}.${createHmac("sha256",continuationKey()).update(body).digest("base64url")}`;
+}
+function openContinuation(auth,token,now) {
+  const invalid=()=>reject(400,"This fleet report can no longer be continued. Start it again.");
+  if(typeof token!=="string" || token.length>4096 || !/^[\w-]+\.[\w-]+$/.test(token)) invalid();
+  const [body,signature]=token.split(".");
+  const expected=createHmac("sha256",continuationKey()).update(body).digest();
+  const given=Buffer.from(signature,"base64url");
+  if(given.length!==expected.length || !timingSafeEqual(given,expected)) invalid();
+  let state;
+  try { state=JSON.parse(Buffer.from(body,"base64url").toString("utf8")); } catch { invalid(); }
+  if(state?.v!==1 || state.tenantId!==String(auth.tenantId) || state.userId!==String(auth.userId) ||
+    state.tokenVersion!==auth.tokenVersion || !(state.expires>now) || !(state.cursor===0 || id(state.cursor))) invalid();
+  return state;
+}
+
+async function fleetVehicle(row,window,sliceDeadline) {
+  const installed=Number(row.installed_ms);
+  const start=Math.max(window.from,Math.floor(installed)+1);
+  if(!eligible(row) || !id(row.device_id) || !Number.isSafeInteger(Number(row.device_id)) || !(start<window.to)) return {outcome:"noInstallation"};
+  const signal=AbortSignal.any([sliceDeadline,AbortSignal.timeout(FLEET_VEHICLE_TIMEOUT_MS)]);
+  const params={deviceId:row.device_id,from:iso(start),to:iso(window.to-1)};
+  const results=await Promise.allSettled(["route","trips"].map(kind=>getReport(kind,params,signal)));
+  // A failure caused by the slice deadline is not a provider result: the vehicle is retried next slice.
+  if(results.some(result=>result.status!=="fulfilled" || !Array.isArray(result.value))) return {outcome:"providerUnavailable",cutOff:sliceDeadline.aborted};
+  const [route,tripRows]=results.map(result=>result.value);
+  if(route.length>MAX_POINTS || tripRows.length>MAX_RECORDS) return {outcome:"providerUnavailable"};
+  const bounds={from:start,to:window.to,now:window.now,installed,ended:null,day:()=>window.day};
+  const normalized=normalize(row,bounds,route,tripRows,[]);
+  if(!route.some(raw=>point(raw,bounds,row.device_id))) return {outcome:"noValidFix",omitted:normalized.omitted};
+  return {outcome:"verified",omitted:normalized.omitted,trips:normalized.trips};
+}
+
+async function fleetDaySlice(auth,query) {
+  if(Object.keys(query).some(key=>key!=="continuation")) reject(400,"Unsupported fleet report filter.");
+  if(fleetSliceActive || active>=3) reject(503,"Reporting is busy. Try again in a moment.");
+  fleetSliceActive=true;
+  active++;
+  const controller=new AbortController();
+  try {
+    const now=Date.now();
+    let state;
+    if(query.continuation!=null) state=openContinuation(auth,query.continuation,now);
+    else {
+      const census=await fleetCensus(auth);
+      if(census.total>FLEET_MAX_VEHICLES) reject(413,"This fleet is too large for the current fleet report.");
+      const karachiOffset=5*3600000;
+      const from=Math.floor((now+karachiOffset)/DAY)*DAY-karachiOffset;
+      state={v:1,tenantId:String(auth.tenantId),userId:String(auth.userId),tokenVersion:auth.tokenVersion,
+        day:iso(from+karachiOffset).slice(0,10),from,to:now+1,expires:now+FLEET_CONTINUATION_MS,
+        census:{total:census.total,tracked:census.tracked,maxId:census.max_id},cursor:0,
+        coverage:{processed:0,verified:0,noInstallation:0,noValidFix:0,providerUnavailable:0,omitted:0},
+        sums:{trips:0,distance:0,knownDistanceTrips:0,duration:0,partialDistance:false}};
+    }
+    const rows=await fleetSliceRows(auth,String(state.cursor));
+    const sliceDeadline=AbortSignal.any([controller.signal,AbortSignal.timeout(FLEET_SLICE_DEADLINE_MS)]);
+    const window={from:state.from,to:state.to,now,day:state.day};
+    const outcomes=new Array(rows.length);
+    let next=0;
+    const worker=async()=>{
+      while(next<rows.length && !sliceDeadline.aborted) {
+        const index=next++;
+        outcomes[index]=await fleetVehicle(rows[index],window,sliceDeadline);
+      }
+    };
+    await Promise.all(Array.from({length:Math.min(FLEET_PROVIDER_CONCURRENCY,rows.length)},worker));
+    // Only a contiguous prefix is committed, so the cursor never passes an unprocessed vehicle.
+    // A vehicle whose reads were cut off by the slice deadline is retried in the next slice.
+    let done=0;
+    while(done<rows.length && outcomes[done] && !outcomes[done].cutOff) done++;
+    const committed=rows.slice(0,done);
+    // Recheck access, identity and installation for the committed vehicles after provider I/O.
+    const current=(await fleetSliceRows(auth,String(state.cursor))).slice(0,done);
+    if(JSON.stringify(current)!==JSON.stringify(committed)) reject(409,"Vehicle access changed while loading the report. Start it again.");
+    for(const result of outcomes.slice(0,done)) {
+      state.coverage.processed++;
+      state.coverage[result.outcome]++;
+      state.coverage.omitted+=result.omitted??0;
+      for(const trip of result.trips??[]) {
+        state.sums.trips++;
+        state.sums.duration+=trip.duration??0;
+        if(trip.distance==null) state.sums.partialDistance=true;
+        else { state.sums.distance+=trip.distance; state.sums.knownDistanceTrips++; }
+        if(trip.gaps>0) state.sums.partialDistance=true;
+      }
+    }
+    if(done) state.cursor=committed[done-1].id;
+    const finished=done===rows.length && rows.length<FLEET_SLICE;
+    let fleetChanged=false;
+    if(finished) {
+      const census=await fleetCensus(auth);
+      fleetChanged=census.total!==state.census.total || census.tracked!==state.census.tracked || census.max_id!==state.census.maxId;
+    }
+    const {coverage,sums,census}=state;
+    const complete=finished && !fleetChanged && census.tracked>0 && coverage.verified===census.tracked;
+    return {
+      day:state.day,range:{from:iso(state.from),to:iso(state.to),timezone:"Asia/Karachi"},
+      status:finished?"finished":"in_progress",complete,fleetChanged,
+      coverage:{totalVehicles:census.total,trackedVehicles:census.tracked,remaining:finished?0:Math.max(0,census.total-coverage.processed),...coverage},
+      // An observed subtotal covers verified vehicles only; it is never a fleet total unless complete.
+      observedSubtotal:coverage.verified?{trips:sums.trips,distance:sums.knownDistanceTrips?sums.distance:null,
+        averageDuration:sums.trips?sums.duration/sums.trips:null,partialDistance:sums.partialDistance}:null,
+      continuation:finished?null:signContinuation(state),
+    };
+  } finally {
+    controller.abort(); active--; fleetSliceActive=false;
+  }
+}
+
 async function recentRoute(auth, id) {
   if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) reject(400,"Invalid vehicle ID.");
   if (active >= 3) reject(503,"Reporting is busy. Try again in a moment.");
@@ -416,4 +565,5 @@ async function recentRoute(auth, id) {
   }
 }
 
-module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute,prototypeFleetDay};
+module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute,prototypeFleetDay,
+  fleetDaySlice,FLEET_SLICE};

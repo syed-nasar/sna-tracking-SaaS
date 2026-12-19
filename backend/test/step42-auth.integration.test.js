@@ -327,6 +327,25 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const unauthorized=await prototypeFleetDay({...auth,tenantId:foreign.id});
       assert.equal(unauthorized.coverage.totalVehicles,0);
       assert.equal(unauthorized.observedSubtotal,null);
+      // FLT-01 fleet-wide slices use the same tenant and session scope on the real schema.
+      const {fleetDaySlice}=require("../src/services/vehicle-reports");
+      const slice=await fleetDaySlice(auth,{});
+      assert.deepEqual([slice.status,slice.complete,slice.continuation,slice.coverage.totalVehicles,slice.coverage.trackedVehicles,slice.coverage.noInstallation],
+        ["finished",false,null,1,0,1]);
+      assert.equal((await fleetDaySlice({...auth,tenantId:foreign.id},{})).coverage.totalVehicles,0);
+      // The route stays disabled until provider load is measured.
+      const previous=process.env.REPORTS_FLEET_DAY;
+      try {
+        delete process.env.REPORTS_FLEET_DAY;
+        await request("/reports/fleet-day",{...viewerAuth,expected:404});
+        process.env.REPORTS_FLEET_DAY="enabled";
+        const enabled=await request("/reports/fleet-day",viewerAuth);
+        assert.equal(enabled.status,"finished");
+        await request("/reports/fleet-day?continuation=forged.value",{...viewerAuth,expected:400});
+        await request("/reports/fleet-day",{expected:401});
+      } finally {
+        if(previous===undefined) delete process.env.REPORTS_FLEET_DAY; else process.env.REPORTS_FLEET_DAY=previous;
+      }
     });
     await t.test("customer alert writes, report eligibility and billing permission boundaries",async()=>{
       const payload={name:"Fixture alert",type:"overspeed",severity:"warning",enabled:true,inApp:true,email:false,cooldown:10,threshold:50,vehicleId:customerVehicle.id};

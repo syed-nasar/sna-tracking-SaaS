@@ -81,6 +81,12 @@ router.get("/utilization",run(async(req,res)=>{
   const dataset=await reports.fetchDataset(req.auth,filters,undefined,{observations:true});
   res.json(await utilization.report(dataset,filters));
 }));
+// FLT-01 fleet-wide current-day aggregation. Disabled by default: actual provider load is unmeasured,
+// and the dashboard keeps its ten-vehicle snapshot until this is verified against a real provider.
+router.get("/fleet-day",run(async(req,res)=>{
+  if(process.env.REPORTS_FLEET_DAY!=="enabled") reports.reject(404,"Endpoint not found");
+  res.json(await reports.fleetDaySlice(req.auth,req.query));
+}));
 router.get("/drivers",run(async(req,res)=>{
   const filters=reports.parseFilters(req.query);
   if(filters.category!=="all") reports.reject(400,"Trip categories do not apply to driver activity.");
