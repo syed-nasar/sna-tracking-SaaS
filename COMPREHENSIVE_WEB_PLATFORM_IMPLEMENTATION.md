@@ -2,7 +2,7 @@
 
 ## Published checkpoint
 
-The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. The approved twelve-file Manual Fuel Purchases checkpoint was published as c326832108e63641d67d1aed71fab1abfd9f2f2d; a later `git ls-remote` confirmed GitHub main at that hash. After the FLT-05 reconciliation, the approved fourteen-file Manual Trip Classification checkpoint was published as dc53140ea0ee71f4c779ef78f6df5855b0e90396 by a fast-forward push from c326832. `git ls-remote` confirmed GitHub main matched local HEAD. Batch B remains active locally.
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. The approved twelve-file Manual Fuel Purchases checkpoint was published as c326832108e63641d67d1aed71fab1abfd9f2f2d; a later `git ls-remote` confirmed GitHub main at that hash. After the FLT-05 reconciliation, the approved fourteen-file Manual Trip Classification checkpoint was published as dc53140ea0ee71f4c779ef78f6df5855b0e90396 by a fast-forward push from c326832. `git ls-remote` confirmed GitHub main matched local HEAD. Under the 19 December 2026 directive, d4763cf (dashboard key fix) and 613d3fb (Batch B utilization, incidents and driver statistics) were pushed and verified on the remote. The fleet-wide slice aggregation, the new register entries and the Batch C–G classification follow in a separate commit.
 
 ## Baseline and continuation
 
@@ -715,6 +715,86 @@ Each point the directive raised was checked against the implementation. Two genu
 - No frontend change was needed.
 
 **Office database.** Migrations 021–024 were applied on 19 December 2026 under the new authorization, with a verified backup, preserved counts, a clean backend start and read-only API checks. See [Local database upgrade](LOCAL_DATABASE_UPGRADE.md#office-application-of-021024-on-19-december-2026). The office DB had stayed at 020 because 021 was never applied, while the earlier authorization covered only 022.
+
+### Publication on 19 December 2026
+
+Under the 19 December directive, two commits were pushed to origin/main as a fast-forward from dc53140:
+- d4763cf: the dashboard duplicate-key fix, on its own;
+- 613d3fb: Batch B utilization, cadence, incidents, driver overspeed statistics, UI-IMP-11, browser harness corrections and documents.
+
+`git ls-remote` returned 613d3fb6fb7ab407417b317caefa751d80f14eb8 for main, matching local HEAD. The two features share files (routes, schema check, integration and browser tests, report page), so they could not be split further without partial-file staging. Before pushing:
+- the staged diff was scanned for credentials;
+- only the five original AWS artifacts remained untracked;
+- all 21 AWS artifact hashes matched the baseline taken at kickoff.
+
+### Requirements registered and the UVW-10 collision
+
+UVW-13, UVW-14, VEH-ICON-01, GPS-TRACE-01, VEH-IMMOB-01 and MOB-01 were added to the [register](MASTER_PENDING_ITEMS_REGISTER.md#requirements-registered-19-december-2026), which now has 168 rows. The directive's provisional "UVW-10" for onboarding collided with the existing billing-basis UVW-10. That reference keeps its meaning, and onboarding is UVW-13. No reference was removed or repurposed.
+
+### Batches C–G classification of every outstanding entry
+
+Seven classes; no batch is classified as a whole. "PO" means Product Owner. Each entry keeps its register status; this table only records what the next step depends on.
+
+| Class | References and the exact decision or dependency |
+|---|---|
+| 1. Implemented and verified locally, acceptance pending | UVW-01–09, FLT-02, FLT-05, FLT-07, FLT-23, FLT-26, FLT-27, FLT-28, FLT-29, FLT-30, UI-IMP-11, TZ-01 and Step 43.5.4.10 (verification pending). They need Batch G consolidated verification and PO acceptance; FLT-07 and FLT-26 also need physical tracker evidence. |
+| 2. Approved and independently implementable now | FLT-01 fleet-wide aggregation against simulated providers (in progress; see the next section). UVW-13 guided onboarding flow that composes the existing vehicle, allocation and registration APIs, with no permission change. VEH-ICON-01 using original in-repository icon artwork, which avoids third-party licensing, with visual acceptance in Batch G. GPS-MOTION-01 investigation with simulated cadence. Step 43.5.4.11 billing mutation verification in disposable fixtures, against the permissions defined in code. AWS-DEP-15 geocoding cache and throttling against a mocked provider (provider limits remain external). |
+| 3. Approved but dependent | UVW-14: its SIM, icon, diagnostics and security panels depend on UVW-13, VEH-ICON-01, GPS-TRACE-01 and VEH-IMMOB-01. FLT-24 depends on FLT-10. FLT-32 needs real-time trip-end detection. FLT-03 efficiency needs sensor or consumption evidence. Step 44 depends on the performance gate. Step 45 UAT follows Batch G. Step 46 follows Step 45 and production infrastructure planning. MOB-01, Android and iOS belong to Step 43.7. |
+| 4. Pending PO decision | UVW-10 billing basis (allocated versus utilized quantity, archived-vehicle timing). Subscription conversion scope. FLT-10, FLT-31, FLT-33, FLT-34 sharing (actors, disclosure, expiry, revocation). MIG-01–07 import scope and provider cooperation. FLT-11 Tenant/Reseller search visibility. IMG-CATALOG-01 and the vehicle image catalog (asset licensing). FLT-17 panel value. FLT-06 additional event sources. FLT-12 locales and translation ownership. FLT-13 grouping and quiet-hour policy. AUTH-R12 SNA support destination. VEH-ON-BEHALF-01 permission boundaries, which also affect UVW-13 reseller involvement and SIM capture. VEH-IMMOB-01: authorized roles, reauthentication method and the safety-evidence threshold. AWS-PUB-03 Option B trusted-proxy design. ADM-09 delegated roles. Production infrastructure planning. |
+| 5. Pending external verification | Need AWS or provider access: AWS-DEP-05, 06, 07, 08, 09, 10, 11, 12, 14 and 16; AWS-PUB-04, 05 and 06; AWS-ACCEPT-01, 02 and 03.<br>Need authorized protocol and hardware evidence: FLT-18, 19, 20, 21 and 22.<br>Need provider access: GPS-TRACE-01, the FLT-01 provider-load measurement, and the Step 42.5 provider verification.<br>SMTP-DEMO-01 needs actual email delivery.<br>Need physical devices: physical handset verification, hardware GPU utilization and AUTH-V02-12.<br>Production hostname routing/proxy/TLS needs live DNS. |
+| 6. Explicitly deferred | UVW-11, UVW-12, ENH-AUTH-01, UX10, UX17, UX18, advanced map redesign, inventory-wide GPS connectivity projection, Batch G Tailwind editor suggestions, and FLT-35 (P3, with lawful tile sources not assessed). |
+| 7. Genuinely blocked | ORACLE-DEMO-01, blocked by provider capacity and temporarily deferred. Batch G home fixture cleanup, which can only be done on the home PC. |
+| Requires historical reconciliation (evidence recovered below) | BUG-01, 02, 03; UI-IMP-01–09 audits whose original criteria are unrecovered; UX01–09, UX11, UX12, UX15, UX16, UX19; the CV series; Finance navigation; the original office reload timeout; Chrome resource failure; FLT-08 and FLT-09 investigations; AutoTel parity. |
+
+**Recovered evidence; nothing fabricated.**
+- **BUG-03 ("1 runs"):** the provisioning-attempt label was pluralized in every committed version.
+  - 2736007 introduced `attemptCount === 1 ? "run" : "runs"`.
+  - 2b3ae85 replaced it with `formatCount(…, "Run")` (Intl.PluralRules). `frontend/test/design-system-format.test.js` asserts 0, 1, 2 and 5.
+  - So the defect cannot be reproduced from any committed source. It probably came from an uncommitted build or a different screen. The register status is unchanged until the PO confirms the screen.
+- **BUG-01 and BUG-02:** the Platform GPS detail status line and the provisioning attempt and event rows use an inline " · " (U+00B7) separator, defined at `DeviceInventoryPage.jsx:23` since 2736007. No commit, document or evidence folder records the original complaint (spacing, legibility or encoding). Separately, other pages contained "?" corruption of non-ASCII characters (fixed in Live Tracking during Batch B), which suggests an encoding cause. This is a hypothesis, not a reproduction.
+- **UI-IMP-04:** migration 014 documents notifications. `EnterpriseUi.jsx` and `AppShell.jsx` provide dismissible notices. No original dismissal rules were found.
+- **UI-IMP-09:** no affected action or reproduction exists anywhere in the repository or Git history.
+
+### FLT-01 fleet-wide reporting against simulated providers
+
+**Feasibility.** Fleet-wide aggregation is feasible as bounded, resumable slices. A single request is not: provider reads, not SQL, dominate cost. The tenant-scope SQL costs 19 ms for 5,000 vehicles in the query plan above. Without a local or AWS Traccar, verification uses realistic simulated provider fixtures. It shows correctness, bounds and failure handling, not provider capacity.
+
+**Implementation** (`vehicle-reports.js` `fleetDaySlice`, `GET /api/reports/fleet-day`):
+- **Scope:** the current Asia/Karachi day for the authenticated tenant's non-archived vehicles. Tenant, session (user, active status, token version, role) and installation come from server-side context. The window is fixed by the first slice and reused by every later one.
+- **Slices:** at most 20 vehicles in id order (keyset), with two vehicles, so four provider reads, in flight.
+  - Each vehicle has a 10 s deadline and each slice 25 s.
+  - Only a contiguous prefix of processed vehicles is committed. A vehicle cut off by the slice deadline is retried in the next slice, never skipped.
+  - A genuine provider failure, timeout, invalid or oversized response is counted as unavailable.
+  - One fleet slice runs per process; the shared report concurrency limit and the per-user rate limit still apply.
+- **Continuation:** HMAC-SHA256 signed with a key derived from the server secret, never sent or logged. It is bound to tenant, user and token version, expires after 30 minutes and is at most 4 KB. It carries only counts and sums, so the payload stays bounded whatever the fleet size. Forged, cross-session, expired or extra-filter requests are rejected with 400.
+- **Consistency:** access and installation are rechecked for committed vehicles after provider I/O (409 on change). A census at the start and at the finish detects fleet changes. Fleets above 10,000 vehicles are refused with 413.
+- **Completeness:**
+  - `complete` is true only when the run finished, the fleet did not change, and every tracked vehicle returned verified telemetry. Otherwise the result is partial.
+  - The verified figures are labelled an observed subtotal. Coverage reports total, tracked, processed, verified, no installation, no valid fix, provider unavailable, omitted and remaining counts.
+  - "Complete" means every tracked vehicle reported; it does not prove continuous observation, which is FLT-07's role.
+- **Exposure:** the route returns 404 unless `REPORTS_FLEET_DAY=enabled`. The dashboard keeps its ten-vehicle snapshot, and the earlier pilot is unchanged.
+
+**Verification:**
+- Backend units: 53 tests, 49 passed, 0 failed, 4 skipped by their environment gates. The three new simulated-provider tests cover:
+  - a 45-vehicle fleet over three slices, with every tracked vehicle read once, peak concurrency ≤ 4, an outage and a no-fix vehicle → partial, a fully verified fleet → complete, and a fleet change → not complete;
+  - continuation forgery, other user, changed token version, oversize, extra filter, expiry, access change during reads (409) and the single-slice guard;
+  - per-vehicle timeouts committed as unavailable, slice-deadline cut-off vehicles retried, and completion on resume.
+- Disposable PostgreSQL HTTP: 11 passed. Covers the real-schema slice scope, tenant isolation, the disabled-by-default 404, enabled 200, forged continuation 400 and unauthenticated 401.
+
+**Outstanding external acceptance:** actual Traccar provider-load measurement for representative fleet sizes and tracker cadences, before enabling the route or replacing the ten-vehicle snapshot. No production scalability is claimed from simulated tests. Remaining limitation: if the slice deadline fires before any vehicle finishes, a slice makes no progress; the client sees an unchanged processed count and may retry.
+
+### Continuation checkpoint (19 December 2026)
+
+1. Batch B is implemented and published (d4763cf, 613d3fb). Remaining Batch B work is consolidated acceptance in Batch G, plus physical tracker and provider evidence.
+2. The office development DB is at 024; see [Local database upgrade](LOCAL_DATABASE_UPGRADE.md#office-application-of-021024-on-19-december-2026).
+3. Next independently implementable Batch C items, in order:
+   1. the UVW-13 guided onboarding flow composing existing APIs, with no permission change;
+   2. VEH-ICON-01 with original in-repository icon artwork and a vehicle-type suggestion;
+   3. GPS-MOTION-01 investigation;
+   4. Step 43.5.4.11 billing mutation verification.
+
+   UVW-14 panels follow as their dependencies land.
+4. Items pending PO decision or external verification are listed in the classification above. No policy was assumed for billing, sharing, import scope, licensing, search visibility, deployment architecture or immobilization safety parameters.
 
 **Exact resume point (superseded; see the sections that follow).**
 

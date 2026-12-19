@@ -28,7 +28,7 @@ Automated verification and representative rendered inspection completed. Audit L
 
 ### Register totals
 
-The register has **162 rows**, comprising the 161 retained references and one local database upgrade finding. The historical authentication requirement traceability table is outside this count.
+The register has **168 rows**: the 161 retained references, one local database upgrade finding, and six requirements registered on 19 December 2026 (UVW-13, UVW-14, VEH-ICON-01, GPS-TRACE-01, VEH-IMMOB-01, MOB-01). The historical authentication requirement traceability table is outside this count.
 
 | Group | Rows |
 |---|---:|
@@ -45,12 +45,13 @@ The register has **162 rows**, comprising the 161 retained references and one lo
 | Bidirectional GPS migration | 7 |
 | UI and timezone follow-through | 4 |
 | Local database upgrade | 1 |
+| Requirements registered 19 December 2026 | 6 |
 
 | Status | Rows |
 |---|---:|
-| Open | 29 |
-| Deferred | 16 |
-| Partially implemented | 23 |
+| Open | 31 |
+| Deferred | 17 |
+| Partially implemented | 25 |
 | Implemented — verification pending | 2 |
 | Implemented — acceptance pending | 18 |
 | Blocked | 2 |
@@ -60,7 +61,7 @@ The register has **162 rows**, comprising the 161 retained references and one lo
 | Implemented | 4 |
 | Approved — Pending Implementation | 1 |
 | Missing | 14 |
-| Requires investigation | 4 |
+| Requires investigation | 5 |
 
 ### Register maintenance
 
@@ -234,7 +235,7 @@ Evidence shortcuts: [Dashboard](frontend/src/pages/DashboardPage.jsx), [Reports 
 
 | Reference | Capability | Status | Evidence and overlap | Remaining work and dependencies | Approved priority / delivery batch |
 |---|---|---|---|---|---|
-| FLT-01 | Daily trip and alert KPIs | Partially implemented | Business and Personal dashboards show a Karachi-day count of recorded alerts and an on-demand verified trip snapshot using Reports. Coverage, incomplete distance and provider outages are explicit. The snapshot also shows the FLT-07 operational utilization headline for the same vehicles. UX05, UX15. | Keep the ten-vehicle snapshot. Design a bounded tenant/day rollup in 43.6.1 and measure query/provider budgets at the Step 44 performance gate before raising limits. Retain explicit coverage, broader activity definitions and report drilldowns. Deployed acceptance remains pending. | P1 / C |
+| FLT-01 | Daily trip and alert KPIs | Partially implemented | Business and Personal dashboards show a Karachi-day count of recorded alerts and an on-demand verified trip snapshot using Reports. Coverage, incomplete distance and provider outages are explicit. The snapshot also shows the FLT-07 operational utilization headline for the same vehicles. UX05, UX15. | Keep the ten-vehicle snapshot. A resumable fleet-wide current-day aggregation (`GET /api/reports/fleet-day`) is implemented and verified against simulated providers only. It has signed tenant- and session-bound continuations; 20-vehicle slices with two vehicles in flight; 10 s per-vehicle and 25 s per-slice deadlines; partial-failure and coverage counts; a bounded payload; and "complete" only when every tracked vehicle is verified and the fleet is unchanged. It is disabled unless `REPORTS_FLEET_DAY=enabled` and is not used by the dashboard. **Outstanding external acceptance:** actual Traccar provider-load measurement. Simulated tests do not establish production scalability. Measure query/provider budgets at the Step 44 performance gate before enabling it or raising limits. Retain explicit coverage, broader activity definitions and report drilldowns. Deployed acceptance remains pending. | P1 / C |
 | FLT-02 | Driver management and analytics | Implemented — acceptance pending | Fleet Operations/API support driver CRUD, deactivation and assignments; HTTP tests cover Manager assignment and restrictions. Business Driver Activity attributes only whole verified trips covered by one assignment and shows trips, GPS distance and distance coverage, trip duration, observed idle with ignition exposure, and confirmed overspeed incidents (FLT-26) opened during attributed trips, counted once per opening fix, with the unattributed remainder disclosed. The rate per 100 km appears only when every attributed trip has complete, nonzero GPS distance. Unit, disposable PostgreSQL and Chrome evidence. FLT-14. | Deployed acceptance. Incident counts need forwarded telemetry, so zero is not proof of compliance. Other driving events, composite scoring and rankings remain deferred. | P2 / C |
 | FLT-03 | Fuel efficiency and cost | Partially implemented | Manual Fuel Purchases supports exact decimal transactions, scoped corrections and audit history, vehicle and date filters, currency-separated totals and CSV export. FLT-22. | Verify supported sensor inputs and measured consumption and distance before showing efficiency. Provider and physical hardware verification remain pending. | P2 / C |
 | FLT-04 | Average trip duration | Implemented | Reports and the on-demand dashboard snapshot use the same average trip duration. Scoped report verification and Business Chrome evidence cover the dashboard value. UX05, FLT-01. | Retain the verified-trip denominator and unavailable state. | Preserve and regression-test / C regression |
@@ -354,6 +355,19 @@ The Product Owner approved capacity based on all nonarchived vehicles, including
 | Reference | Status | Placement / priority | Evidence, dependency and acceptance |
 |---|---|---|---|
 | LOCAL-MIG-01 | Implemented | Local upgrade follow-through | The running backend pointed to the office PostgreSQL 16 database on loopback port 5433. Migrations 019 and 020 had not been applied. Both were applied after a private backup and existing records were preserved. The read-only npm startup preflight now identifies missing schema prerequisites. [Local database upgrade](LOCAL_DATABASE_UPGRADE.md). |
+
+### Requirements registered 19 December 2026
+
+Registered from the Product Owner directive of 19 December 2026. **Reference collision:** the directive's provisional label for onboarding reused UVW-10. UVW-10 already identifies the billing-basis requirement and keeps that meaning, unchanged. Onboarding takes the next unused UVW number, UVW-13. No existing reference was overwritten, repurposed or removed. Status reflects code inspected on this date.
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| UVW-13 | Partially implemented | Batch C, P1 | **Unified Vehicle and GPS Device Onboarding.** Add a vehicle without GPS, with an existing authorized GPS, or register and install a new GPS in the same flow. Capture SIM information and reseller involvement. Keep vehicle, GPS, SIM and installation as separate records, with replacement, transfer and history continuity.<br>**Existing:** vehicles without GPS count toward capacity (UVW-05). Allocated GPS installation (`PUT /vehicles/:id/gps-device`), customer self-registration and correction (UVW-02/03/06) and transfer (UVW-08) are separate steps. SIM cards and SIM-to-device assignments exist only in Platform connectivity (migration 012).<br>**Missing:** one guided flow across these steps, SIM capture in the customer flow, and a reseller-assisted path.<br>Reuse UVW-02/05/06/08/09 and MIG-02 validation. The no-separate-GPS-quota rule and UVW-10 billing stay unchanged. Who may record SIM data and whether resellers act on behalf of customers relates to VEH-ON-BEHALF-01, and permission expansion needs a decision. |
+| VEH-ICON-01 | Open | Batch C, P1 | **Vehicle Icon Selection and Map Representation.** Auto-suggest an icon from the vehicle type, allow authorized manual selection from a curated professional catalog, and use it consistently in Live Tracking, playback and lists. Rotate with heading; keep movement and connectivity indications; designed for Light and Dark.<br>**Existing:** one car symbol with status tone and course while moving (FLT-16).<br>Distinct from photographs and the IMG-CATALOG-01 hybrid image strategy. Needs licensed or original icon assets (the same licensing gate as the catalog) and an approved vehicle-type list. |
+| UVW-14 | Partially implemented | Batch C, P1 | **Single Window Vehicle and GPS Management.** Reconcile with the unified workspace (UVW-01). One window for vehicle, GPS, SIM, installation, replacement and transfer, images and icons, tracking and playback, telemetry and connectivity, history, lifecycle, security and diagnostics. Keep separate administration modules where appropriate; no duplicate implementations.<br>**Existing:** UVW-01 covers overview, editing, GPS registration and correction, live tracking, scoped playback, alerts and installation history.<br>**Missing:** SIM and connectivity view, icon (VEH-ICON-01), diagnostics (GPS-TRACE-01) and security controls (VEH-IMMOB-01). Each depends on its own reference. |
+| GPS-TRACE-01 | Requires investigation | Batches C/E, P1 | **GPS Packet Trace Viewer and Technical Diagnostics.** Raw inbound and outbound packets, decoded view, HEX/ASCII, connection events, protocol, parse errors and unknown identifiers. Live and retained traces, export, and temporary bounded on-demand tracing. Strict permissions, tenant isolation, sensitive-data protection, audit, retention and resource controls.<br>**Investigation so far (public Traccar documentation and forums, not verified against the deployed version):**<br>- The REST API is not known to expose raw packet streams.<br>- Traccar can store each position's original message as a `raw` position attribute (`database.saveOriginal`).<br>- The server log records HEX traffic and command sends, with no ASCII option.<br>- Unknown-device and connection details appear only in the server log.<br>Any viewer therefore depends on the provider configuration, log access or a forwarding extension, and on its storage cost. Provider and hardware verification are mandatory. No local or AWS Traccar access is authorized in this initiative. |
+| VEH-IMMOB-01 | Open | P0, launch critical: web Batch C; command infrastructure and security Batch E; verification Batch G; mobile Step 43.7 | **Secure Remote Vehicle Immobilization and Mobilization.**<br>- Capability detection per device and protocol, with explicit authorization, reauthentication and confirmation; fails closed.<br>- No immobilization while moving; reject whenever safety cannot be established from fresh trusted telemetry.<br>- A command lifecycle that separates submission from confirmed execution, with failure, timeout and unknown outcomes, duplicate and stale protection, a full audit and recovery procedures.<br>- Reuse Traccar commands (`/api/commands/send`, `engineStop` and `engineResume` where the protocol supports them). Public reports show the provider can accept a command that the device never executes, so acceptance is never treated as confirmation.<br>**Existing:** no command integration.<br>**Restrictions:** no actual immobilization commands during simulated development; no production enablement until verified under controlled conditions with authorized hardware. Policy decisions are needed on authorized roles, confirmation and reauthentication method, and the safety evidence threshold. |
+| MOB-01 | Deferred | Step 43.7, P0 | **Flagship Mobile Application Development Strategy.**<br>- Premium Android and iOS apps; distinct Personal and Business experiences; designed Light and Dark; automotive-inspired presentation.<br>- Exceptional Live Tracking and maps, smooth playback, reliable push, secure sharing, vehicle security and immobilization (VEH-IMMOB-01).<br>- Weak-network resilience, biometrics, reseller and white-label readiness, visual and performance gates.<br>- Proposed React Native, Expo and TypeScript, subject to a proof of concept. Windows development with cloud iOS builds.<br>- Known limits: the MacBook Pro 2017 and iPhone 6s Plus; a newer iPhone is needed for current iOS verification.<br>- No hardware, membership or paid-service purchase without authorization. Create `MOBILE_APPLICATION_IMPLEMENTATION.md` and `MOBILE_UI_UX_DESIGN_SYSTEM.md` at the start of Step 43.7. Do not begin mobile implementation now.<br>Subsumes the strategy of the existing Android and iOS rows, which are retained. |
 
 ## Reconciliation and owner decisions
 
