@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
+import { INCIDENT_TYPES, RESOLUTIONS, incidentState } from "../components/alert-incidents";
 
 const labels = { entry:"Geofence entry", exit:"Geofence exit", overspeed:"Overspeed", offline:"Offline",
   online:"Reconnected", ignition_on:"Ignition on", ignition_off:"Ignition off", low_battery:"Low battery",
@@ -128,8 +129,83 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
   </section>;
 }
 
-function AlertDetail({eventId}) {
-  const [event,setEvent]=useState(null);
+// FLT-13/26/28: current conditions, separate from the recorded alert history.
+function Incidents({vehicles,run,busy,canWrite}) {
+  const [state,setState]=useState("open");
+  const [vehicle,setVehicle]=useState("");
+  const [cursor,setCursor]=useState(null);
+  const [version,setVersion]=useState(0);
+  const [snapshot,setSnapshot]=useState(null);
+  const [history,setHistory]=useState(null);
+  const key=JSON.stringify([state,vehicle,cursor,version]);
+  const current=snapshot?.key===key ? snapshot : null;
+  const result=current?.data;
+  const refresh=()=>{setHistory(null);setVersion(v=>v+1);};
+  useEffect(()=>{
+    const controller=new AbortController();
+    tenantApi.get("/alerts/incidents",{params:{state,vehicle:vehicle||undefined,before:cursor||undefined},signal:controller.signal})
+      .then(r=>{if(!controller.signal.aborted)setSnapshot({key,data:r.data});})
+      .catch(e=>{if(!controller.signal.aborted)setSnapshot({key,error:message(e)});});
+    return ()=>controller.abort();
+  },[key,state,vehicle,cursor]);
+  const acknowledge=row=>void run(async()=>{
+    try { await tenantApi.post(`/alerts/incidents/${row.id}/acknowledge`,{revision:row.revision}); }
+    finally { refresh(); }
+  },"Incident acknowledged. It stays open until telemetry clears the condition.");
+  const showHistory=row=>{
+    if(history?.id===row.id) return setHistory(null);
+    setHistory({id:row.id});
+    tenantApi.get(`/alerts/incidents/${row.id}/history`)
+      .then(r=>setHistory(value=>value?.id===row.id?{id:row.id,rows:r.data.rows}:value))
+      .catch(e=>setHistory(value=>value?.id===row.id?{id:row.id,error:message(e)}:value));
+  };
+  return <section className={panel} aria-label="Incidents">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">{state==="open"?"Open Incidents":"Resolved Incidents"}</h2>
+      <RefreshButton busy={!current} onRefresh={refresh} />
+    </div>
+    <p className="mb-3 text-sm text-muted">An incident is a current condition confirmed by fresh telemetry on the vehicle's current GPS installation. Acknowledging records awareness and does not close it; later telemetry clears it. Recorded alerts remain in Alert History.</p>
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <Field title="Incident State"><select className={control} value={state} onChange={e=>{setCursor(null);setHistory(null);setState(e.target.value);}}>
+        <option value="open">Open</option><option value="resolved">Resolved</option></select></Field>
+      <Field title="Vehicle"><select className={control} value={vehicle} onChange={e=>{setCursor(null);setHistory(null);setVehicle(e.target.value);}}>
+        <option value="">All</option>{vehicles.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
+    </div>
+    {result?.limited&&<StateNotice>Only the first 200 open incidents are shown. Filter by vehicle to review the rest.</StateNotice>}
+    {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:!result?<StateNotice loading>Loading incidents</StateNotice>:
+      !result.items.length?<StateNotice>{state==="open"?"No open incidents.":"No resolved incidents."}</StateNotice>:
+      <ul className="mt-3 divide-y divide-line">
+        {result.items.map(row=><li key={row.id} className="grid gap-2 py-3" data-incident-condition={row.condition??"resolved"}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="min-w-0 grow">
+              <p className="break-words font-medium">{INCIDENT_TYPES[row.type]} · {row.vehicleName}</p>
+              <p className="break-words text-sm">{row.detail}</p>
+              <p className={`break-words text-sm ${row.condition==="uncertain"?"text-caution":"text-muted"}`}>{incidentState(row)}</p>
+              <p className="break-words text-sm text-muted">{row.ruleName??"Deleted rule"} · Opened {formatTimestamp(row.openedAt)}
+                {row.status!=="resolved"&&` · Latest evidence ${formatTimestamp(row.evidenceAt)}`}
+                {row.acknowledgedAt&&` · Acknowledged by ${row.acknowledgedBy??"a former user"} ${formatTimestamp(row.acknowledgedAt)}`}
+                {row.resolvedAt&&` · Resolved ${formatTimestamp(row.resolvedAt)}`}</p>
+            </div>
+            <StatusBadge domain="alertSeverity" status={row.severity} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canWrite&&row.status==="active"&&<Button disabled={busy} onClick={()=>acknowledge(row)}>Acknowledge</Button>}
+            <Button aria-expanded={history?.id===row.id} onClick={()=>showHistory(row)}>Incident History</Button>
+          </div>
+          {history?.id===row.id&&<div aria-label="Incident history" role="region">
+            {history.error?<StateNotice error>{history.error}</StateNotice>:!history.rows?<StateNotice loading>Loading incident history</StateNotice>:
+              <ol className="grid gap-1 text-sm">{history.rows.map(entry=><li key={entry.id}>
+                {{opened:"Opened",acknowledged:"Acknowledged",resolved:"Resolved"}[entry.action]} · {entry.actor??"Alert monitoring"} · {formatTimestamp(entry.recordedAt)}
+                {entry.evidenceAt&&` · evidence ${formatTimestamp(entry.evidenceAt)}`}{entry.resolution&&` · ${RESOLUTIONS[entry.resolution]}`}
+              </li>)}</ol>}
+          </div>}
+        </li>)}
+      </ul>}
+    {state==="resolved"&&(cursor||result?.next)&&<div className="flex gap-2"><button className="control" disabled={!cursor} onClick={()=>setCursor(null)}>Newest</button><button className="control" disabled={!result?.next} onClick={()=>setCursor(result.next)}>Older</button></div>}
+  </section>;
+}
+
+function AlertDetail({eventId}) {  const [event,setEvent]=useState(null);
   const [result,setResult]=useState(null);
   const [revision,setRevision]=useState(0);
   const current=result?.revision===revision ? result : null;
@@ -207,9 +283,9 @@ function AlertWorkspace({notifications}) {
   };
   const title=notifications?"Notifications":"Alerts & Geofences";
   return <TenantLayout title={title}><main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
-    <CustomerPageHeader title={title} description={notifications ? "Review fleet notifications and manage unread items." : "Review alert history, rules, geofences, and delivery preferences."} />
+    <CustomerPageHeader title={title} description={notifications ? "Review fleet notifications and manage unread items." : "Review open incidents, alert history, rules, geofences, and delivery preferences."} />
     {!notifications&&<nav aria-label="Alert settings" className="flex flex-wrap gap-2">
-      {[["history","Alert History"],["rules","Rules"],["geofences","Geofences"],["preferences","Preferences"]].map(([value,label])=><button key={value} className="control" aria-pressed={tab===value} onClick={()=>{setError("");setNotice("");setTab(value);}}>{label}</button>)}
+      {[["history","Alert History"],["incidents","Incidents"],["rules","Rules"],["geofences","Geofences"],["preferences","Preferences"]].map(([value,label])=><button key={value} className="control" aria-pressed={tab===value} onClick={()=>{setError("");setNotice("");setTab(value);}}>{label}</button>)}
     </nav>}
     {error&&<StateNotice error>{error}</StateNotice>}
     <ActionFeedback messages={notice?[{id:"alert-mutation",tone:noticeTone,text:notice}]:[]} onDismiss={()=>setNotice("")}/>
@@ -217,6 +293,9 @@ function AlertWorkspace({notifications}) {
       : !data && <StateNotice loading>Loading alert settings</StateNotice>}
     {data&&(notifications||tab==="history"
       ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} busy={busy} />
+      : tab==="incidents"
+        ? <Incidents key={`${accountKey}:incidents`} vehicles={data.vehicles} run={run} busy={busy}
+          canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />
       : tab==="geofences"
         ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload}
           canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />

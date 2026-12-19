@@ -4,6 +4,7 @@ const { contains } = require("./alert-geometry");
 const { providerTime, validProviderFix } = require("./vehicle-telemetry");
 const { smtpEnabled } = require("./alert-email");
 const { nativeEnabled } = require("./alert-geofence-sync");
+const incidents = require("./alert-incidents");
 const validId = n => Number.isSafeInteger(n) && n > 0;
 const finite = n => typeof n === "number" && Number.isFinite(n);
 const eventTypes = new Map([
@@ -108,10 +109,15 @@ async function processRow(db,row) {
     AND type=ANY($4::text[]) AND updated_at<=$5`,[vehicle.tenant_id,vehicle.id,vehicle.group_id,
     row.source==="position"?["entry","exit","overspeed"]:[data.type],
     row.source==="position"?new Date(data.fix):at])).rows;
+  await incidents.retire(db,vehicle,row.source==="position"?new Date(data.fix):at);
   if(row.source==="position"){
     const latest=(await db.query("SELECT observed_at FROM alert_state WHERE vehicle_id=$1 AND state_key='position' AND installed_at=$2",
       [vehicle.id,vehicle.gps_installed_at])).rows[0];
     const observed=new Date(data.fix);
+    // Any position the provider received after an offline incident's evidence proves the tracker
+    // communicated, even when the online event was lost or arrives out of order. Buffered fixes
+    // received before that evidence cannot clear it. Recorded connectivity alerts are unchanged.
+    await incidents.resolve(db,vehicle,{types:["offline"]},new Date(data.received));
     if(latest?.observed_at>=observed) return "done";
     await transition(db,vehicle,"position",observed,true);
     if(!nativeEnabled()&&rules.some(rule=>rule.type==="entry"||rule.type==="exit")){
@@ -121,16 +127,32 @@ async function processRow(db,row) {
       [vehicle.tenant_id,vehicle.id,observed])).rows;
       for(const fence of fences){
         const inside=contains(fence.geometry,data.position);
-        if(await transition(db,vehicle,`fence:${fence.id}:${fence.revision}`,observed,inside)){
+        const key=`fence:${fence.id}:${fence.revision}`;
+        const changed=await transition(db,vehicle,key,observed,inside);
+        if(changed){
           const type=inside?"entry":"exit";
           for(const rule of rules.filter(r=>r.type===type)) await publish(db,vehicle,rule,at,`${labels[type]}: ${fence.name}`);
+        }
+        // Prohibited presence: inside for entry rules, outside for exit rules. It opens only on an
+        // observed edge confirmed by a fresh fix; later fresh fixes refresh it and the opposite edge clears it.
+        for(const rule of rules.filter(r=>r.type==="entry"||r.type==="exit")){
+          const holds=rule.type==="entry"?inside:!inside;
+          if(!holds) await incidents.resolve(db,vehicle,{ruleId:rule.id,key},observed);
+          else if(!incidents.freshFix(data)) continue;
+          else if(changed) await incidents.open(db,vehicle,rule,key,observed,`${inside?"Inside":"Outside"} geofence: ${fence.name}`);
+          else await incidents.refresh(db,vehicle,{ruleId:rule.id,key},observed);
         }
       }
     }
     for(const rule of rules.filter(r=>r.type==="overspeed"&&data.speed!=null)){
       const above=data.speed>rule.threshold;
-      if(await transition(db,vehicle,`speed:${rule.id}:${rule.threshold}`,observed,above) && above)
+      const key=`speed:${rule.id}:${rule.threshold}`;
+      if(await transition(db,vehicle,key,observed,above) && above)
         await publish(db,vehicle,rule,at,`${labels.overspeed} (${Math.round(data.speed)} km/h)`);
+      // A confirmed overspeed incident needs a fresh fix breaching this rule on this installation.
+      if(above&&incidents.freshFix(data))
+        await incidents.open(db,vehicle,rule,key,observed,`${Math.round(data.speed)} km/h above the ${rule.threshold} km/h limit`);
+      else if(!above) await incidents.resolve(db,vehicle,{ruleId:rule.id,key},observed);
     }
   } else {
     if(["entry","exit"].includes(data.type)){
@@ -141,13 +163,21 @@ async function processRow(db,row) {
         WHERE g.tenant_id=$1 AND a.vehicle_id=$2 AND s.remote_id=$3 AND s.status='synced'
         AND g.enabled AND s.synchronized_at<$4`,[vehicle.tenant_id,vehicle.id,data.fence,new Date(data.fix)])).rows[0];
       if(!fence) return "quarantined";
-      if(await transition(db,vehicle,`native-fence:${data.fence}:${fence.revision}`,new Date(data.fix),data.type==="entry",true)){
+      const key=`native-fence:${data.fence}:${fence.revision}`;
+      const observed=new Date(data.fix);
+      if(await transition(db,vehicle,key,observed,data.type==="entry",true)){
         for(const rule of rules) await publish(db,vehicle,rule,at,`${labels[data.type]}: ${fence.name}`);
+        await incidents.resolve(db,vehicle,{key,types:[data.type==="entry"?"exit":"entry"]},observed);
+        if(incidents.freshFix(data)) for(const rule of rules)
+          await incidents.open(db,vehicle,rule,key,observed,`${data.type==="entry"?"Inside":"Outside"} geofence: ${fence.name}`);
       }
       return "done";
     }
     if(connectivity && !await transition(db,vehicle,"connectivity",at,data.type==="online")) return "done";
-    if(data.type==="online") await db.query("DELETE FROM alert_offline_due WHERE vehicle_id=$1",[vehicle.id]);
+    if(data.type==="online"){
+      await db.query("DELETE FROM alert_offline_due WHERE vehicle_id=$1",[vehicle.id]);
+      await incidents.resolve(db,vehicle,{types:["offline"]},at);
+    }
     for(const rule of rules){
       if(data.type==="offline"&&at.getTime()-data.communication<rule.threshold*60000){
         await db.query(`INSERT INTO alert_offline_due(vehicle_id,rule_id,installed_at,outage_at,due_at)
@@ -157,6 +187,7 @@ async function processRow(db,row) {
         continue;
       }
       await publish(db,vehicle,rule,at,labels[data.type]);
+      if(data.type==="offline") await incidents.open(db,vehicle,rule,"connectivity",at,`No communication for at least ${rule.threshold} min`);
     }
   }
   return "done";
@@ -164,7 +195,7 @@ async function processRow(db,row) {
 async function finishOutages(db) {
   const {rows}=await db.query("SELECT * FROM alert_offline_due WHERE due_at<=clock_timestamp() ORDER BY due_at LIMIT 50");
   for(const row of rows){
-    const vehicle=(await db.query(`SELECT v.id,v.tenant_id,v.group_id,v.name FROM vehicles v
+    const vehicle=(await db.query(`SELECT v.id,v.tenant_id,v.group_id,v.name,v.gps_installed_at FROM vehicles v
       JOIN tenants t ON t.id=v.tenant_id JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id
       JOIN alert_state s ON s.vehicle_id=v.id AND s.state_key='connectivity'
       WHERE v.id=$1 AND v.gps_installed_at=$2 AND s.installed_at=$2 AND NOT s.value
@@ -173,7 +204,10 @@ async function finishOutages(db) {
       const rule=(await db.query(`SELECT * FROM alert_rules WHERE id=$1 AND tenant_id=$2 AND enabled
         AND type='offline' AND updated_at<=$3 AND (vehicle_id IS NULL OR vehicle_id=$4)
         AND (group_id IS NULL OR group_id=$5)`,[row.rule_id,vehicle.tenant_id,row.outage_at,vehicle.id,vehicle.group_id])).rows[0];
-      if(rule) await publish(db,vehicle,rule,row.due_at,labels.offline);
+      if(rule){
+        await publish(db,vehicle,rule,row.due_at,labels.offline);
+        await incidents.open(db,vehicle,rule,"connectivity",row.due_at,`No communication for at least ${rule.threshold} min`);
+      }
     }
     await db.query("DELETE FROM alert_offline_due WHERE vehicle_id=$1 AND rule_id=$2",[row.vehicle_id,row.rule_id]);
   }

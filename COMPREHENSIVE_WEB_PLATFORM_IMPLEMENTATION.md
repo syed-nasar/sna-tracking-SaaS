@@ -2,7 +2,7 @@
 
 ## Published checkpoint
 
-The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. The approved twelve-file Manual Fuel Purchases checkpoint was published as c326832108e63641d67d1aed71fab1abfd9f2f2d; a later `git ls-remote` confirmed GitHub main at that hash. Batch B remains active locally.
+The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf56372c7266df6e was pushed to origin/main and the actual remote hash matched. The Product Owner then approved the 11-file daily operations and forwarding checkpoint. Commit 128674dbe8e314db18f91bff07a807662089a98d was pushed to origin/main. An independent remote query returned the same hash as local main. The next approved 11-file capacity and recorded-alert ordering checkpoint was pushed as fe7bd800beb2b0f54451cf5a9039dc607a04e214. Local main and the actual remote main were independently verified at that commit. The Product Owner approved the four-file fleet reporting verification checkpoint, published as c711a9fa895399209df1bdb6d3c74bac86a7ca19. The actual GitHub main ref matched local main after publication. The approved four-file Driver Assignment History checkpoint was published as dece3c5c51a4b58fb47302d8517564ad6b50ac2b. Actual origin/main matched local main. The five-file operational foundation was approved and published as 7ef436e6dfb9ed51b6b421430b59d07877b5c98b. Actual GitHub main matched local HEAD. The nine-file Driver Activity checkpoint was published as 8f904f6555c7b3feb846dae987303318ee8de134. GitHub main independently matched local HEAD. The approved twelve-file Manual Fuel Purchases checkpoint was published as c326832108e63641d67d1aed71fab1abfd9f2f2d; a later `git ls-remote` confirmed GitHub main at that hash. After the FLT-05 reconciliation, the approved fourteen-file Manual Trip Classification checkpoint was published as dc53140ea0ee71f4c779ef78f6df5855b0e90396 by a fast-forward push from c326832. `git ls-remote` confirmed GitHub main matched local HEAD. Batch B remains active locally.
 
 ## Baseline and continuation
 
@@ -498,13 +498,233 @@ Local unstaged inventory (no commit authorized):
 
 The six original AWS artifacts remain untracked or ignored and outside this inventory. All 162 register references and the eight approved decisions are retained.
 
-**Exact resume point.**
+### Post-publication operations on 19 December 2026
 
-1. Get Product Owner approval for this fourteen-file checkpoint commit and push. Apply migration 022 to the office development database per the upgrade guide; the running office backend needs it before trip reports work.
-2. Resume Batch B with independently supported work under the approved rules:
-   - Utilization requires a trusted cadence evidence contract and historical eligibility intervals; until then, preserve insufficient coverage.
-   - Active incidents need trustworthy clearing evidence and reconciliation of overlapping rules.
-   - Verified driver events need a time- and installation-scoped provenance join.
-   - Fleet aggregation keeps the ten-vehicle snapshot and its external load gates.
+- **Publication.** dc53140 contains exactly the fourteen files above. No unrelated files, evidence, backups or AWS artifacts were included.
+- **Office migration 022 was not applied, because its prerequisite failed.** The target was verified as the local loopback instance (127.0.0.1:5433, database `sna_fleet`, role `sna_fleet_app`, PostgreSQL 16.1, the office `D:/Tools/PostgreSQL/16` server, not AWS).
+  - The schema has 018–020 (`reseller_audit.lifecycle_details`, `vehicle_completed_installations`, `vehicles.archived_at`) but **not 021**: `fuel_purchases` and `fuel_purchase_audit` are absent.
+  - The read-only preflight lists the 021 and 022 prerequisites as missing.
+  - The upgrade procedure requires a consistent schema through 021 before 022. The authorization covered 022 only and excluded unrelated migrations, so no schema change was made.
+  - A pre-change backup was still taken and verified, and is retained: `D:/Excluded/CRM/sna-fleet/SNA-Database-Backups/sna_fleet_before_022_20261219-040755.backup`, 226,768 bytes, SHA-256 `5690C3BB133CC5B641521201C620B4B5DFDE6539D2DE130F1CD7441A076FBA55`. `pg_restore --list` succeeds with 460 entries, including 54 table-data entries, among them vehicles.
+  - Consequence: the running office backend has not had the fuel tables since c326832, and now lacks the trip classification tables, so Fuel Purchases and trip-based reports fail there until 021 and 022 are applied. `npm run dev` and `npm start` would stop at the preflight; the currently running nodemon process restarted without it.
+  - Next step: Product Owner authorization to apply 021 and then 022 in order, reusing or refreshing this backup.
+- **Leftover process PID 25420.** It was positively identified as the abandoned Codex-launched UVW Chrome verification run from 18 December 2026, 18:15. Its chain was `codex.exe` app-server → PowerShell wrapper (PID 24704, with `SNA_UVW` and the `uvw-20261218` evidence directory) → `node --test backend/test/step42-navigation.browser.test.js`. It had no Chrome child, and only its fixture server was listening on 127.0.0.1:50811, owned by the office user. Only PID 25420 was stopped; its wrapper exited on its own, the port was released, and the Codex extension host was left running.
 
-   Billing quantity, sharing, catalog licensing, AWS and native work keep their existing gates.
+### Operational utilization after dc53140 (FLT-07, FLT-01 headline) — local, uncommitted
+
+This implements the approved FLT-07 and FLT-01/07 coverage rules. It is not committed: commits and pushes need separate Product Owner approval.
+
+**Model.**
+- `GET /api/reports/utilization` evaluates every eligible Asia/Karachi vehicle-day for the authorized, bounded report scope (ten vehicles, 31 days). It requires whole Karachi days and rejects trip-category filters. The tenant is derived from the token, and access is rechecked after provider I/O, as in other reports.
+- Eligibility comes from the current installation and every completed installation, clipped by vehicle archival and by the current time. An in-progress day uses only the elapsed eligible interval. UTC instants stay authoritative.
+- A day is **insufficient** if any segment matches a reason. Reasons, in precedence order:
+  - telemetry unavailable;
+  - reporting cadence not verified, or verified only after the segment starts;
+  - an observation gap (between validated fixes or at either segment edge) longer than the verified maximum report interval;
+  - when no movement was verified, a provider trip the trusted normaliser could not verify.
+- Otherwise a day is **utilized** when a verified trip overlaps it, or **not utilized** when it was observed without movement. Isolated fixes, offline time and unknown cadence never prove observation, and missing telemetry is never counted as non-use.
+- Coverage = observed ÷ eligible days. Below 80% the percentage is withheld and all counts remain. From 80% to below 100% it is shown as observed utilization with the actual coverage, rounded down. At 100% it is verified utilization. Tracking-capacity utilization stays separate.
+
+**Cadence evidence contract.**
+- Migration 023 adds `verified_max_report_interval_seconds` (10–86,400 s), `cadence_effective_from` and `cadence_evidence` (10–500 characters) to `gps_devices`, all three or none.
+- Only an SNA platform administrator can record or clear them, through `PUT /api/platform/devices/inventory/:id/cadence` and the "Verified Reporting Cadence" form in Device Details. The effective time must be in the past, and the form takes an Asia/Karachi day. Each change is audited as a `gps_device_events` `edited` entry with previous and next values.
+- No values are seeded. Every real device-day therefore remains insufficient until SNA verifies the tracker configuration, including parked and ignition-off heartbeats.
+
+**Interface.**
+- Reports adds a Utilization tab: headline, per-vehicle table and vehicle-day evidence table. It has no export, and its result does not page.
+- The dashboard trip snapshot loads today's headline for the same vehicles, on request only, with its own loading and error states.
+- Both work in Light and Dark at desktop, tablet and mobile widths.
+
+**Defects found during browser verification, fixed.** Both predate this work: they fail identically at dc53140.
+- `DashboardPage` gave `VehicleCapacity` and `DailyOperations` the same sibling key. A key change after mount left a stale capacity panel, so it showed twice.
+- `DeviceInventoryPage` gave `DeviceForm` and `DeviceHistory` the same `key={revision}`. Every successful device mutation left a stale second edit form.
+- Distinct key prefixes fix both. The default browser path had also stopped at the Fleet Operations assignment drawer: filters added in dece3c5 meant two Tab presses no longer reached "Load More Assignments". The step now tabs until it is reached (at most eight presses).
+
+**Verification.**
+- Backend units: 27 passed (operational utilization, operational metrics, vehicle reports, trip classification). Frontend units: 7 passed.
+- Disposable PostgreSQL 16 with migrations through 023: the preflight fails before the upgrade, listing the cadence and trip items, and passes after it; the seeded vehicle is preserved. HTTP suite: 10 passed. It covers the unproven day, aligned-range and category rejection, personal and anonymous refusal, tenant tokens refused by the cadence endpoint, validation, sparse fixes → observation gap, dense one-minute fixes → utilized at 100%, a gap → observation gap, clearing, and audited previous/next values.
+- Chrome, `SNA_UTILIZATION`: withheld and observed states, request parameters, the dashboard headline, platform record and clear with the Karachi boundary `2025-12-31T19:00:00.000Z`, and a single device form. Three consecutive passes. Also passing: the full default browser suite (80.5 s), Batch B ×3, trip classification and fuel.
+- Vite build, ESLint, `node --check` and `git diff --check` passed.
+- Evidence: `D:/Excluded/CRM/sna-fleet/web-utilization-20261219` (`utilization-report-*`, `utilization-dashboard-*`, `utilization-cadence-*` screenshots and Chrome logs). This is simulated telemetry, not provider or physical tracker acceptance.
+
+**Changed files (uncommitted).**
+- New:
+  - `backend/database/023_tracker_cadence_evidence.sql`
+  - `backend/src/services/operational-utilization.js`
+  - `backend/test/operational-utilization.test.js`
+  - `frontend/src/components/operational-utilization.js`
+  - `frontend/src/components/OperationalUtilization.jsx`
+  - `frontend/test/operational-utilization.test.js`
+- Modified:
+  - `backend/src/routes/vehicle-reports.routes.js`
+  - `backend/src/routes/platform-device.routes.js`
+  - `backend/src/services/vehicle-reports.js` (observation evidence on request only)
+  - `backend/src/services/operational-metrics.js`
+  - `backend/src/scripts/check-database-schema.js`
+  - `backend/test/vehicle-reports.test.js`
+  - `backend/test/step42-auth.integration.test.js`
+  - `backend/test/step42-navigation.browser.test.js`
+  - `frontend/src/pages/VehicleReportsPage.jsx`
+  - `frontend/src/components/DailyOperations.jsx`
+  - `frontend/src/pages/DashboardPage.jsx`
+  - `frontend/src/pages/platform/DeviceInventoryPage.jsx`
+  - `COMPREHENSIVE_WEB_PLATFORM_IMPLEMENTATION.md`
+  - `MASTER_PENDING_ITEMS_REGISTER.md`
+  - `LOCAL_DATABASE_UPGRADE.md`
+
+### Active incidents and fresh overspeed (FLT-13/26/28) — local, uncommitted
+
+**Model.**
+- Migration 024 adds `alert_incidents` and the append-only `alert_incident_audit`.
+- An incident is a current condition for one tenant, vehicle installation, rule and condition key. A partial unique index allows only one open incident per key. Recorded alerts, notifications, cooldowns and `alert_state` are unchanged.
+- The alert worker maintains incidents. A "fresh" fix means the provider received it within 120 s, the same freshness definition Live Tracking uses.
+  - **Overspeed:** a fresh fix above an applicable rule's limit opens or refreshes the incident. A later fix at or below the limit clears it. Buffered or stale fixes still record alerts but never confirm a condition.
+  - **Prohibited geofence presence** (inside for entry rules, outside for exit rules): opens only on an observed edge confirmed by a fresh fix, never on a first observation. Later fresh fixes refresh it, and the opposite edge clears it. Native provider geofence events follow the same rules.
+  - **Offline:** opens when the confirmed outage is published, either immediately or after the rule's delay. The corresponding online event clears it.
+- Order and staleness: the existing per-installation position ordering rejects reordered and stale observations, and a clearing observation must be later than the latest confirming evidence.
+- Each processed observation also retires that vehicle's open incidents whose installation ended, or whose rule was disabled, deleted, edited or no longer applies.
+- Reads mark an open incident **confirmed** or **uncertain** (stale fix, rule or installation changed, or alert monitoring not processing).
+- Acknowledgement is limited to tenant administrators and managers. It is revision-checked and audited, and it leaves the condition open.
+- Overlapping applicable rules keep the existing behaviour: each rule is evaluated independently. Overlapping scopes with no established outcome remain a gate.
+
+**Interface.**
+- Alerts has an Incidents tab: open and resolved views, vehicle filter, condition text, Acknowledge for writers, and the audited history.
+- Live Tracking's roster order "Needs attention first" (formerly "Recorded alerts first") puts vehicles with confirmed incidents first: configured severity, then the longest running, then id. The rest keep the recorded-alert ordering, which is also the fallback when incident status is unavailable.
+- Rows show a severity incident badge.
+- Corrupted "?" characters in the previous attention status text were replaced.
+
+**Verification.**
+- Backend units: 33 passed. Frontend units: 37 passed.
+- Disposable PostgreSQL 16:
+  - The preflight fails before 024, listing the four incident items, and passes after it. The pre-existing vehicle and recorded event are preserved.
+  - HTTP integration: 11 passed (19.2 s). The new subtest drives the real worker through the forwarding endpoint and covers:
+    - a buffered breach → event only;
+    - a fresh breach of two overlapping rules → two incidents in severity order;
+    - duplicate and reordered fixes ignored;
+    - acknowledgement: viewer 403, other tenant 404, stale revision 409, extra field 400, success, then repeat 409;
+    - a partial clear;
+    - audited history;
+    - tenant isolation;
+    - rule edit → uncertain, then retired as rule changed;
+    - offline opened by an outage and cleared by online.
+- Chrome, `SNA_INCIDENTS`: open, acknowledged, uncertain and resolved views; viewer read-only; roster order and badge; fallback during an incident-status outage. It passed first time.
+- Regression runs passed: default suite (82.2 s), Batch B, utilization and trip classification.
+- ESLint, `node --check` and `git diff --check` passed.
+- Evidence: `D:/Excluded/CRM/sna-fleet/web-incidents-20261219`. This is simulated telemetry, not provider or physical tracker acceptance.
+
+**Changed files (uncommitted, in addition to the utilization checkpoint).**
+- New:
+  - `backend/database/024_alert_incidents.sql`
+  - `backend/src/services/alert-incidents.js`
+  - `backend/test/alert-incidents.test.js`
+  - `frontend/src/components/alert-incidents.js`
+  - `frontend/test/alert-incidents.test.js`
+- Modified:
+  - `backend/src/services/alert-worker.js`
+  - `backend/src/routes/alerts.routes.js`
+  - `backend/src/scripts/check-database-schema.js`
+  - `backend/test/step42-auth.integration.test.js`
+  - `backend/test/step42-navigation.browser.test.js`
+  - `frontend/src/pages/AlertsPage.jsx`
+  - `frontend/src/pages/LiveTrackingPage.jsx`
+  - `frontend/src/pages/live-tracking.css`
+  - `frontend/src/pages/vehicle-attention.js`
+  - the three persistent documents
+
+### Driver telemetry statistics (FLT-02) — local, uncommitted
+
+- Driver Activity now includes the one supported confirmed driving event: FLT-26 overspeed incidents.
+  - An incident counts for a driver only when its opening fix falls within one of that driver's attributed verified trips (whole-trip, single-assignment attribution, unchanged).
+  - Overlapping rules opened by the same fix count once.
+  - Openings outside attributed trips are disclosed as unattributed.
+  - The query is tenant- and vehicle-scoped and bounded to 10,000 openings (413 beyond that). Access is rechecked after provider I/O.
+- The rate per 100 km appears only when every attributed trip has complete, nonzero GPS distance. Otherwise it shows "Unavailable" with the underlying counts.
+- The disclosure states that incidents depend on forwarded telemetry, so zero is not proof of compliance, and that other driving events are unsupported. Composite scores and rankings remain deferred.
+- Verification:
+  - Backend units: 35 passed, including boundary, overlap, unassigned-vehicle, partial-distance and zero-exposure cases.
+  - Disposable PostgreSQL HTTP: 11 passed (19.8 s). The incident subtest checks that two overlapping rules opened by one fix count as one unattributed incident.
+  - Chrome `SNA_DRIVER_ACTIVITY` passed, with Light 1440 and Dark 390 screenshots in `D:/Excluded/CRM/sna-fleet/web-driver-overspeed-20261219`.
+  - ESLint and `git diff --check` passed.
+- Files:
+  - `backend/src/services/operational-metrics.js`
+  - `backend/src/services/driver-activity.js`
+  - `backend/test/driver-activity.test.js`
+  - `backend/test/step42-auth.integration.test.js`
+  - `backend/test/step42-navigation.browser.test.js`
+  - `frontend/src/pages/VehicleReportsPage.jsx`
+  - the register
+
+### FLT-01 installation-heavy query plan
+
+- What ran: the exact `fleetDayScope` SQL with `EXPLAIN (ANALYZE, BUFFERS)`, after one warm-up execution, on a fresh disposable PostgreSQL 16 cluster with all migrations through 024.
+- Fixture:
+  - 22 tenants and 45,250 vehicles;
+  - 42,988 installed tracker records, with 5% of vehicles archived;
+  - 135,750 completed installation rows.
+- Results (all shared-buffer hits):
+
+  | Tenant | Active vehicles | Execution time |
+  |---|---:|---:|
+  | 250-vehicle tenant | 238 | 1.116 ms |
+  | 5,000-vehicle tenant | 4,750 | 19.223 ms |
+
+  - Both plans use the tenant indexes on vehicles and devices. Other tenants' rows are never scanned.
+  - Cost is linear in the tenant's fleet size because of the exact `count(*) OVER()` and the top-N sort. The 5,000-vehicle page returned 20 installed vehicles first.
+- Evidence and harness:
+  - Results: `D:/Excluded/CRM/sna-fleet/web-fleet-plan-20261219/`.
+  - Harness (scratchpad, not in Git): `fleet-plan-pg.ps1` and `fleet-plan.sql`.
+- Remaining gate: the provider-load measurement. The documented plan requires separately authorized provider-load measurements before a fleet-wide endpoint or a raised budget. Those need a provider, but this initiative may not install Traccar locally or connect local development to AWS Traccar. The ten-vehicle snapshot and the unexposed pilot therefore remain as they are.
+
+### UI-IMP-11 and Batches C–G gate assessment
+
+- **UI-IMP-11 (duplicate GPS device edit forms) is resolved locally.** The cause was the duplicate sibling key found during utilization verification; no surface was removed. The register now marks it "Implemented — acceptance pending".
+- Every other open item in Batches C–G still depends on a decision or authorization this initiative does not hold:
+  - **Batch C:** UVW-10 billing quantity basis, subscription conversion policy, location sharing (actors, disclosure, expiry, revocation), and MIG-01–07 import scope with provider and device cooperation.
+  - **Batch D:** catalog asset licensing, Tenant/Reseller search scope (FLT-11), the FLT-17 panel decision, and additional FLT-06 event sources.
+  - **Batch E:**
+    - AWS-PUB-03 needs a reviewed proxy trust boundary.
+    - AWS-DEP-15 and AWS-DEP-16 need provider and device traces.
+    - Step 44 freshness work depends on the performance gate.
+  - **Batch F:** sanitized-bundle reuse is blocked by AWS-DEP-05 and AWS-DEP-06. Email sender and domain, on-host execution, tracker ingress and cloud resources need authorization.
+  - **Batch G:** it is the consolidated cycle, and it should start only after the gated items are decided or explicitly deferred.
+  - **Requires reconciliation:** BUG-01–03, UI-IMP-04 and UI-IMP-09 need the original reproductions recovered from the owner.
+- No Batch C–G implementation was started without those inputs. The six original AWS artifacts are untouched.
+
+### Batch B reconciliation (19 December 2026 directive)
+
+Each point the directive raised was checked against the implementation. Two genuine gaps were corrected, with tests; the rest were confirmed as already implemented and were not redeveloped.
+
+| Point | Finding |
+|---|---|
+| Universal 120 s freshness vs differing cadences | Opening an incident still requires the provider to receive the fix within 120 s. That limit measures transport delay, so it is right for every cadence. **Gap corrected:** the read model kept position-based incidents (overspeed, geofence presence) "confirmed" for only 120 s after the latest evidence, so a verified 300 s tracker turned "uncertain" between ordinary reports. Now the window is the verified maximum interval plus 120 s. It applies only when audited cadence evidence was effective at the evidence time. Without verified cadence it stays 120 s (`alert-incidents.js` `evidenceWindowMs`). Utilization already used the verified cadence for observation. |
+| Offline opening and resolution without fresh GPS | Offline opens from a confirmed provider outage: communication time after installation, and the rule delay elapsed. It never needs GPS. It is shown as confirmed only while the alert worker is processing. **Gap corrected:** previously only the matching online event cleared it, so a lost online event left the vehicle "confirmed offline" while positions kept arriving. Now any forwarded position the provider *received* after the offline evidence clears it. A buffered position received before the outage evidence cannot. Recorded connectivity alerts and their state are unchanged. |
+| Delayed and out-of-order telemetry | Per-installation position ordering rejects older and duplicate fixes. A clearing observation must be later than the latest confirming evidence. Buffered fixes record alerts but never confirm a condition. Pre-installation and future-dated telemetry is quarantined. Covered by HTTP tests. |
+| Installation replacement and historical boundaries | Incidents are keyed by `installed_at` and retired as `installation_changed` on the next observation; reads show them as uncertain immediately. Utilization, trips and driver statistics use per-installation windows, including completed installations. |
+| Rule changes and uncertain conditions | Rules apply only to evidence after their `updated_at`. An edited, disabled, deleted or out-of-scope rule makes its incident uncertain, and the worker then retires it as `rule_changed`. |
+| Acknowledgement versus resolution | Separate. Acknowledgement is by writers, revision-checked and audited, and leaves the condition open. Only evidence, an installation change or a rule change resolves it. |
+| Alert delivery, deduplication and cooldown | Unchanged. Incidents send no notifications and have no cooldown. The open-incident unique index deduplicates conditions. |
+| Driver attribution, duplicate overspeed and distance completeness | Distinct opening fixes, counted only inside attributed verified trips; unattributed openings are disclosed. The rate per 100 km appears only with complete, nonzero distance. |
+| Utilization coverage and 80% | Withheld below 80% with all counts shown; "observed" from 80% to below 100%; "verified" at 100%. Missing telemetry is never counted as non-use. |
+| Cadence administration and audit | Recorded only by an SNA platform administrator, with an evidence note and a past effective time. Every change is audited with previous and next values. Limitation: one current value per device. A later effective time makes earlier days unverified rather than reusing superseded evidence. This is conservative, never optimistic. |
+
+**Remaining limitation.** Suppose the online event is lost and the vehicle then goes offline again. The recorded-alert connectivity state never left "offline", so the second outage records no new alert and opens no incident. This predates incidents and belongs to recorded alert delivery. Fixing it would change existing alert deduplication, so it is left for Batch E reliability work, together with provider event-loss evidence.
+
+**Verification.**
+- Backend units: 46 passed, 0 failed, 4 skipped by their environment gates. The new unit test covers the cadence window boundaries, cadence effective after the evidence, and fast or invalid cadence.
+- Disposable PostgreSQL HTTP: 11 passed (20.8 s). The incident subtest now also covers a second outage whose online event is lost: a buffered position received earlier does not clear it, and a later position clears it at its receipt time.
+- No frontend change was needed.
+
+**Office database.** Migrations 021–024 were applied on 19 December 2026 under the new authorization, with a verified backup, preserved counts, a clean backend start and read-only API checks. See [Local database upgrade](LOCAL_DATABASE_UPGRADE.md#office-application-of-021024-on-19-december-2026). The office DB had stayed at 020 because 021 was never applied, while the earlier authorization covered only 022.
+
+**Exact resume point (superseded; see the sections that follow).**
+
+1. Obtain authorization to apply office migrations 021, 022, 023 and 024 in order. Refresh the backup first if any data has changed since the retained one.
+2. Obtain approval to commit and push the local checkpoints, together or separately:
+   - utilization and cadence evidence (023);
+   - incidents (024);
+   - driver overspeed statistics;
+   - the duplicate-key fixes, including UI-IMP-11.
+3. Obtain the Product Owner decisions listed above for Batches C–F, or explicit deferrals. Also obtain authorization, or an alternative, for FLT-01 provider-load measurement.
+4. Then run Batch G consolidated verification across the approved scope.
+
+Billing quantity, sharing, catalog licensing, AWS and native work keep their existing gates.

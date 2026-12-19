@@ -7,6 +7,7 @@ const { geometry } = require("../services/alert-geometry");
 const { ingest } = require("../services/alert-worker");
 const { smtpEnabled } = require("../services/alert-email");
 const { nativeEnabled } = require("../services/alert-geofence-sync");
+const incidents = require("../services/alert-incidents");
 
 const tenant = express.Router();
 const platform = express.Router();
@@ -191,6 +192,95 @@ tenant.get("/daily-summary",async(req,res)=>{
      ORDER BY occurred_at DESC,id DESC LIMIT 5`,[req.auth.tenantId,day]
   );
   res.json({day,total:rows[0]?.total ?? 0,items:rows.map(({total: _total,...event})=>event)});
+});
+// FLT-13/26/28 active incidents. Recorded alert history above is unchanged.
+const OPEN_INCIDENT_LIMIT = 200;
+const INCIDENT_COLUMNS = `i.id,i.vehicle_id,v.name AS vehicle_name,i.rule_id,r.name AS rule_name,i.type,i.severity,i.detail,
+  i.status,i.opened_at,i.evidence_at,i.acknowledged_at,u.full_name AS acknowledged_by_name,i.resolved_at,i.resolution,i.revision`;
+const INCIDENT_JOINS = `FROM alert_incidents i JOIN vehicles v ON v.id=i.vehicle_id AND v.tenant_id=i.tenant_id
+  LEFT JOIN alert_rules r ON r.id=i.rule_id AND r.tenant_id=i.tenant_id
+  LEFT JOIN users u ON u.id=i.acknowledged_by AND u.tenant_id=i.tenant_id`;
+const presentIncident = (row, current = {}) => ({
+  id:String(row.id), vehicleId:String(row.vehicle_id), vehicleName:row.vehicle_name, ruleId:String(row.rule_id),
+  ruleName:row.rule_name ?? null, type:row.type, severity:row.severity, detail:row.detail, status:row.status,
+  openedAt:row.opened_at, evidenceAt:row.evidence_at, acknowledgedAt:row.acknowledged_at,
+  acknowledgedBy:row.acknowledged_by_name ?? null, resolvedAt:row.resolved_at, resolution:row.resolution,
+  revision:row.revision, condition:current.condition ?? null, uncertainReason:current.reason ?? null,
+});
+async function openIncidents(tenantId, vehicleId) {
+  const params=[tenantId];
+  if(vehicleId) params.push(vehicleId);
+  const [result,health]=await Promise.all([
+    pool.query(`SELECT ${INCIDENT_COLUMNS},
+        (v.archived_at IS NULL AND v.gps_installed_at=i.installed_at AND d.lifecycle_status='installed') AS installation_current,
+        (r.id IS NOT NULL AND r.enabled AND r.updated_at<=i.opened_at AND (r.vehicle_id IS NULL OR r.vehicle_id=i.vehicle_id)
+          AND (r.group_id IS NULL OR r.group_id=v.group_id)) AS rule_current,
+        CASE WHEN i.condition_key LIKE 'native-fence:%' THEN GREATEST(i.evidence_at,s.observed_at) ELSE i.evidence_at END AS freshness_at,
+        d.verified_max_report_interval_seconds AS cadence_seconds,d.cadence_effective_from
+      ${INCIDENT_JOINS}
+      LEFT JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id
+      LEFT JOIN alert_state s ON s.vehicle_id=i.vehicle_id AND s.state_key='position' AND s.installed_at=i.installed_at
+      WHERE i.tenant_id=$1 AND i.status<>'resolved'${vehicleId?" AND i.vehicle_id=$2":""}
+      ORDER BY i.id LIMIT ${OPEN_INCIDENT_LIMIT+1}`,params),
+    pool.query("SELECT last_success_at FROM alert_worker_health WHERE worker='ingestion'"),
+  ]);
+  const now=Date.now();
+  const workerAt=health.rows[0]?.last_success_at;
+  const items=result.rows.slice(0,OPEN_INCIDENT_LIMIT)
+    .map(row=>presentIncident(row,incidents.currentCondition(row,now,workerAt))).sort(incidents.compareIncidents);
+  return {items,limited:result.rows.length>OPEN_INCIDENT_LIMIT};
+}
+tenant.get("/incidents",async(req,res)=>{
+  const {state="open",vehicle,before}=req.query;
+  if(!["open","resolved"].includes(state) || (vehicle!=null&&!id(vehicle)) || (before!=null&&(state!=="resolved"||!id(before)))) return invalid(res);
+  res.set("Cache-Control","private, no-store");
+  if(state==="open") return res.json(await openIncidents(req.auth.tenantId,vehicle));
+  const params=[req.auth.tenantId];
+  const clauses=["i.tenant_id=$1","i.status='resolved'"];
+  if(vehicle){params.push(vehicle);clauses.push(`i.vehicle_id=$${params.length}`);}
+  if(before){params.push(before);clauses.push(`i.id<$${params.length}`);}
+  const {rows}=await pool.query(`SELECT ${INCIDENT_COLUMNS} ${INCIDENT_JOINS} WHERE ${clauses.join(" AND ")}
+    ORDER BY i.id DESC LIMIT 31`,params);
+  const items=rows.slice(0,30).map(row=>presentIncident(row));
+  res.json({items,next:rows.length>30?items.at(-1).id:null});
+});
+tenant.get("/incidents/attention",async(req,res)=>{
+  if(Object.keys(req.query).length) return invalid(res);
+  res.set("Cache-Control","private, no-store");
+  const {items,limited}=await openIncidents(req.auth.tenantId);
+  res.json({vehicles:incidents.attention(items),limited});
+});
+tenant.get("/incidents/:id/history",async(req,res)=>{
+  if(!id(req.params.id)) return invalid(res);
+  const found=await pool.query("SELECT 1 FROM alert_incidents WHERE tenant_id=$1 AND id=$2",[req.auth.tenantId,req.params.id]);
+  if(!found.rowCount) return missing(res);
+  const {rows}=await pool.query(`SELECT a.id,a.action,a.evidence_at,a.resolution,a.recorded_at,a.actor_id,u.full_name AS actor
+    FROM alert_incident_audit a LEFT JOIN users u ON u.id=a.actor_id AND u.tenant_id=a.tenant_id
+    WHERE a.tenant_id=$1 AND a.incident_id=$2 ORDER BY a.id`,[req.auth.tenantId,req.params.id]);
+  res.json({rows:rows.map(row=>({id:String(row.id),action:row.action,evidenceAt:row.evidence_at,resolution:row.resolution,
+    recordedAt:row.recorded_at,actor:row.actor_id==null?null:row.actor ?? "Former user"}))});
+});
+// Acknowledgement records awareness only; the condition stays open until evidence clears it.
+tenant.post("/incidents/:id/acknowledge",write,async(req,res)=>{
+  const revision=req.body?.revision;
+  if(!id(req.params.id) || !Number.isSafeInteger(revision) || revision<1 || Object.keys(req.body).length!==1) return invalid(res);
+  const outcome=await transaction(async db=>{
+    const current=(await db.query("SELECT status,revision FROM alert_incidents WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+      [req.auth.tenantId,req.params.id])).rows[0];
+    if(!current) return "missing";
+    if(current.status==="resolved") return "This incident has already been resolved.";
+    if(current.status==="acknowledged") return "This incident has already been acknowledged.";
+    if(current.revision!==revision) return "This incident changed. Reload before acknowledging.";
+    const row=(await db.query(`UPDATE alert_incidents SET status='acknowledged',acknowledged_at=clock_timestamp(),
+      acknowledged_by=$3,revision=revision+1 WHERE tenant_id=$1 AND id=$2 RETURNING id,tenant_id,revision`,
+    [req.auth.tenantId,req.params.id,req.auth.userId])).rows[0];
+    await db.query(`INSERT INTO alert_incident_audit(tenant_id,incident_id,action,actor_id) VALUES($1,$2,'acknowledged',$3)`,
+      [req.auth.tenantId,row.id,req.auth.userId]);
+    return row;
+  });
+  if(outcome==="missing") return missing(res);
+  if(typeof outcome==="string") return res.status(409).json({message:outcome});
+  res.json({id:String(outcome.id),status:"acknowledged",revision:outcome.revision});
 });
 tenant.get("/history",history(false));
 tenant.get("/history/:id",async(req,res)=>{

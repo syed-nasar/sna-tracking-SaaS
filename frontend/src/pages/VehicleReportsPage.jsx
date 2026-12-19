@@ -7,6 +7,7 @@ import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
 import RouteArrows from "../components/RouteArrows";
+import { UtilizationReport } from "../components/OperationalUtilization";
 import EnterpriseMap from "../components/EnterpriseMap";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { APPLICATION_TIME_ZONE as timezone, applicationDay, applicationDayBoundary, shiftCalendarDay } from "../services/application-time";
@@ -17,7 +18,7 @@ import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } 
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
-const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity",drivers:"Driver activity"};
+const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Fleet activity",utilization:"Utilization",drivers:"Driver activity"};
 const CATEGORY={unclassified:"Unclassified",business:"Business",personal:"Personal"};
 const CATEGORIZED=new Set(["trips","mileage","activity"]);
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
@@ -159,7 +160,10 @@ function DriverActivity({result}) {
     <h2 className="font-semibold">Driver attribution coverage</h2>
     <p className="text-sm text-muted">{coverage.verifiedTrips-coverage.unattributedTrips} of {coverage.verifiedTrips} verified trips attributed. {coverage.unattributedTrips} unattributed.</p>
     <p className="text-sm text-muted">{coverage.verifiedStops-coverage.unattributedStops} of {coverage.verifiedStops} verified stops attributed. {coverage.omitted>0 && formatCount(coverage.omitted,"unverified interval")+" omitted."}</p>
-    <p className="text-sm text-muted">Distance covers verified GPS segments. Trip duration covers verified trip intervals. Idle requires usable ignition and speed observations. Driving event statistics are unavailable.</p>
+    <p className="text-sm text-muted">Distance covers verified GPS segments. Trip duration covers verified trip intervals. Idle requires usable ignition and speed observations.</p>
+    <p className="text-sm text-muted">{coverage.overspeedIncidents==null?"Confirmed overspeed incidents are unavailable.":
+      `${formatCount(coverage.overspeedIncidents-coverage.unattributedOverspeed,"confirmed overspeed incident")} attributed of ${coverage.overspeedIncidents} in this period; ${coverage.unattributedOverspeed} outside attributed trips.`}
+      {" "}An incident counts once per opening GPS fix, even when several rules apply. Incidents require forwarded telemetry, so zero does not prove compliance. The rate per 100 km is shown only when every attributed trip has complete GPS distance. Other driving events are unsupported.</p>
   </section>;
 }
 
@@ -167,7 +171,9 @@ const columns={
   drivers:[["Verified trips",r=>r.trips],["GPS distance",r=>km(r.distance)],
     ["Trips with distance",r=>r.distanceTrips],["Distance coverage",r=>r.partialDistance?"Partial":r.distanceTrips?"Recorded":"Unavailable"],
     ["Trip duration",r=>duration(r.trips?r.duration:null)],["Observed idle",r=>duration(r.idle)],
-    ["Ignition observation",r=>duration(r.idleObservedSeconds || null)]],
+    ["Ignition observation",r=>duration(r.idleObservedSeconds || null)],
+    ["Confirmed overspeed",r=>r.overspeedIncidents ?? "Unavailable"],
+    ["Overspeed per 100 km",r=>r.overspeedPer100Km==null?"Unavailable":r.overspeedPer100Km.toLocaleString(undefined,{maximumFractionDigits:2})]],
   trips:[["Start",r=>fmtTime(r.start)],["End",r=>fmtTime(r.end)],["Start coordinates",r=>coordinates(r.startLocation)],
     ["End coordinates",r=>coordinates(r.endLocation)],["GPS distance",r=>km(r.distance)],["Duration",r=>duration(r.duration)],
     ["Average speed",r=>speed(r.averageSpeed)],["Maximum speed",r=>speed(r.maxSpeed)],["GPS coverage",r=>r.gaps?formatCount(r.gaps,"gap"):"Verified bounds"],
@@ -443,8 +449,8 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       setError(message);
     } finally {exportRequest.current=null;if(!controller.signal.aborted)setExporting("");}
   };
-  const exportFormats=type==="drivers"?[]:["csv","xlsx","pdf"];
-  const pageCount=result?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
+  const exportFormats=["drivers","utilization"].includes(type)?[]:["csv","xlsx","pdf"];
+  const pageCount=result&&result.type!=="utilization"?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
   const Container = vehicleId ? "section" : "main";
   return <Container className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
     <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history." />
@@ -492,7 +498,9 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
     {error&&<p role="alert" className="text-negative">{error}</p>}
     {!filters&&!error&&<StateNotice>Apply filters to load {TYPES[type].toLowerCase()}.</StateNotice>}
     {filters&&!result&&!error&&<StateNotice loading>Loading report…</StateNotice>}
-    {result&&<>
+    {result?.type==="utilization"&&<><h2 className="text-xl font-semibold">Operational utilization</h2>
+      {result.vehicles.length===0?<StateNotice>No vehicles are available for reporting.</StateNotice>:<UtilizationReport result={result} />}</>}
+    {result&&result.type!=="utilization"&&<>
       {result.type==="drivers" ? <DriverActivity result={result} /> : <Overview result={result} />}
       {CATEGORIZED.has(result.type)&&result.classification&&<CategorySummary classification={result.classification} />}
       <div className="flex flex-wrap items-center gap-2">

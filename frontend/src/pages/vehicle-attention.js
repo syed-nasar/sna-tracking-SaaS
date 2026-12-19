@@ -19,3 +19,17 @@
     return left && right ? compare(left, right) : Number(Boolean(right)) - Number(Boolean(left));
   });
 }
+
+// Confirmed active incidents first, in the server's configured-severity order with deterministic ties.
+// Remaining vehicles keep the recorded-alert ordering, which is also the fallback without incidents.
+export function orderByNeedsAttention(vehicles, incidents, events, now) {
+  const rank = new Map((incidents ?? []).map((row, index) => [String(row.vehicleId), index]));
+  const recorded = events ? orderByRecordedAlerts(vehicles, events, now) : vehicles;
+  const position = new Map(recorded.map((vehicle, index) => [String(vehicle.id), index]));
+  return [...vehicles].sort((a, b) => {
+    const left = rank.get(String(a.id));
+    const right = rank.get(String(b.id));
+    if (left != null || right != null) return left == null ? 1 : right == null ? -1 : left - right;
+    return position.get(String(a.id)) - position.get(String(b.id));
+  });
+}

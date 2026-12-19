@@ -13,14 +13,15 @@ import FleetGroupFilter from "../components/FleetGroupFilter";
 import VehicleImage from "../components/VehicleImage";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { Button, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
-import { formatCount, formatTimestamp } from "../components/design-system-format";
+import { formatCount, formatTimestamp, statusPresentation } from "../components/design-system-format";
 import { Pagination } from "../components/EnterpriseUi";
 import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
 import RouteArrows from "../components/RouteArrows";
 import useViewportScrollLock from "../components/use-viewport-scroll-lock";
 import { applicationDay, applicationDayBoundary } from "../services/application-time";
 import { tenantApi } from "../services/api";
-import { orderByRecordedAlerts } from "./vehicle-attention";
+import { orderByNeedsAttention } from "./vehicle-attention";
+import { incidentTypes } from "../components/alert-incidents";
 import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, ignitionState, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
 
@@ -203,7 +204,7 @@ function VehicleMarker({vehicle,selected,onSelect}) {
   </Marker>;
 }
 
-function TrackingVehicleRow({ vehicle, selected, following, canFollow, onSelect, onFollow, onDetails }) {
+function TrackingVehicleRow({ vehicle, selected, following, canFollow, incident, onSelect, onFollow, onDetails }) {
   const position = vehicle.position;
   const followHint = position ? "A fresh GPS fix is required to follow this vehicle." : "There is no position to follow.";
   const expandedId = `tracking-expanded-${vehicle.id}`;
@@ -216,6 +217,9 @@ function TrackingVehicleRow({ vehicle, selected, following, canFollow, onSelect,
         <span>{vehicle.registrationNumber || "No registration"} · {modelOf(vehicle)}</span>
         <VehicleStatuses vehicle={vehicle} installation inline/>
         <span className="tracking-row-fix">{vehicle.position?`Last GPS Fix ${formatTimestamp(vehicle.position?.fixTime)}`:"No GPS position"}</span>
+        {incident && <span className="tracking-row-incident" data-severity={incident.severity}>
+          {statusPresentation("alertSeverity",incident.severity).label} incident: {incidentTypes(incident)}{incident.count>1?` (${incident.count})`:""}
+        </span>}
         <span className="tracking-row-expand-label">{selected?"Hide tracking details":"Show tracking details"}<ChevronDown size={14} aria-hidden="true"/></span>
       </button>
     </div>
@@ -352,15 +356,16 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
     const controller = new AbortController();
     const from = applicationDayBoundary(attentionDay);
     const until = applicationDayBoundary(attentionDay, 1);
-    Promise.all(["critical", "warning"].map(severity =>
+    // Confirmed incidents and recorded alerts load independently, so either can fall back to the other.
+    const recorded = Promise.all(["critical", "warning"].map(severity =>
       tenantApi.get("/alerts/history", { params: { severity, from, until }, signal: controller.signal })
-    )).then(responses => {
-      if (controller.signal.aborted) return;
-      const complete = responses.every(({data}) => data.next == null && Array.isArray(data.items));
-      setAttention({day:attentionDay, status:complete ? "ready" : "limited",
-        events:complete ? responses.flatMap(({data})=>data.items) : []});
-    }).catch(() => {
-      if (!controller.signal.aborted) setAttention({day:attentionDay,status:"unavailable"});
+    )).then(responses => responses.every(({data}) => data.next == null && Array.isArray(data.items))
+      ? { status:"ready", events:responses.flatMap(({data})=>data.items) } : { status:"limited", events:null },
+    () => ({ status:"unavailable", events:null }));
+    const incidents = tenantApi.get("/alerts/incidents/attention", { signal: controller.signal })
+      .then(({data}) => Array.isArray(data?.vehicles) && !data.limited ? data.vehicles : null, () => null);
+    void Promise.all([recorded, incidents]).then(([alerts, confirmed]) => {
+      if (!controller.signal.aborted) setAttention({day:attentionDay, recorded:alerts.status, events:alerts.events, incidents:confirmed});
     });
     return () => controller.abort();
   }, [attentionFirst, attentionDay, lastSuccess]);
@@ -438,8 +443,9 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const speedMatches = positionUnavailable || invalidRange || (minimum==="" && maximum==="" && !fastestFirst)
     ? matching : filterAndSortBySpeed(matching,speedFilters,clock);
   const attentionResult = attention?.day === attentionDay ? attention : null;
-  const filtered = attentionFirst && attentionResult?.status === "ready"
-    ? orderByRecordedAlerts(speedMatches, attentionResult.events, clock) : speedMatches;
+  const filtered = attentionFirst && attentionResult && (attentionResult.incidents || attentionResult.events)
+    ? orderByNeedsAttention(speedMatches, attentionResult.incidents, attentionResult.events, clock) : speedMatches;
+  const incidentByVehicle = new Map((attentionFirst && attentionResult?.incidents || []).map(row=>[String(row.vehicleId),row]));
   const start = Math.min(offset,Math.max(0,(Math.ceil(filtered.length/PAGE_SIZE)-1)*PAGE_SIZE));
   const pageVehicles = filtered.slice(start,start+PAGE_SIZE);
   const selected = vehicles.find(vehicle=>vehicle.id===selectedId);
@@ -537,22 +543,26 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
                 setAttentionFirst(order==="alerts");
                 filter(setSpeedFilters)({...speedFilters,fastestFirst:order==="speed"});
               }}>
-                <option value="default">Default order</option><option value="speed">Fastest first</option><option value="alerts">Recorded alerts first</option>
+                <option value="default">Default order</option><option value="speed">Fastest first</option><option value="alerts">Needs attention first</option>
               </select></label>
             </div></details>}
             {filtersActive && <Button onClick={clearFilters}>Clear Filters</Button>}
           </div>
           {attentionFirst && <p className="text-sm text-muted" role="status">{
-            !attentionResult ? "Loading today's alerts?" :
-              attentionResult.status === "limited" ? "Too many alerts to order the roster. Review Alerts for the full history." :
-              attentionResult.status === "unavailable" ? "Alert ordering is unavailable. Use Refresh to retry." :
-              "Today?s recorded critical alerts first, then warnings. GPS status is shown separately."
+            !attentionResult ? "Loading active incidents and today's alerts…" :
+              !attentionResult.incidents && !attentionResult.events ? (attentionResult.recorded === "limited"
+                ? "Active incidents are unavailable and there are too many alerts to order the roster. Review Alerts for the full history."
+                : "Attention ordering is unavailable. Use Refresh to retry.") :
+              !attentionResult.incidents ? "Active incidents are unavailable. Ordered by today's recorded critical alerts, then warnings." :
+              attentionResult.recorded === "ready" ? "Confirmed active incidents first by configured severity, then today's recorded critical alerts and warnings. GPS status is shown separately." :
+              "Confirmed active incidents first by configured severity. Too many recorded alerts today to order the remaining vehicles; review Alerts for the full history."
           }</p>}
           <div className="tracking-roster-scroll" tabIndex={0} role="region" aria-label="Scrollable Vehicle Roster">
             {busy&&!loaded ? <StateNotice loading>Loading vehicles…</StateNotice> : !loaded&&error ? <StateNotice>Unable to display vehicles. Use Refresh to retry.</StateNotice> :
               !filtered.length ? <StateNotice>{filtersActive?"No vehicles match your search or filters.":personal?
                 `No vehicles available for tracking yet. Contact ${brand?.display_name || "SNA Technologies"} to register your first vehicle.`:"No fleet vehicles available for tracking yet."}</StateNotice> :
               pageVehicles.map(vehicle=><TrackingVehicleRow key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id}
+                incident={incidentByVehicle.get(String(vehicle.id))}
                 following={following&&selected?.id===vehicle.id} canFollow={canFollow} onSelect={()=>select(vehicle,true)}
                 onFollow={()=>setFollowId(following?null:vehicle.id)} onDetails={event=>openDetails(event.currentTarget)}/>)}
           </div>

@@ -10,6 +10,7 @@ import DirectorySelector from "./DirectorySelector";
 import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
 import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
 import { ActionFeedback, DataTable, FilterBar, Pagination } from "../../components/EnterpriseUi";
+import { APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../../services/application-time";
 
 const inventoryFilters = [
   ["lifecycle", "Inventory Lifecycle", ["available","reserved","installed","faulty","retired"]],
@@ -167,6 +168,41 @@ function InstallationControls({ device, url, busy, mutate }) {
   );
 }
 
+// Cadence evidence feeds customer operational utilization coverage. Without it, coverage is unknown.
+function CadenceEvidence({ device, busy, mutate }) {
+  const recorded = device.verifiedMaxReportIntervalSeconds != null;
+  return <form className="space-y-2 border-t border-line pt-4" aria-label="Reporting cadence evidence" onSubmit={(event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    void mutate("put", "/cadence", { maxReportIntervalSeconds: Number(form.get("seconds")),
+      effectiveFrom: applicationDayBoundary(form.get("effectiveDay")), evidence: form.get("evidence") });
+  }}>
+    <h3 className="font-semibold">Verified Reporting Cadence</h3>
+    <p className="text-sm text-muted">{recorded
+      ? `Maximum ${device.verifiedMaxReportIntervalSeconds} seconds between reports in every tracker state, effective ${date(device.cadenceEffectiveFrom)}.`
+      : "Not verified. Customer operational utilization treats days observed by this device as insufficiently observed."}</p>
+    {recorded && <p className="break-words text-sm">{device.cadenceEvidence}</p>}
+    <div className="grid gap-2 sm:grid-cols-2">
+      <label className="block space-y-1">Maximum interval between reports (seconds)
+        <input className={input} name="seconds" type="number" min="10" max="86400" required defaultValue={device.verifiedMaxReportIntervalSeconds ?? ""} />
+      </label>
+      <label className="block space-y-1">Effective from ({APPLICATION_TIME_ZONE} day)
+        <input className={input} name="effectiveDay" type="date" max={applicationDay()} required
+          defaultValue={recorded ? applicationDay(new Date(device.cadenceEffectiveFrom)) : ""} />
+      </label>
+    </div>
+    <label className="block space-y-1">Verification evidence
+      <textarea className={input} name="evidence" minLength={10} maxLength={500} required defaultValue={device.cadenceEvidence ?? ""} />
+    </label>
+    <p className="text-sm text-muted">Include parked and ignition-off heartbeats. Record only intervals verified from the tracker configuration or representative telemetry.</p>
+    <div className="flex flex-wrap gap-2">
+      <button className={action} disabled={busy}>Record Verified Cadence</button>
+      {recorded && <button type="button" className={action} disabled={busy}
+        onClick={() => mutate("put", "/cadence", { maxReportIntervalSeconds: null })}>Clear Cadence</button>}
+    </div>
+  </form>;
+}
+
 function DeviceDetails({ id, onClose, onChanged }) {
   const [device, setDevice] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -227,6 +263,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
           data?.action==="transfer"?"GPS device transferred successfully.":"GPS device allocated successfully.",
         "/installation":data?.vehicleId?"GPS device installed successfully.":"GPS device removed from vehicle.",
         "/lifecycle":"Inventory lifecycle updated successfully.",
+        "/cadence":data?.maxReportIntervalSeconds===null?"Reporting cadence evidence cleared.":"Reporting cadence evidence recorded.",
       };
       setNotice(notices[suffix]??"GPS device details updated successfully.");
       return true;
@@ -294,7 +331,8 @@ function DeviceDetails({ id, onClose, onChanged }) {
               ))}</ul>
             </details>}
           </section>
-          <DeviceForm key={revision} device={device} busy={busy} onSave={(data) => mutate("patch", "", data)} />
+          <DeviceForm key={`form-${revision}`} device={device} busy={busy} onSave={(data) => mutate("patch", "", data)} />
+          <CadenceEvidence key={`cadence-${revision}`} device={device} busy={busy} mutate={mutate} />
           {(!device.traccarDeviceId || !device.identifierVerified) && !provisioningActive(device.provisioningStatus) && !["retired", "faulty"].includes(device.lifecycleStatus) && (
             <form className="space-y-2 border-t border-line pt-4" onSubmit={(event) => {
               event.preventDefault();
@@ -339,7 +377,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
               <button className={action} disabled={busy}>Save Lifecycle</button>
             </form>
           )}
-          <DeviceHistory key={revision} url={url} />
+          <DeviceHistory key={`history-${revision}`} url={url} />
         </>
       )}
     </section>

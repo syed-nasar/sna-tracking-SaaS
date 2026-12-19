@@ -1,4 +1,4 @@
-﻿const MINIMUM_FLEET_COVERAGE = 0.8;
+const MINIMUM_FLEET_COVERAGE = 0.8;
 
 // Inputs must come from trusted day eligibility and cadence evaluation, never a live status snapshot.
 function vehicleDayUtilization(eligibleDays) {
@@ -45,8 +45,12 @@ function historicalTripDriver(trip, assignments) {
   return driverId;
 }
 
-function summarizeDriverActivity(tenantId, dataset, assignments) {
+// overspeed: distinct confirmed overspeed incident openings ({vehicleId, openedAt}). Overlapping rules opened by
+// the same fix count once. An opening counts for a driver only inside that driver's attributed verified trip.
+function summarizeDriverActivity(tenantId, dataset, assignments, overspeed = []) {
   const byVehicle = Map.groupBy(assignments, row => row.vehicleId);
+  const openings = Map.groupBy(overspeed, row => String(row.vehicleId));
+  let attributedOverspeed = 0;
   const activity = new Map();
   let unattributedTrips = 0;
   let unattributedStops = 0;
@@ -63,6 +67,7 @@ function summarizeDriverActivity(tenantId, dataset, assignments) {
         activity.set(driverId,{
           id:driverId, name:vehicleAssignments.find(assignment=>assignment.driverId===driverId).driverName,
           trips:0, distance:null, distanceTrips:0, duration:0, idle:null, idleObservedSeconds:0, partialDistance:false,
+          overspeedIncidents:0, overspeedPer100Km:null,
           first:row.start, last:row.end,
         });
       }
@@ -77,16 +82,28 @@ function summarizeDriverActivity(tenantId, dataset, assignments) {
           entry.distanceTrips++;
         }
         entry.partialDistance ||= row.distance === null || row.gaps > 0;
+        const start = Date.parse(row.start), end = Date.parse(row.end);
+        const count = (openings.get(String(row.vehicleId)) ?? []).filter(event => {
+          const at = Date.parse(event.openedAt);
+          return at >= start && at <= end;
+        }).length;
+        entry.overspeedIncidents += count;
+        attributedOverspeed += count;
       } else if (row.ignitionCoverage > 0) {
         if (row.idle != null) entry.idle=(entry.idle ?? 0)+row.idle;
         entry.idleObservedSeconds+=row.ignitionCoverage;
       }
     }
   }
+  // Normalize only against reliable, nonzero exposure: complete GPS distance for every attributed trip.
+  for (const entry of activity.values()) {
+    if (!entry.partialDistance && entry.distance > 0) entry.overspeedPer100Km = Math.round(entry.overspeedIncidents / entry.distance * 10000) / 100;
+  }
   return {rows:[...activity.values()],coverage:{
     verifiedTrips:dataset.trips.length,unattributedTrips,
     verifiedStops:dataset.stops.length,unattributedStops,omitted:dataset.omitted,
+    overspeedIncidents:overspeed.length,unattributedOverspeed:overspeed.length-attributedOverspeed,
   }};
 }
 
-module.exports = { vehicleDayUtilization, historicalTripDriver, summarizeDriverActivity };
+module.exports = { MINIMUM_FLEET_COVERAGE, vehicleDayUtilization, historicalTripDriver, summarizeDriverActivity };

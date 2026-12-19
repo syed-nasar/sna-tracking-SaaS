@@ -154,6 +154,34 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       occurred_at:new Date(Math.max(Date.now()-1000,Date.parse(req.query.from))).toISOString()}] : [],
       next:attentionOverflow ? "1" : null});
   });
+  let incidentAttentionMode="ready";
+  const incidentRequests=[];
+  if(process.env.SNA_INCIDENTS){
+    const row=(id,vehicleId,vehicleName,type,severity,detail,extra)=>({id,vehicleId,vehicleName,ruleId:"5"+id,ruleName:"Fixture "+type+" rule",
+      type,severity,detail,status:"active",openedAt:"2026-12-19T09:00:00Z",evidenceAt:"2026-12-19T09:01:00Z",acknowledgedAt:null,
+      acknowledgedBy:null,resolvedAt:null,resolution:null,revision:1,condition:"confirmed",uncertainReason:null,...extra});
+    const openRows=[
+      row("21","101","Offline Fixture","overspeed","critical","74 km/h above the 50 km/h limit"),
+      row("22","100","Tracking Fixture Van With a Long Display Name","entry","warning","Inside geofence: Fixture Depot",{condition:"uncertain",uncertainReason:"stale_evidence"}),
+    ];
+    const resolvedRow=row("20","101","Offline Fixture","offline","warning","No communication for at least 5 min",
+      {status:"resolved",resolution:"cleared",resolvedAt:"2026-12-19T08:30:00Z",condition:null});
+    const history=[{id:"1",action:"opened",actor:null,recordedAt:"2026-12-19T09:00:01Z",evidenceAt:"2026-12-19T09:00:00Z",resolution:null}];
+    app.get("/api/alerts/incidents/attention",(_req,res)=>incidentAttentionMode==="error"
+      ? res.status(503).json({message:"Incident status unavailable."})
+      : res.json({vehicles:[{vehicleId:"101",severity:"critical",openedAt:"2026-12-19T09:00:00Z",count:1,types:["overspeed"]}],limited:false}));
+    app.get("/api/alerts/incidents",(req,res)=>{
+      incidentRequests.push(req.query);
+      res.json(req.query.state==="resolved"?{items:[resolvedRow],next:null}:{items:openRows,limited:false});
+    });
+    app.post("/api/alerts/incidents/21/acknowledge",(req,res)=>{
+      if(req.body.revision!==openRows[0].revision) return res.status(409).json({message:"This incident changed. Reload before acknowledging."});
+      Object.assign(openRows[0],{status:"acknowledged",acknowledgedAt:"2026-12-19T09:05:00Z",acknowledgedBy:"Fixture Customer",revision:2});
+      history.push({id:"2",action:"acknowledged",actor:"Fixture Customer",recordedAt:"2026-12-19T09:05:00Z",evidenceAt:null,resolution:null});
+      res.json({id:"21",status:"acknowledged",revision:2});
+    });
+    app.get("/api/alerts/incidents/:id/history",(_req,res)=>res.json({rows:history}));
+  }
   let rejectAlertDetail=false;
   app.get("/api/alerts/history/1",(_req,res)=>rejectAlertDetail?res.status(503).json({message:"Alert details temporarily unavailable."}):res.json({message:"Fixture Alert",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T00:00:00Z"}));
   app.get("/api/reseller/inventory",(_req,res)=>res.json({items:inventoryDevice ? [
@@ -193,6 +221,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   app.post("/api/platform/devices/inventory/10/provisioning",(_req,res)=>{
     attempts++;
     res.sendStatus(202);
+  });
+  const cadenceRequests=[];
+  if(process.env.SNA_UTILIZATION) app.put("/api/platform/devices/inventory/10/cadence",(req,res)=>{
+    cadenceRequests.push(req.body);
+    const seconds=req.body.maxReportIntervalSeconds;
+    Object.assign(inventoryDevice,{verifiedMaxReportIntervalSeconds:seconds,
+      cadenceEffectiveFrom:seconds===null?null:req.body.effectiveFrom,cadenceEvidence:seconds===null?null:req.body.evidence});
+    res.json({id:"10",verifiedMaxReportIntervalSeconds:seconds});
   });
   let resellerCustomer={id:"8",name:"Reseller customer fixture",slug:"reseller-customer",status:"active",
     customer_type:"business",version:"31",email:"reseller-customer@example.test",created_at:"2026-01-01T00:00:00Z",recent_activity:[]};
@@ -535,8 +571,29 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   let mapFixtureTripMode="normal";
   const reportRequests=[];
   app.get("/api/reports/drivers",(_req,res)=>res.json({type:"drivers",limit:25,totalRows:1,vehicles:[],
-    coverage:{verifiedTrips:2,unattributedTrips:1,verifiedStops:1,unattributedStops:0,omitted:0},
-    rows:[{id:"1",name:"Historical Driver",trips:1,duration:60,distance:4.5,distanceTrips:1,idle:15,idleObservedSeconds:30}]}));
+    coverage:{verifiedTrips:2,unattributedTrips:1,verifiedStops:1,unattributedStops:0,omitted:0,overspeedIncidents:3,unattributedOverspeed:1},
+    rows:[{id:"1",name:"Historical Driver",trips:1,duration:60,distance:4.5,distanceTrips:1,idle:15,idleObservedSeconds:30,
+      overspeedIncidents:2,overspeedPer100Km:44.44}]}));
+  let utilizationMode="withheld";
+  const utilizationRequests=[];
+  if(process.env.SNA_UTILIZATION) app.get("/api/reports/utilization",(req,res)=>{
+    utilizationRequests.push(req.query);
+    const observed=utilizationMode==="observed";
+    // Withheld: 2 of 3 eligible days observed (66.6%). Observed: 5 of 6 observed (83.3%), 2 of 5 utilized (40%).
+    const reason=observed?"unverified_cadence":"observation_gap";
+    const fleet=observed
+      ? {eligible:6,observed:5,utilized:2,nonUtilized:3,insufficient:1,coveragePercent:500/6,utilizationPercent:40,status:"observed"}
+      : {eligible:3,observed:2,utilized:1,nonUtilized:1,insufficient:1,coveragePercent:200/3,utilizationPercent:null,status:"insufficient_coverage"};
+    Object.assign(fleet,{insufficientWithMovement:1,reasons:{[reason]:1}});
+    res.json({type:"utilization",range:{from:req.query.from,to:req.query.to},thresholdPercent:80,
+      scope:{vehicles:1,selected:Boolean(req.query.vehicleId)},fleet,omitted:0,
+      vehicles:[{vehicleId:"1",vehicle:"Courier Van",registration:"FIX-101",...fleet}],
+      rows:[
+        {vehicleId:"1",vehicle:"Courier Van",day:"2026-01-01",eligibleSeconds:86400,inProgress:false,partialEligibility:false,status:"utilized",reason:null,verifiedMovement:true},
+        {vehicleId:"1",vehicle:"Courier Van",day:"2026-01-02",eligibleSeconds:86400,inProgress:false,partialEligibility:false,status:"not_utilized",reason:null,verifiedMovement:false},
+        {vehicleId:"1",vehicle:"Courier Van",day:"2026-01-03",eligibleSeconds:43200,inProgress:false,partialEligibility:true,status:"insufficient",reason,verifiedMovement:true},
+      ]});
+  });
   app.get("/api/reports/:type",(req,res)=>{
     reportRequests.push({type:req.params.type,query:req.query});
     if(customerReportMode==="error")return res.status(502).json({message:"Historical telemetry is temporarily unavailable."});
@@ -711,6 +768,169 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("viewer sees purchases without correction controls",has("Courier Van")+" && !"+has("Record Fuel Purchase")+" && !Boolean("+button("Correct")+")");
       return;
     }
+    if (process.env.SNA_INCIDENTS) {
+      const out=process.env.SNA_INCIDENTS;
+      const has=text=>"document.body.innerText.includes("+JSON.stringify(text)+")";
+      const button=text=>"[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+      const count=text=>ev("[...document.querySelectorAll('main button')].filter(b=>b.textContent.trim()==="+JSON.stringify(text)+").length");
+      const theme=async(name,width,height)=>{
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(name)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        await wait("theme "+name+" "+width,"document.documentElement.dataset.theme==="+JSON.stringify(name)+" && document.documentElement.scrollWidth<="+width);
+      };
+      const capture=async(name,target)=>{
+        await ev(target+".scrollIntoView({block:'start',behavior:'instant'})");
+        await ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(out,name+".png"),Buffer.from(data,"base64"));
+      };
+      const openTab=async()=>{
+        await go("/alerts");
+        await wait("alert tabs","Boolean("+button("Incidents")+")");
+        await ev(button("Incidents")+".click()");
+        await wait("open incidents",has("Overspeed · Offline Fixture")+" && "+has("Current condition uncertain: No fresh GPS fix confirms this condition"));
+      };
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"manager",resellerSlug:null};
+      await go("/login"); await loginPage(); await seed("tenant");
+      await cdp("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await openTab();
+      assert.deepEqual(await ev("[...document.querySelectorAll('[aria-label=\"Incidents\"] li')].map(li=>li.dataset.incidentCondition)"),["confirmed","uncertain"]);
+      assert.equal(await count("Acknowledge"),2);
+      await ev(button("Acknowledge")+".click()");
+      await wait("acknowledged and still open",has("Incident acknowledged. It stays open until telemetry clears the condition.")+" && "+has("Confirmed active · acknowledged")+" && "+has("Acknowledged by Fixture Customer"));
+      assert.equal(await count("Acknowledge"),1);
+      await ev(button("Incident History")+".click()");
+      await wait("incident history",has("Opened · Alert monitoring")+" && "+has("Acknowledged · Fixture Customer"));
+      const panel="document.querySelector('[aria-label=\"Incidents\"]')";
+      for(const [name,width,height] of [["light",1440,900],["dark",390,844],["light",768,1024]]){
+        await theme(name,width,height);
+        await capture("incidents-open-"+name+"-"+width,panel);
+      }
+      await ev("(()=>{const e=[...document.querySelectorAll('main label')].find(l=>l.textContent.startsWith('Incident State')).querySelector('select');e.value='resolved';e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await wait("resolved incidents",has("Resolved Incidents")+" && "+has("Cleared by later telemetry")+" && "+has("Offline · Offline Fixture"));
+      assert.equal(incidentRequests.at(-1).state,"resolved");
+      assert.equal(await count("Acknowledge"),0);
+      await theme("dark",1440,900);
+      await capture("incidents-resolved-dark-1440",panel);
+      profiles.tenant={...profiles.tenant,role:"viewer"};
+      await seed("tenant");
+      await theme("light",1440,900);
+      await openTab();
+      assert.equal(await count("Acknowledge"),0,"viewers cannot acknowledge");
+      assert.equal(await count("Incident History"),2);
+      profiles.tenant={...profiles.tenant,role:"manager"};
+      customerVehicleMode="tracking";
+      await seed("tenant");
+      await go("/tracking");
+      const roster="document.querySelector('.tracking-roster-scroll')";
+      const chooseOrder=value=>ev(`(()=>{const form=document.querySelector(".tracking-roster-filters");form.open=true;
+        const select=[...form.querySelectorAll("select")].find(el=>el.querySelector('option[value="alerts"]'));
+        select.value='${value}'; select.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("tracking vehicles ready",roster+"?.innerText.includes('Offline Fixture')");
+      assert.equal(await ev("document.querySelector('.tracking-roster-filters option[value=\"alerts\"]').textContent"),"Needs attention first");
+      await chooseOrder("alerts");
+      await wait("confirmed incident ranks first",roster+"?.innerText.trim().startsWith('Offline Fixture') && "+
+        has("Confirmed active incidents first by configured severity")+" && document.querySelector('.tracking-row-incident')?.textContent.trim()==='Critical incident: Overspeed'");
+      assert.equal(await ev("document.querySelectorAll('.tracking-row-incident').length"),1,"uncertain incidents carry no confirmed badge");
+      for(const [name,width,height] of [["light",1440,900],["dark",390,844]]){
+        await theme(name,width,height);
+        await capture("incidents-tracking-"+name+"-"+width,roster);
+      }
+      incidentAttentionMode="error";
+      await chooseOrder("default");
+      await chooseOrder("alerts");
+      await wait("incident outage falls back to recorded alerts",has("Active incidents are unavailable. Ordered by today's recorded critical alerts, then warnings.")+
+        " && !document.querySelector('.tracking-row-incident')");
+      return;
+    }
+    if (process.env.SNA_UTILIZATION) {
+      const out=process.env.SNA_UTILIZATION;
+      const has=text=>"document.body.innerText.includes("+JSON.stringify(text)+")";
+      const button=text=>"[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==="+JSON.stringify(text)+")";
+      const shoot=async(name,themes)=>{
+        for(const [theme,width,height] of themes) {
+          await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+          await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(theme)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+          await wait(name+" "+theme+" "+width,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+          const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true});
+          fs.writeFileSync(path.join(out,name+"-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+        }
+      };
+      const layouts=[["light",1440,900],["dark",390,844],["light",768,1024]];
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"manager",resellerSlug:null};
+      await go("/login"); await loginPage(); await seed("tenant");
+      await go("/reports");
+      await wait("report types","Boolean("+button("Utilization")+")");
+      await ev(button("Utilization")+".click()");
+      await wait("utilization filters","Boolean("+button("Apply Filters")+") && "+has("Apply filters to load utilization."));
+      await ev(button("Apply Filters")+".click()");
+      await wait("withheld utilization",has("Utilization withheld")+" && "+has("Observation coverage of 66.6% is below the 80% minimum."));
+      const query=utilizationRequests.at(-1);
+      assert.equal(query.timezone,"Asia/Karachi");
+      assert.match(query.from,/T19:00:00\.000Z$/);
+      assert.match(query.to,/T19:00:00\.000Z$/);
+      assert.equal(query.category,undefined,"utilization never sends a trip category");
+      assert.equal(await ev("Boolean("+button("Export CSV")+")"),false,"utilization has no export");
+      assert.equal(await ev("[...document.querySelectorAll('[aria-label=\"Utilization by vehicle\"] td')].some(td=>td.textContent==='Withheld')"),true);
+      await wait("gap evidence",has("Observation gaps · verified trip")+" && "+has("1 insufficiently observed day had verified movement but is not counted as utilized."));
+      utilizationMode="observed";
+      await wait("refresh ready","!"+button("Refresh")+".disabled");
+      await ev(button("Refresh")+".click()");
+      await wait("observed utilization",has("Observed utilization")+" && "+has("40%")+" && "+has("83.3% of eligible vehicle-days were sufficiently observed."));
+      await wait("cadence evidence",has("Reporting cadence not verified · verified trip")+" && "+has("12 h · partial day"));
+      await shoot("utilization-report",layouts);
+      customerReportMode="active";
+      tenantVehicles[0].gpsInstalledAt=new Date(Date.now()-3600000).toISOString();
+      await cdp("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await go("/dashboard");
+      const panel="document.querySelector('[aria-label=\"Daily operations\"]')";
+      const load="[..."+panel+".querySelectorAll('button')].find(b=>b.textContent.includes('trip snapshot'))";
+      await wait("trip snapshot control","Boolean("+load+")");
+      const before=utilizationRequests.length;
+      await ev("("+load+").click()");
+      await wait("dashboard utilization headline",panel+"?.querySelector('[aria-label=\"Operational utilization\"]')?.innerText.includes('Observed utilization')");
+      assert.equal(utilizationRequests.length,before+1);
+      assert.equal(utilizationRequests.at(-1).limit,undefined);
+      assert.equal(await ev(`document.querySelectorAll('[aria-label="Vehicle capacity"]').length`),1);
+      for(const [theme,width,height] of [["dark",1440,900],["light",390,844]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(theme)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        await wait("dashboard "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+        await ev(panel+".querySelector('[aria-label=\"Operational utilization\"]').scrollIntoView({block:'center',behavior:'instant'})");
+        await ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(out,"utilization-dashboard-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+      }
+      await seed("platform");
+      inventoryDevice={id:"10",uniqueId:"utilization-fixture",deviceName:"Cadence Fixture",lifecycleStatus:"installed",
+        provisioningStatus:"provisioned",allocationReady:true,identifierVerified:true,traccarDeviceId:"12",
+        verifiedMaxReportIntervalSeconds:null,cadenceEffectiveFrom:null,cadenceEvidence:null};
+      provisioningReads=10; attempts=2;
+      await cdp("Emulation.setDeviceMetricsOverride",{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+      await go("/platform/devices?deviceId=10");
+      const form="document.querySelector('form[aria-label=\"Reporting cadence evidence\"]')";
+      await wait("cadence form",form+"?.innerText.includes('Not verified.')");
+      await ev("(()=>{const f="+form+";const set=(name,value)=>{const e=f.querySelector('[name=\"'+name+'\"]');Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,value);e.dispatchEvent(new Event('input',{bubbles:true}));};"
+        +"set('seconds','120');set('effectiveDay','2026-01-01');set('evidence','Configured 60 s moving, 120 s parked heartbeat; verified on bench.');f.requestSubmit();})()");
+      await wait("cadence recorded",has("Reporting cadence evidence recorded.")+" && "+form+"?.innerText.includes('Maximum 120 seconds')");
+      assert.deepEqual(cadenceRequests.at(-1),{maxReportIntervalSeconds:120,effectiveFrom:"2025-12-31T19:00:00.000Z",
+        evidence:"Configured 60 s moving, 120 s parked heartbeat; verified on bench."});
+      assert.equal(await ev(form+".querySelector('[name=\"effectiveDay\"]').value"),"2026-01-01","recorded Karachi effective day is retained");
+      assert.equal(await ev("[...document.querySelectorAll('main button')].filter(b=>b.textContent.trim()==='Save device').length"),1,"one device form");
+      for(const [theme,width,height] of [["light",1440,900],["dark",390,844]]) {
+        await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
+        await ev("(()=>{const e=document.querySelector('select[aria-label=\"Color theme\"]');e.value="+JSON.stringify(theme)+";e.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        await wait("cadence "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+        await ev(form+".scrollIntoView({block:'start',behavior:'instant'})");
+        await ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+        const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+        fs.writeFileSync(path.join(out,"utilization-cadence-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+      }
+      await ev("[..."+form+".querySelectorAll('button')].find(b=>b.textContent==='Clear Cadence').click()");
+      await wait("cadence cleared",has("Reporting cadence evidence cleared.")+" && "+form+"?.innerText.includes('Not verified.')");
+      assert.deepEqual(cadenceRequests.at(-1),{maxReportIntervalSeconds:null});
+      return;
+    }
     if (process.env.SNA_TRIP_CLASSIFICATION) {
       profiles.tenant={...profiles.tenant,customerType:"business",role:"manager",resellerSlug:null};
       await go("/login"); await loginPage(); await seed("tenant");
@@ -783,10 +1003,17 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await ev(button("Driver activity")+".click()");
       await ev(button("Apply Filters")+".click()");
       await wait("driver statistics and coverage",has("Historical Driver")+" && "+has("1 of 2 verified trips attributed"));
+      await wait("confirmed overspeed statistics",has("2 confirmed overspeed incidents attributed of 3 in this period; 1 outside attributed trips.")+
+        " && [...document.querySelectorAll(\"main td\")].some(td=>td.textContent===\"44.44\")");
       for (const [theme,width] of [["light",1440],["dark",390]]) {
         await cdp("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:false});
         await change("Light",theme);
         await wait("driver activity "+theme,"document.documentElement.dataset.theme==="+JSON.stringify(theme)+" && document.documentElement.scrollWidth<="+width);
+        if (fs.existsSync(process.env.SNA_DRIVER_ACTIVITY)) {
+          await ev("document.querySelector(\"[aria-label=\\\"Driver attribution coverage\\\"]\").scrollIntoView({block:\"start\",behavior:\"instant\"})");
+          const {data}=await cdp("Page.captureScreenshot",{format:"png"});
+          fs.writeFileSync(path.join(process.env.SNA_DRIVER_ACTIVITY,"driver-overspeed-"+theme+"-"+width+".png"),Buffer.from(data,"base64"));
+        }
       }
       return;
     }
@@ -803,11 +1030,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await seed("tenant");
         await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
         await go("/dashboard");
-        await wait("vehicle capacity percentage",`document.querySelector('[aria-label="Vehicle capacity"]')?.innerText.includes("40%")`);
-        assert.equal(await ev(`document.querySelectorAll('[aria-label="Vehicle capacity"]').length`),1);
+        await wait("one vehicle capacity percentage",`(()=>{const panels=document.querySelectorAll('[aria-label="Vehicle capacity"]');return panels.length===1&&panels[0].innerText.includes("40%");})()`);
         await wait("daily alert",panel+"?.innerText.includes('Recorded Alerts (2)')");
         await wait("trip snapshot ready",`!!(${load})`);
-        assert.equal(reportRequests.length,initialReports+(role==="personal"?1:0),"dashboard makes no automatic provider report request");
+        // The earlier business snapshot click requested trips and then operational utilization.
+        assert.equal(reportRequests.length,initialReports+(role==="personal"?2:0),"dashboard makes no automatic provider report request");
         await ev(`(${load}).click()`);
         if(role==="business"){
           await wait("verified report totals",panel+"?.innerText.includes('0.9 km')");
@@ -844,7 +1071,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       attentionOverflow=true;
       await chooseOrder("alerts");
       await wait("partial alert history cannot order roster",
-        "document.body.innerText.includes('Too many alerts to order the roster') && "+roster+"?.innerText.trim().startsWith('Tracking Fixture Van')");
+        "document.body.innerText.includes('too many alerts to order the roster') && "+roster+"?.innerText.trim().startsWith('Tracking Fixture Van')");
       return;
     }
     if (process.env.SNA_UVW) {
@@ -4053,8 +4280,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("assignment drawer receives focus",`document.querySelector('dialog[open]')?.contains(document.activeElement) && ${has("Current Van")}`);
         assert.equal(await ev(`!!document.querySelector('dialog[open] [role=region][tabindex="0"][aria-label="Vehicle Assignments"]')`),true);
         await view(390,520);
-        await keyPress("Tab",9);
-        await keyPress("Tab",9);
+        // Assignment filters precede the paging action, so tab forward until it is reached.
+        for(let step=0;step<8&&!(await ev(`document.activeElement===${button("Load More Assignments")}`));step++) await keyPress("Tab",9);
         await wait("drawer scrolls to keyboard focused paging action",`document.activeElement===${button("Load More Assignments")} && document.querySelector('dialog[open]').scrollTop>0`);
         await screenshot("batch-d-assignment-drawer");
         await ev(button("Load More Assignments")+".click();"+button("Load More Assignments")+".click()");

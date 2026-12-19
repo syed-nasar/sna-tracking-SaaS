@@ -31,6 +31,8 @@ const detailQuery = `SELECT d.id, d.traccar_device_id AS "traccarDeviceId", d.te
   d.provisioning_status AS "provisioningStatus", d.provider_verified_at AS "providerVerifiedAt",
   (d.provisioning_status = 'provisioned' AND d.traccar_device_id IS NOT NULL) AS "allocationReady",
   v.id AS "vehicleId", v.name AS "vehicleName", v.gps_installed_at AS "installedAt",
+  d.verified_max_report_interval_seconds AS "verifiedMaxReportIntervalSeconds",
+  d.cadence_effective_from AS "cadenceEffectiveFrom", d.cadence_evidence AS "cadenceEvidence",
   d.created_at AS "createdAt", d.updated_at AS "updatedAt", ${inventoryProjection}
   FROM gps_devices d LEFT JOIN tenants t ON t.id = d.tenant_id LEFT JOIN resellers r ON r.id=d.reseller_id
   LEFT JOIN vehicles v ON (v.traccar_device_id, v.tenant_id) = (d.traccar_device_id, d.tenant_id)
@@ -248,6 +250,42 @@ router.patch("/inventory/:id", handle(async (req, res) => {
        updated_at = NOW() WHERE id = $1`, [id, ...fields.map(([, value]) => value)]
     );
     await event(client, id, "edited", req.platformAuth, { fields: Object.keys(req.body) });
+    return getDetail(id, client);
+  });
+  res.json(device);
+}));
+
+// Record or clear the verified reporting cadence used by operational utilization coverage.
+router.put("/inventory/:id/cadence", handle(async (req, res) => {
+  const id = identifier(req.params.id);
+  const body = req.body;
+  let next = null;
+  if (!validBody(body, ["maxReportIntervalSeconds", "effectiveFrom", "evidence"])) fail(400, "Invalid cadence fields.");
+  if (body.maxReportIntervalSeconds !== null) {
+    const seconds = body.maxReportIntervalSeconds;
+    const from = typeof body.effectiveFrom === "string" &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(body.effectiveFrom)
+      ? Date.parse(body.effectiveFrom) : NaN;
+    const evidence = typeof body.evidence === "string" ? body.evidence.trim() : "";
+    if (!Number.isInteger(seconds) || seconds < 10 || seconds > 86400 || !Number.isFinite(from) || from > Date.now() ||
+        evidence.length < 10 || evidence.length > 500 || evidence.includes("\0")) {
+      fail(400, "Provide a verified maximum interval of 10 to 86,400 seconds, a past effective time and 10 to 500 characters of evidence.");
+    }
+    next = { seconds, effectiveFrom: new Date(from).toISOString(), evidence };
+  } else if (body.effectiveFrom != null || body.evidence != null) {
+    fail(400, "Clear the cadence without an effective time or evidence.");
+  }
+  const device = await transaction(async (client) => {
+    const { rows: [current] } = await client.query(`SELECT verified_max_report_interval_seconds AS seconds,
+      cadence_effective_from AS "effectiveFrom", cadence_evidence AS evidence FROM gps_devices WHERE id=$1 FOR UPDATE`, [id]);
+    if (!current) fail(404, "GPS device not found.");
+    await client.query(`UPDATE gps_devices SET verified_max_report_interval_seconds=$2, cadence_effective_from=$3,
+      cadence_evidence=$4, updated_at=NOW() WHERE id=$1`, [id, next?.seconds ?? null, next?.effectiveFrom ?? null, next?.evidence ?? null]);
+    await event(client, id, "edited", req.platformAuth, {
+      fields: ["reportingCadence"],
+      previous: current.seconds == null ? null : { ...current, effectiveFrom: new Date(current.effectiveFrom).toISOString() },
+      next,
+    });
     return getDetail(id, client);
   });
   res.json(device);

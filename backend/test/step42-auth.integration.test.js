@@ -57,6 +57,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/reseller",routes.reseller);
     app.use("/api/platform/resellers",routes.platform);
     app.use("/api/platform/auth",require("../src/routes/platform-auth.routes"));
+    app.use("/api/platform/devices",require("../src/routes/platform-device.routes"));
     app.use("/api/brands",routes.publicApi);
     app.use("/api/users",require("../src/routes/user.routes"));
     app.use("/api/vehicles",require("../src/routes/vehicle-image.routes"));
@@ -523,6 +524,44 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const classifiedCsv=(await request("/reports/exports/trips/csv?"+range,tenantAuth)).toString();
       assert.match(classifiedCsv,/"Personal","Weekend errand","'\+danger"/);
       assert.match(classifiedCsv,/Trips by manual category/);
+      // Operational utilization: whole Karachi days; a verified trip alone does not prove observation.
+      const karachiDay="from=2024-12-31T19:00:00Z&to=2025-01-01T19:00:00Z&timezone=Asia%2FKarachi&vehicleId="+customerVehicle.id;
+      const unproven=await request("/reports/utilization?"+karachiDay,viewerAuth);
+      assert.deepEqual(unproven.rows.map(row=>[row.day,row.status,row.reason,row.verifiedMovement,row.partialEligibility,row.eligibleSeconds]),
+        [["2025-01-01","insufficient","unverified_cadence",true,true,68399.999]]);
+      assert.deepEqual([unproven.fleet.utilizationPercent,unproven.fleet.coveragePercent,unproven.fleet.insufficientWithMovement,
+        unproven.thresholdPercent,unproven.fleet.status],[null,0,1,80,"no_observed_days"]);
+      await request("/reports/utilization?"+range,{...viewerAuth,expected:400});
+      await request("/reports/utilization?"+karachiDay+"&category=business",{...viewerAuth,expected:400});
+      await request("/reports/utilization?"+karachiDay,{...personalAuth,expected:404});
+      await request("/reports/utilization?"+karachiDay,{expected:401});
+      const inventory=await db("SELECT id FROM gps_devices WHERE traccar_device_id=$1",[deviceId]);
+      const cadencePath="/platform/devices/inventory/"+inventory.id+"/cadence";
+      const cadenceBody={maxReportIntervalSeconds:120,effectiveFrom:"2024-12-01T00:00:00Z",evidence:"Fixture tracker configuration export reviewed"};
+      await request(cadencePath,{token:tenantAuth.token,method:"PUT",body:cadenceBody,expected:401});
+      for(const invalid of [{maxReportIntervalSeconds:5},{effectiveFrom:new Date(Date.now()+3600000).toISOString()},{evidence:"short"}]){
+        await request(cadencePath,{token:platform,method:"PUT",body:{...cadenceBody,...invalid},expected:400});
+      }
+      assert.equal((await request(cadencePath,{token:platform,method:"PUT",body:cadenceBody})).verifiedMaxReportIntervalSeconds,120);
+      // The sparse four-fix route leaves gaps longer than the verified interval.
+      assert.equal((await request("/reports/utilization?"+karachiDay,managerAuth)).rows[0].reason,"observation_gap");
+      // A continuous simulated stream within the verified interval proves observation.
+      const filler=Array.from({length:1139},(_,index)=>{
+        const at=new Date(Date.parse("2025-01-01T00:01:00Z")+index*60000).toISOString();
+        return {id:5000+index,deviceId:Number(deviceId),valid:true,fixTime:at,serverTime:at,latitude:24.9,longitude:67.1,speed:0};
+      }).filter(fix=>!points.some(point=>Date.parse(point.fixTime)===Date.parse(fix.fixTime)));
+      const dense=[...points,...filler].sort((x,y)=>x.fixTime.localeCompare(y.fixTime));
+      reportFixture=async kind=>kind==="route"?dense:intervals[kind];
+      const proven=await request("/reports/utilization?"+karachiDay,managerAuth);
+      assert.deepEqual([proven.rows[0].status,proven.fleet.utilizationPercent,proven.fleet.coveragePercent,proven.fleet.status],
+        ["utilized",100,100,"complete"]);
+      reportFixture=async kind=>kind==="route"?dense.filter(fix=>fix.fixTime<"2025-01-01T10:00:00Z"||fix.fixTime>"2025-01-01T10:05:00Z"):intervals[kind];
+      assert.equal((await request("/reports/utilization?"+karachiDay,managerAuth)).rows[0].reason,"observation_gap");
+      reportFixture=async kind=>intervals[kind];
+      assert.equal((await request(cadencePath,{token:platform,method:"PUT",body:{maxReportIntervalSeconds:null}})).verifiedMaxReportIntervalSeconds,null);
+      const cadenceEvents=(await pool.query(`SELECT details FROM gps_device_events WHERE device_id=$1 AND action='edited'
+        AND details->'fields' ? 'reportingCadence' ORDER BY id`,[inventory.id])).rows;
+      assert.deepEqual(cadenceEvents.map(row=>[row.details.previous?.seconds??null,row.details.next?.seconds??null]),[[null,120],[120,null]]);
       reportFixture=async()=>{throw Error("Disposable provider outage");};
       await request("/reports/trips?"+range,{...viewerAuth,expected:502});
       await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
@@ -551,6 +590,116 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const unmatched=await request("/reports/trips?"+range,viewerAuth);
       assert.deepEqual(unmatched.rows,[]);
       assert.equal(unmatched.classification.unmatched,1);
+    });
+    await t.test("active incidents open on fresh evidence, survive acknowledgement and clear on corresponding evidence",async()=>{
+      const {runBatch}=require("../src/services/alert-worker");
+      const previousForwardToken=process.env.ALERT_FORWARD_TOKEN;
+      process.env.ALERT_FORWARD_TOKEN="disposable-test-forwarding-fixture-only";
+      const forward=body=>request("/telemetry/traccar",{token:process.env.ALERT_FORWARD_TOKEN,body,expected:202});
+      const now=Date.now();
+      const at=seconds=>new Date(now+seconds*1000).toISOString();
+      const fix=async(fixSeconds,receivedSeconds,knots)=>{
+        await forward({position:{id:0,deviceId:Number(deviceId),latitude:24.86,longitude:67.01,
+          fixTime:at(fixSeconds),serverTime:at(receivedSeconds),valid:true,speed:knots}});
+        await runBatch();
+      };
+      const open=async(auth=viewerAuth)=>(await request("/alerts/incidents",auth)).items;
+      try {
+        await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:deviceId,expectedDeviceId:null},expected:204});
+        await db("UPDATE vehicles SET gps_installed_at=$2 WHERE id=$1 RETURNING id",[customerVehicle.id,at(-3600)]);
+        const base={enabled:true,inApp:true,email:false,cooldown:0};
+        const critical=await request("/alerts/rules",{...managerAuth,expected:201,
+          body:{...base,name:"Critical speed",type:"overspeed",severity:"critical",threshold:50,vehicleId:customerVehicle.id}});
+        const warning=await request("/alerts/rules",{...managerAuth,expected:201,
+          body:{...base,name:"Fleet speed",type:"overspeed",severity:"warning",threshold:30}});
+        const offline=await request("/alerts/rules",{...managerAuth,expected:201,
+          body:{...base,name:"Offline",type:"offline",severity:"warning",threshold:1,vehicleId:customerVehicle.id}});
+        await db("UPDATE alert_rules SET updated_at=$2 WHERE tenant_id=$1 RETURNING id",[business.id,at(-7200)]);
+        // A buffered fix received five minutes late is recorded as an alert but cannot confirm a current breach.
+        await fix(-600,-300,40);
+        assert.deepEqual(await open(),[]);
+        assert.ok((await db("SELECT count(*)::integer AS count FROM alert_events WHERE rule_id=$1",[critical.id])).count>=1);
+        // A fresh breach of both overlapping rules opens one incident each, ordered by configured severity.
+        await fix(-90,-89,40);
+        let incidents=await open();
+        assert.deepEqual(incidents.map(row=>[row.ruleId,row.severity,row.status,row.condition]),
+          [[critical.id,"critical","active","confirmed"],[warning.id,"warning","active","confirmed"]]);
+        assert.match(incidents[0].detail,/^74 km\/h above the 50 km\/h limit$/);
+        assert.deepEqual((await request("/alerts/incidents/attention",viewerAuth)).vehicles.map(row=>[row.vehicleId,row.severity,row.count]),
+          [[customerVehicle.id,"critical",2]]);
+        // Duplicate and reordered observations neither duplicate nor clear an incident.
+        await fix(-90,-89,40);
+        await fix(-100,-80,0);
+        assert.equal((await open()).length,2);
+        // Acknowledgement is permissioned, revision-checked and leaves the condition open.
+        const target=incidents[0];
+        const acknowledge=(auth,revision,expected=200)=>request(`/alerts/incidents/${target.id}/acknowledge`,{...auth,body:{revision},expected});
+        await acknowledge(viewerAuth,target.revision,403);
+        await acknowledge(personalAuth,target.revision,404);
+        await acknowledge(managerAuth,target.revision+1,409);
+        await request(`/alerts/incidents/${target.id}/acknowledge`,{...managerAuth,body:{revision:target.revision,extra:true},expected:400});
+        assert.equal((await acknowledge(managerAuth,target.revision)).status,"acknowledged");
+        await acknowledge(managerAuth,target.revision+1,409);
+        incidents=await open();
+        assert.deepEqual(incidents.map(row=>[row.status,row.condition]),[["acknowledged","confirmed"],["active","confirmed"]]);
+        assert.equal(incidents[0].acknowledgedBy,"Disposable user");
+        // Fresh evidence below 50 km/h but above 30 km/h clears only the critical condition.
+        await fix(-60,-59,20);
+        incidents=await open();
+        assert.deepEqual(incidents.map(row=>row.ruleId),[warning.id]);
+        assert.equal(Date.parse(incidents[0].evidenceAt),Date.parse(at(-60)));
+        const resolved=(await request("/alerts/incidents?state=resolved",viewerAuth)).items.find(row=>row.id===target.id);
+        assert.deepEqual([resolved.status,resolved.resolution,Date.parse(resolved.resolvedAt)],["resolved","cleared",Date.parse(at(-60))]);
+        const history=(await request(`/alerts/incidents/${target.id}/history`,viewerAuth)).rows;
+        assert.deepEqual(history.map(row=>[row.action,row.actor,row.resolution]),
+          [["opened",null,null],["acknowledged","Disposable user",null],["resolved",null,"cleared"]]);
+        // Tenant isolation.
+        assert.deepEqual(await open(personalAuth),[]);
+        assert.deepEqual((await request("/alerts/incidents/attention",personalAuth)).vehicles,[]);
+        await request(`/alerts/incidents/${target.id}/history`,{...personalAuth,expected:404});
+        await request("/alerts/incidents",{expected:401});
+        await request("/alerts/incidents?state=current",{...viewerAuth,expected:400});
+        // Editing a rule makes its open condition uncertain until the worker retires it.
+        await request("/alerts/rules/"+warning.id,{...managerAuth,method:"PUT",
+          body:{...base,name:"Fleet speed",type:"overspeed",severity:"warning",threshold:40}});
+        assert.deepEqual((await open()).map(row=>[row.condition,row.uncertainReason]),[["uncertain","rule_changed"]]);
+        assert.deepEqual((await request("/alerts/incidents/attention",viewerAuth)).vehicles,[]);
+        await fix(-30,-29,0);
+        assert.deepEqual(await open(),[]);
+        assert.equal((await db("SELECT resolution FROM alert_incidents WHERE rule_id=$1",[warning.id])).resolution,"rule_changed");
+        // Driver Activity counts overlapping rules opened by one fresh fix once; with no attributed trip it stays unattributed.
+        const drivers=await request(`/reports/drivers?from=${encodeURIComponent(at(-3000))}&to=${encodeURIComponent(at(0))}&timezone=UTC&vehicleId=${customerVehicle.id}`,managerAuth);
+        assert.deepEqual([drivers.coverage.overspeedIncidents,drivers.coverage.unattributedOverspeed],[1,1]);
+        // A confirmed outage opens an offline incident; the corresponding online event clears it.
+        await forward({event:{id:9100001,deviceId:Number(deviceId),type:"deviceOffline",eventTime:at(-20)},
+          device:{id:Number(deviceId),lastUpdate:at(-200)}});
+        await runBatch();
+        assert.deepEqual((await open()).map(row=>[row.ruleId,row.type,row.condition]),[[offline.id,"offline","confirmed"]]);
+        await forward({event:{id:9100002,deviceId:Number(deviceId),type:"deviceOnline",eventTime:at(-10)},
+          device:{id:Number(deviceId),lastUpdate:at(-10)}});
+        await runBatch();
+        assert.deepEqual(await open(),[]);
+        assert.equal((await db("SELECT resolution FROM alert_incidents WHERE rule_id=$1",[offline.id])).resolution,"cleared");
+        // A later outage whose online event is lost: a buffered position received before the outage
+        // evidence cannot clear it, while any position received afterwards proves communication.
+        await forward({event:{id:9100003,deviceId:Number(deviceId),type:"deviceOffline",eventTime:at(-8)},
+          device:{id:Number(deviceId),lastUpdate:at(-200)}});
+        await runBatch();
+        assert.deepEqual((await open()).map(row=>[row.type,row.condition]),[["offline","confirmed"]]);
+        await fix(-12,-9,0);
+        assert.deepEqual((await open()).map(row=>row.type),["offline"]);
+        await fix(-6,-5,0);
+        assert.deepEqual(await open(),[]);
+        const outage=await db("SELECT resolution,resolved_at FROM alert_incidents WHERE rule_id=$1 ORDER BY id DESC LIMIT 1",[offline.id]);
+        // Provider receipt times are kept at whole-second precision.
+        assert.deepEqual([outage.resolution,Math.floor(Date.parse(outage.resolved_at)/1000)],["cleared",Math.floor(Date.parse(at(-5))/1000)]);
+        // Recorded alert history and cooldown-governed notifications are unchanged by incidents.
+        assert.ok((await request("/alerts/history?type=overspeed",viewerAuth)).items.length>=1);
+      } finally {
+        if (previousForwardToken===undefined) delete process.env.ALERT_FORWARD_TOKEN;
+        else process.env.ALERT_FORWARD_TOKEN=previousForwardToken;
+        await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
+      }
     });
     await t.test("tenant self-service registration, correction and protected identifier isolation",async()=>{
       const queue=require("../src/services/gps-provisioning.service");

@@ -5,6 +5,7 @@ import { Panel, SectionHeading } from "./EnterpriseUi";
 import { formatElapsedMinutes, formatTimestamp } from "./design-system-format";
 import { APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../services/application-time";
 import { tenantApi } from "../services/api";
+import { UtilizationHeadline } from "./OperationalUtilization";
 
 const distance = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const reportVehicleLimit = 10;
@@ -28,7 +29,17 @@ function TripSnapshot({ day, vehicles, ready }) {
       });
       for (const vehicle of eligible) params.append("vehicleId",String(vehicle.id));
       const {data} = await tenantApi.get("/reports/trips",{params,signal:controller.signal,timeout:45000});
-      if (!controller.signal.aborted) setSnapshot({data});
+      if (controller.signal.aborted) return;
+      setSnapshot({data,utilizationLoading:true});
+      // Today's in-progress operational utilization for the same vehicles, loaded only on request.
+      params.delete("limit");
+      let utilization;
+      try {
+        utilization=(await tenantApi.get("/reports/utilization",{params,signal:controller.signal,timeout:45000})).data;
+      } catch {
+        utilization={error:true};
+      }
+      if (!controller.signal.aborted) setSnapshot({data,utilization});
     } catch {
       if (!controller.signal.aborted) setSnapshot({error:true});
     } finally {
@@ -63,6 +74,12 @@ function TripSnapshot({ day, vehicles, ready }) {
           Reported for {reportable} of {vehicles.length} current vehicles. Only intervals verified by Reports are counted.
           {(totals.partialDistance || result.omitted>0) && " Some trips or distances could not be verified."}
         </p>}
+        {snapshot?.utilizationLoading && <StateNotice loading>Loading operational utilization</StateNotice>}
+        {snapshot?.utilization?.error && <StateNotice error>Operational utilization is temporarily unavailable.</StateNotice>}
+        {snapshot?.utilization?.fleet && <div className="border-t border-line pt-3">
+          <UtilizationHeadline compact summary={snapshot.utilization.fleet} threshold={snapshot.utilization.thresholdPercent}
+            scope={snapshot.utilization.scope} />
+        </div>}
       </>}
   </section>;
 }

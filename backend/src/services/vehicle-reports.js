@@ -54,7 +54,8 @@ async function scope(auth,ids,limit=MAX_VEHICLES+1,search=null) {
     v.traccar_device_id AS device_id,d.id AS inventory_id,
     v.gps_installed_at::text AS installation,
     EXISTS (SELECT 1 FROM vehicle_completed_installations h WHERE (h.vehicle_id,h.tenant_id)=(v.id,v.tenant_id)) AS completed_history,
-    extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms
+    extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms,
+    extract(epoch FROM v.archived_at)*1000 AS archived_ms
     FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND t.status='active'
     JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
       AND u.role IN ('tenant_admin','manager','viewer')
@@ -107,13 +108,23 @@ function normalize(v,window,raw,tripRows,stopRows,tripId) {
     .map(p=>({at:time(p.fixTime),point:point(p,window,v.device_id)}))
     .filter(p=>Number.isFinite(p.at)).sort((a,b)=>a.at-b.at);
   const output={trips:[],stops:[],omitted:0,zeroDurationIntervals:0,route:null};
+  // Utilization evidence (opt-in): validated fix instants and provider trips that could not be verified.
+  // An unverified trip leaves movement unknown for the time it spans; unparseable times span the window.
+  if(window.collect){
+    output.fixTimes=[...new Set(observations.flatMap(p=>p.point?[p.at]:[]))];
+    output.unverifiedTrips=[];
+  }
+  const unverified=(type,start,end)=>{
+    if(type==="trips"&&output.unverifiedTrips) output.unverifiedTrips.push(Number.isFinite(start)&&Number.isFinite(end)
+      ?{start:Math.min(start,end),end:Math.max(start,end)}:{start:-Infinity,end:Infinity});
+  };
   const intervals=[...tripRows.map(row=>({type:"trips",row})),...stopRows.map(row=>({type:"stops",row}))]
     .filter(({row})=>String(row?.deviceId)===v.device_id)
     .map(item=>({...item,start:time(item.row.startTime),end:time(item.row.endTime)}))
     .sort((a,b)=>a.start-b.start || a.end-b.end);
   let previousEnd=-Infinity;
   for(const {row,type,start,end} of intervals){
-    if(!(start>=window.from&&end<window.to&&end>=start) || start<previousEnd){output.omitted++;continue;}
+    if(!(start>=window.from&&end<window.to&&end>=start) || start<previousEnd){output.omitted++;unverified(type,start,end);continue;}
     const startIndex=lowerBound(observations,start);
     const endIndex=lowerBound(observations,end+1);
     const candidates=observations.slice(startIndex,endIndex);
@@ -121,11 +132,12 @@ function normalize(v,window,raw,tripRows,stopRows,tripId) {
     const startId=type==="trips"?row.startPositionId:row.positionId;
     const first=points.find(p=>p?.at===start&&p.id===String(startId));
     const last=points.findLast(p=>p?.at===end&&(type==="stops"||p.id===String(row.endPositionId)));
-    if(!first || !last || points.some(p=>!p)){output.omitted++;continue;}
+    if(!first || !last || points.some(p=>!p)){output.omitted++;unverified(type,start,end);continue;}
     if(start===end){
       if(!(start>window.installed) || filterTime(row.startTime)!==start || filterTime(row.endTime)!==end ||
           !id(first.id) || !id(last.id)) output.omitted++;
       else output.zeroDurationIntervals++;
+      unverified(type,start,end);
       continue;
     }
     previousEnd=end;
@@ -182,7 +194,7 @@ async function recheck(auth,rows) {
     reject(409,"Vehicle access changed while loading the report. Refresh and try again.");
   }
 }
-async function fetchDataset(auth,filters,tripId) {
+async function fetchDataset(auth,filters,tripId,options={}) {
   if(active>=3) reject(503,"Reporting is busy. Try again in a moment.");
   active++;
   const controller=new AbortController();
@@ -210,12 +222,18 @@ async function fetchDataset(auth,filters,tripId) {
       if (completed.length>20) reject(413,"Too many historical installations. Narrow the date range.");
       windows.push(...completed);
     }
+    if(options.observations) result.windows=[];
+    const archived=new Map(rows.map(v=>[v.id,v.archived_ms==null?null:Number(v.archived_ms)]));
     for(const v of windows){
       const installed=Number(v.installed_ms);
       const from=Math.max(filters.from,Math.floor(installed)+1);
       const ended=v.ended_ms==null?null:Number(v.ended_ms);
       const now=Date.now(),to=Math.min(filters.to,now+1,ended==null?Infinity:Math.ceil(ended));
       if(!(from<to))continue;
+      // Eligible windows are recorded even when telemetry cannot be requested, so they count as unobserved.
+      const evidence=options.observations?{vehicleId:v.id,inventoryId:v.inventory_id==null?null:String(v.inventory_id),
+        from,to,archivedAt:archived.get(v.id)??null,fixTimes:[],unverifiedTrips:[],requested:false}:null;
+      if(evidence) result.windows.push(evidence);
       if(!/^[1-9]\d*$/.test(v.device_id) || !Number.isSafeInteger(Number(v.device_id))) continue;
       const params={deviceId:v.device_id,from:iso(from),to:iso(to-1)};
       let reports;
@@ -228,7 +246,8 @@ async function fetchDataset(auth,filters,tripId) {
         reject(502,"Historical telemetry is temporarily unavailable.");
       }
       if(!reports.every(Array.isArray)) reject(502,"Traccar returned an invalid report.");
-      const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day},...reports,tripId);
+      const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day,collect:Boolean(evidence)},...reports,tripId);
+      if(evidence) Object.assign(evidence,{fixTimes:normalized.fixTimes,unverifiedTrips:normalized.unverifiedTrips,requested:true});
       result.trips.push(...normalized.trips);result.stops.push(...normalized.stops);
       result.omitted+=normalized.omitted;
       result.zeroDurationIntervals+=normalized.zeroDurationIntervals;

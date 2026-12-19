@@ -1,4 +1,4 @@
-﻿const pool = require("../config/db");
+const pool = require("../config/db");
 const reports = require("./vehicle-reports");
 const { summarizeDriverActivity } = require("./operational-metrics");
 
@@ -16,9 +16,19 @@ async function driverActivity(auth,filters) {
      LIMIT 2001`,[auth.tenantId,dataset.vehicles.map(vehicle=>vehicle.id),
       new Date(filters.from).toISOString(),new Date(filters.to).toISOString()]);
   if (assignments.length>2000) reports.reject(413,"Too many driver assignments. Narrow the date range or vehicle selection.");
+  // Confirmed overspeed incidents (fresh fix on the current installation at the time), one per opening fix.
+  const {rows:overspeed}=await pool.query(
+    `SELECT DISTINCT vehicle_id::text AS "vehicleId",opened_at AS "openedAt"
+     FROM alert_incidents
+     WHERE tenant_id=$1 AND vehicle_id=ANY($2::bigint[]) AND type='overspeed'
+       AND opened_at>=$3::timestamptz AND opened_at<$4::timestamptz
+     LIMIT 10001`,[auth.tenantId,dataset.vehicles.map(vehicle=>vehicle.id),
+      new Date(filters.from).toISOString(),new Date(filters.to).toISOString()]);
+  if (overspeed.length>10000) reports.reject(413,"Too many overspeed incidents. Narrow the date range or vehicle selection.");
   await reports.recheck(auth,dataset.access);
 
-  const {rows,coverage}=summarizeDriverActivity(auth.tenantId,dataset,assignments);
+  const {rows,coverage}=summarizeDriverActivity(auth.tenantId,dataset,assignments,
+    overspeed.map(row=>({vehicleId:row.vehicleId,openedAt:row.openedAt.toISOString()})));
   const order={
     newest:(a,b)=>b.last.localeCompare(a.last),
     oldest:(a,b)=>a.first.localeCompare(b.first),

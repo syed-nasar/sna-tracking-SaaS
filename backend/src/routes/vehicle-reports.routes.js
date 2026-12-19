@@ -5,6 +5,7 @@ const { authorize } = require("../middleware/authorize.middleware");
 const { driverActivity } = require("../services/driver-activity");
 const reports = require("../services/vehicle-reports");
 const classification = require("../services/trip-classification");
+const utilization = require("../services/operational-utilization");
 const { exportReport, types } = require("../services/report-export");
 const pool = require("../config/db");
 const { publicBrand } = require("../services/resellers");
@@ -21,7 +22,8 @@ router.use(rateLimit({
 const run = handler => async (req,res,next) => {
   try { await handler(req,res); }
   catch(error) {
-    if(error instanceof reports.ReportError || error instanceof classification.ClassificationError) {
+    if(error instanceof reports.ReportError || error instanceof classification.ClassificationError ||
+        error instanceof utilization.UtilizationError) {
       return res.status(error.status).json({message:error.message});
     }
     next(error);
@@ -71,6 +73,13 @@ router.get("/exports/:type/:format",run(async(req,res)=>{
   const output=await exportReport(report,req.params.format,brand);
   await reports.recheck(req.auth,dataset.access);
   res.attachment(`sna-${reportType}.${req.params.format}`).type(output.type).send(output.body);
+}));
+// Operational (vehicle-day) utilization. Distinct from tracking capacity utilization.
+router.get("/utilization",run(async(req,res)=>{
+  const filters=reports.parseFilters(req.query);
+  utilization.checkFilters(filters);
+  const dataset=await reports.fetchDataset(req.auth,filters,undefined,{observations:true});
+  res.json(await utilization.report(dataset,filters));
 }));
 router.get("/drivers",run(async(req,res)=>{
   const filters=reports.parseFilters(req.query);

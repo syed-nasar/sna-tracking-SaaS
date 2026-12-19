@@ -37,6 +37,16 @@ test("trip normalization rejects previous-installation receipts and foreign devi
   assert.equal(data.omitted,1);
 });
 
+test("utilization evidence lists validated fixes and unverified provider trips only on request",()=>{
+  const stale={...middle,serverTime:new Date(installed-1).toISOString()};
+  assert.equal(normalize(vehicle,window,[start,stale,end],[trip],[]).fixTimes,undefined);
+  const data=normalize(vehicle,{...window,collect:true},[start,stale,end],[trip,{...trip,deviceId:66}],[]);
+  assert.deepEqual(data.fixTimes,[Date.parse(start.fixTime),Date.parse(end.fixTime)]);
+  assert.deepEqual(data.unverifiedTrips,[{start:Date.parse(trip.startTime),end:Date.parse(trip.endTime)}]);
+  const verified=normalize(vehicle,{...window,collect:true},[start,middle,end],[trip],[]);
+  assert.deepEqual([verified.trips.length,verified.unverifiedTrips.length],[1,0]);
+});
+
 test("overlaps are removed and long telemetry gaps do not add distance",()=>{
   const data=normalize(vehicle,window,[start,middle,end],[trip,trip],[]);
   assert.equal(data.trips.length,1);
