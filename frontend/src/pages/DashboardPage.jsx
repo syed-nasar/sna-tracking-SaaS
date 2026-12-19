@@ -176,8 +176,9 @@ export default function DashboardPage() {
           </div>}
         </Panel>
       </div>
-      <VehicleCapacity key={JSON.stringify([session?.profile?.tenantId,session?.profile?.id,lastRefresh])} />
-      <DailyOperations key={JSON.stringify([session?.profile?.tenantId,session?.profile?.id,lastRefresh])}
+      {/* Sibling keys must differ: a shared key let a stale capacity panel survive a profile or refresh change. */}
+      <VehicleCapacity key={JSON.stringify(["capacity",session?.profile?.tenantId,session?.profile?.id,lastRefresh])} />
+      <DailyOperations key={JSON.stringify(["operations",session?.profile?.tenantId,session?.profile?.id,lastRefresh])}
         vehicles={vehicles} vehicleListReady={!loading && !error} personal={personal} />
     </main>
   </TenantLayout>;
