@@ -1,7 +1,7 @@
 const express = require("express");
 const { requirePlatformAuth } = require("../middleware/platform-auth.middleware");
 const { requireAuth } = require("../middleware/auth.middleware");
-const { authorize } = require("../middleware/authorize.middleware");
+const { requireSimRead } = require("../middleware/authorize.middleware");
 const v = require("../services/connectivity-validation");
 const catalog = require("../services/connectivity-catalog.service");
 const sims = require("../services/sim-inventory.service");
@@ -44,7 +44,7 @@ for (const kind of ["assignments", "periods", "audit"]) {
 }
 
 const tenant = express.Router();
-tenant.use(requireAuth, authorize("vehicles:read"));
+tenant.use(requireAuth, requireSimRead);
 tenant.get("/", v.handle(async (req, res) => res.json(await sims.tenantConnectivity(req.auth.tenantId))));
 tenant.get("/:deviceId", v.handle(async (req, res) =>
   res.json(await sims.tenantConnectivity(req.auth.tenantId, v.id(req.params.deviceId)))));

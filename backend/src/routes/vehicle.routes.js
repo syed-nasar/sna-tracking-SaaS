@@ -7,7 +7,7 @@ const router = express.Router();
 
 const pool = require("../config/db");
 const { requireAuth } = require("../middleware/auth.middleware");
-const { authorize } = require("../middleware/authorize.middleware");
+const { authorize, requireGpsRegistration } = require("../middleware/authorize.middleware");
 const vehicleRepository = require("../repositories/vehicle.repository");
 const traccarService = require("../services/traccar.service");
 const { trackerContact, scopedLatestPositions } = require("../services/vehicle-telemetry");
@@ -165,9 +165,9 @@ function requestTracker(correction) {
 const customerProvisioningLimit=rateLimit({
   windowMs:60000,limit:15,standardHeaders:"draft-7",legacyHeaders:false,keyGenerator:req=>String(req.auth.tenantId),
 });
-router.post("/devices/register",authorize("vehicles:write"),customerProvisioningLimit,requestTracker(false));
-router.post("/:id/gps-identifier",authorize("vehicles:write"),customerProvisioningLimit,requestTracker(true));
-router.post("/devices/:id/retry",authorize("vehicles:write"),customerProvisioningLimit,async(req,res)=>{
+router.post("/devices/register",requireGpsRegistration,customerProvisioningLimit,requestTracker(false));
+router.post("/:id/gps-identifier",requireGpsRegistration,customerProvisioningLimit,requestTracker(true));
+router.post("/devices/:id/retry",requireGpsRegistration,customerProvisioningLimit,async(req,res)=>{
   const id = parsePositiveId(req.params.id);
   if (!id) return res.status(400).json({message:"Invalid GPS device ID."});
   try {

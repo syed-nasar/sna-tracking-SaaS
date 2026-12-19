@@ -72,7 +72,8 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
     </section>}
     {current === "tracking" && <TrackingWorkspace vehicleId={vehicle.id} personal={personal} brand={brand} />}
     {current === "playback" && <ReportWorkspace vehicleId={vehicle.id} />}
-    {current === "gps" && <WorkspaceGps key={vehicle.traccarDeviceId ?? "uninstalled"} vehicle={vehicle} actions={actions} canManage={Boolean(onAdd)} onSaved={onSaved} />}
+    {current === "gps" && <WorkspaceGps key={vehicle.traccarDeviceId ?? "uninstalled"} vehicle={vehicle} actions={actions} canManage={Boolean(onAdd)}
+      canRegister={Boolean(onAdd) && session?.profile?.role==="tenant_admin" && !personal} onSaved={onSaved} />}
     {current === "history" && <InstallationHistory vehicleId={vehicle.id} />}
     {current === "alerts" && <Timeline vehicleId={vehicle.id} />}
   </section>;

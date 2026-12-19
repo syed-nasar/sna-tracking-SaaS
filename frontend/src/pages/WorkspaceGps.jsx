@@ -34,7 +34,7 @@ export function InstallationHistory({vehicleId}) {
   </section>;
 }
 
-export default function WorkspaceGps({vehicle,actions,canManage,onSaved}) {
+export default function WorkspaceGps({vehicle,actions,canManage,canRegister,onSaved}) {
   const [devices,setDevices]=useState(null);
   const [mode,setMode]=useState(null);
   const [error,setError]=useState("");
@@ -94,10 +94,10 @@ export default function WorkspaceGps({vehicle,actions,canManage,onSaved}) {
       <div><dt className="text-muted">Installed at</dt><dd>{formatTimestamp(vehicle.gpsInstalledAt)}</dd></div>
     </dl> : <p>{devices ? "No GPS device is installed." : "Loading GPS device details…"}</p>}
     {actions}
-    {canManage && <div className="flex flex-wrap gap-2">
+    {canRegister ? <div className="flex flex-wrap gap-2">
       <Button onClick={()=>setMode("register")}>Register GPS Device</Button>
       {attached && <Button onClick={()=>setMode("correct")}>Correct Device Identifier</Button>}
-    </div>}
+    </div> : canManage && <p className="text-sm text-muted">Only a company administrator or your service provider can register new GPS devices. You can install devices already authorized for your account.</p>}
     {mode && <form onSubmit={submit} className="grid gap-3 rounded-lg border border-line p-3">
       <h2 className="font-semibold">{mode==="correct"?"Correct GPS Identifier":"Register GPS Device"}</h2>
       {mode==="correct" && <p className="text-sm text-muted">Use this for an identifier error on the same hardware. To swap physical trackers, use the installation controls.</p>}
@@ -118,7 +118,7 @@ export default function WorkspaceGps({vehicle,actions,canManage,onSaved}) {
       {registrations.map(device=><li key={device.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
         <span className="break-all">{device.deviceName} · {device.uniqueId}</span>
         <span className="text-muted">{device.provisioningStatus==="provisioned"?"Ready to install":device.provisioningStatus}</span>
-        {canManage && device.provisioningStatus==="failed" &&
+        {canRegister && device.provisioningStatus==="failed" &&
           <Button disabled={busy} onClick={()=>void mutate(`/vehicles/devices/${device.id}/retry`)}>Retry</Button>}
       </li>)}
     </ul>}

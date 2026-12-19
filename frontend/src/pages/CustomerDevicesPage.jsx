@@ -10,6 +10,8 @@ import { tenantApi } from "../services/api";
 export default function CustomerDevicesPage() {
   const { session } = useAuth();
   const title = session.profile.customerType === "personal" ? "My GPS Devices" : "Fleet GPS Devices";
+  // PO Decision 3: SIM details for business administrators and managers only.
+  const simVisible = session.profile.customerType === "business" && ["tenant_admin", "manager"].includes(session.profile.role);
   const [revision, setRevision] = useState(0);
   const [completed, setCompleted] = useState(-1);
   const busy = revision !== completed;
@@ -27,19 +29,19 @@ export default function CustomerDevicesPage() {
       .catch((error) => {
         if (!controller.signal.aborted) setError(error.response?.data?.message || "Could not load GPS devices.");
       });
-    const connectivityRequest = tenantApi.get("/connectivity", { signal: controller.signal })
+    const connectivityRequest = !simVisible ? Promise.resolve() : tenantApi.get("/connectivity", { signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) { setConnectivity(new Map(data.map((item) => [item.deviceId, item]))); setConnectivityError(false); } })
       .catch(() => { if (!controller.signal.aborted) setConnectivityError(true); });
     void Promise.all([deviceRequest, connectivityRequest]).then(() => {
       if (!controller.signal.aborted) setCompleted(revision);
     });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, simVisible]);
 
   return (
     <TenantLayout title={title}>
       <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
-        <CustomerPageHeader title={title} description="Review allocated devices, vehicle installation, and available SIM details.">
+        <CustomerPageHeader title={title} description={simVisible ? "Review allocated devices, vehicle installation, and available SIM details." : "Review allocated devices and vehicle installation."}>
           <RefreshButton busy={busy} onRefresh={refresh} />
           <Link className="control" to="/vehicles">View Vehicles</Link>
         </CustomerPageHeader>
@@ -60,7 +62,7 @@ export default function CustomerDevicesPage() {
                 <div><dt className="text-muted">GPS Connectivity</dt><dd><StatusBadge domain="connectivity" status={device.gpsStatus}/></dd></div>
                 <div><dt className="text-muted">Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
               </dl>
-              <section className="space-y-2 border-t border-line pt-3 text-sm">
+              {simVisible && <section className="space-y-2 border-t border-line pt-3 text-sm">
                 <h3 className="font-semibold">SIM Connectivity</h3>
                 {connectivityError || (connectivity && (!sim || sim.carrierStatus === "unavailable")) ? (
                   <p><StatusBadge domain="connectivity" status="unavailable">SIM Connectivity Unavailable</StatusBadge></p>
@@ -76,7 +78,7 @@ export default function CustomerDevicesPage() {
                     <div><dt className="text-muted">Carrier Status and Usage</dt><dd>Not integrated</dd></div>
                   </dl>
                 )}
-              </section>
+              </section>}
             </li>
             );
           })}
