@@ -10,6 +10,7 @@ import { TrackingWorkspace } from "./LiveTrackingPage";
 import { ReportWorkspace } from "./VehicleReportsPage";
 import { Timeline } from "./AlertsPage";
 import VehicleCapacity from "../components/VehicleCapacity";
+import VehicleIconPicker from "../components/VehicleIconPicker";
 import WorkspaceGps, {InstallationHistory} from "./WorkspaceGps";
 import WorkspaceSharing from "./WorkspaceSharing";
 import WorkspaceSecurity from "./WorkspaceSecurity";
@@ -68,6 +69,7 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
           <div><dt className="text-muted">Driver</dt><dd>{vehicle.driverName || "Unassigned"}</dd></div>
         </>}
       </dl>
+      {!archived && <VehicleIconPicker vehicleId={vehicle.id} canEdit={Boolean(onAdd)} />}
       {actions}
       {!archived && <VehicleCapacity />}
       {onAdd && <div><Button onClick={()=>setConfirm(true)}>Archive Vehicle</Button></div>}

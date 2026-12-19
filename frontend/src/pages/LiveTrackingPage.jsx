@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
 import { divIcon } from "leaflet";
@@ -99,7 +100,6 @@ function MapCamera({ located, command, following, onStop }) {
 }
 
 const markerSymbols = {Moving:"&#8226;",Idle:"&#10073;&#10073;",Stopped:"&#9632;",Offline:"&#8722;",Unknown:"?"};
-const carSymbol = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 2-5h10l2 5M3 11l2-1h14l2 1v6H3zm2 6v2m14-2v2M6 14h2m8 0h2"/></svg>';
 
 
 
@@ -140,7 +140,7 @@ function SelectedTrail({ vehicle }) {
       <RouteArrows segments={[points.map(coords)]} /></>;
 }
 
-function VehicleMarker({vehicle,selected,onSelect}) {
+function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
   const marker = useRef(null);
   const previous = useRef(null);
   const { position, gpsInstalledAt, traccarDeviceId, positionDegraded } = vehicle;
@@ -170,7 +170,8 @@ function VehicleMarker({vehicle,selected,onSelect}) {
   const course = direction(vehicle);
   const name = nameOf(vehicle);
   const icon = useMemo(() => divIcon({className:"tracking-leaflet-marker",iconSize:[36,38],iconAnchor:[18,35],popupAnchor:[0,-32],
-    html:`<span class="tracking-marker ${selected?"is-selected":""}" data-tone="${tone}">${carSymbol}<i>${markerSymbols[state]}</i>${course===null?"":`<b style="transform:rotate(${course}deg)"></b>`}</span>`}),[selected,tone,course,state]);
+    // The top-down icon rotates only with a reliable fresh heading; otherwise it points north.
+    html:`<span class="tracking-marker ${selected?"is-selected":""}" data-tone="${tone}" data-icon="${vehicleIconKey(iconKey)}"><span class="tracking-vehicle-icon" style="transform:rotate(${course??0}deg)">${vehicleIconSvg(iconKey,20)}</span><i>${markerSymbols[state]}</i>${course===null?"":`<b style="transform:rotate(${course}deg)"></b>`}</span>`}),[selected,tone,course,state,iconKey]);
 
   useEffect(() => {
     const element = marker.current?.getElement();
@@ -310,6 +311,7 @@ export default function LiveTrackingPage() {
 export function TrackingWorkspace({personal,brand,vehicleId}) {
   const [automatic,setAutomatic] = useState(true);
   const {vehicles:records,loaded,error,positionError,lastSuccess,busy,refresh} = useLiveTracking(automatic);
+  const mapIcons = useMapIcons(records.length);
   const vehicles = useMemo(() => {
     const scoped = vehicleId ? records.filter(vehicle => String(vehicle.id) === String(vehicleId)) : records;
     return error ? scoped.map(vehicle => ({...vehicle,positionDegraded:true})) : scoped;
@@ -601,7 +603,8 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               <MapCamera located={located} command={command} following={following&&canFollow?selected.position:null} onStop={stopFollow}/>
               <Fences fences={overlays}/>
               {selectedInFilters?.position && <SelectedTrail key={JSON.stringify([selectedInFilters.id,selectedInFilters.traccarDeviceId,selectedInFilters.gpsInstalledAt])} vehicle={selectedInFilters} />}
-              {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}/>)}
+              {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}
+          iconKey={mapIcons.get(String(vehicle.id))}/>)}
             </MapContainer>
             {tileFailed && <div className="tracking-tile-warning" role="status">Map tiles could not load. Vehicle information is still available.
               <Button onClick={()=>{setTileFailed(false);setTileRevision(value=>value+1);}}>Retry Tiles</Button></div>}

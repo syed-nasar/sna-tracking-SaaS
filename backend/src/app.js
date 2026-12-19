@@ -73,6 +73,7 @@ app.use("/api/vehicles", vehicleImageRoutes);
 app.use("/api/vehicles", locationSharingRoutes.tenant);
 app.use("/api/public/location-shares", locationSharingRoutes.publicApi);
 app.use("/api/vehicles", vehicleCommandRoutes.vehicles);
+app.use("/api/vehicles", require("./routes/vehicle-map-icons.routes").router);
 app.use("/api/vehicle-security", vehicleCommandRoutes.security);
 
 app.use("/api/vehicles", vehicleRoutes);

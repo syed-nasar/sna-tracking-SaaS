@@ -422,11 +422,57 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     if(mapPositionFailure)return res.status(502).json({message:"Fixture position outage."});
     if(mapNoPositions)return res.json([]);
     const now=Date.now();
-    res.json((process.env.SNA_UVW ? tenantVehicles : trackingRows()).filter(v=>v.traccarDeviceId).map((vehicle,i)=>({vehicleId:vehicle.id,position:{
+    res.json((process.env.SNA_UVW || process.env.SNA_BATCH_C ? tenantVehicles : trackingRows()).filter(v=>v.traccarDeviceId).map((vehicle,i)=>({vehicleId:vehicle.id,position:{
       deviceId:vehicle.traccarDeviceId,valid:i!==2,latitude:24.855+(i%35)*.0008,longitude:67.008+Math.floor(i/35)*.0008+i%7*.0003,
       speed:i===1?0:18,course:75,fixTime:new Date(now-(i===1?180000:0)).toISOString(),attributes:{motion:i!==1,ignition:i!==1}
     }})));
   });
+  // Batch C fixtures: location sharing (Decision 5), simulated vehicle security (Decision 9) and map icons (VEH-ICON-01).
+  const batchC={iconPuts:[],shares:[],shareCreates:[],revokes:[],commandRequests:[],policyPuts:[],permissionPuts:[],publicAuth:[],commands:[]};
+  if (process.env.SNA_BATCH_C) {
+    let override=null;
+    app.get("/api/vehicles/map-icons",(_req,res)=>res.json({catalog:[],limited:false,vehicles:[
+      {vehicleId:"1",category:null,override,suggested:"van",icon:override??"van"},{vehicleId:"2",category:null,override:null,suggested:null,icon:"car"}]}));
+    app.put("/api/vehicles/:id/map-icon",(req,res)=>{batchC.iconPuts.push(req.body);override=req.body.icon??null;
+      res.json({vehicleId:req.params.id,category:null,override,suggested:"van",icon:override??"van"});});
+    batchC.shares.push({id:"5",vehicleId:"1",label:"Courier Van for customer",pinProtected:false,showSpeed:true,showHeading:false,
+      createdAt:"2026-12-19T08:00:00Z",createdBy:"Fixture Admin",expiresAt:new Date(Date.now()+3600000).toISOString(),revokedAt:null,revokedBy:null,
+      status:"active",viewCount:3,lastViewedAt:"2026-12-19T09:00:00Z",revision:1},
+      {id:"4",vehicleId:"1",label:"Old delivery link",pinProtected:true,showSpeed:false,showHeading:false,createdAt:"2026-12-18T08:00:00Z",
+      createdBy:"Fixture Admin",expiresAt:"2026-12-18T09:00:00Z",revokedAt:null,revokedBy:null,status:"expired",viewCount:0,lastViewedAt:null,revision:1});
+    app.get("/api/vehicles/sharing-policy",(_req,res)=>res.json({managersMayShare:batchC.policyPuts.at(-1)?.managersMayShare??false,canChange:true}));
+    app.put("/api/vehicles/sharing-policy",(req,res)=>{batchC.policyPuts.push(req.body);res.json({managersMayShare:req.body.managersMayShare,canChange:true});});
+    app.get("/api/vehicles/:id/shares",(_req,res)=>res.json({items:batchC.shares,canShare:true,limits:{minMinutes:5,maxMinutes:10080}}));
+    app.post("/api/vehicles/:id/shares",(req,res)=>{batchC.shareCreates.push(req.body);
+      const share={...batchC.shares[0],id:String(10+batchC.shareCreates.length),label:req.body.label,pinProtected:Boolean(req.body.pin),viewCount:0,lastViewedAt:null,
+        expiresAt:new Date(Date.now()+req.body.durationMinutes*60000).toISOString()};
+      batchC.shares.unshift(share);res.status(201).json({share,token:"FixtureShareToken_0123456789abcdefghijklmnop"});});
+    app.post("/api/vehicles/:id/shares/:shareId/revoke",(req,res)=>{batchC.revokes.push(req.params.shareId);
+      const share=batchC.shares.find(item=>item.id===req.params.shareId);Object.assign(share,{status:"revoked",revokedAt:new Date().toISOString(),revokedBy:"Fixture Admin"});res.json(share);});
+    app.get("/api/vehicles/:id/commands",(_req,res)=>res.json({mode:"simulated",permission:{allowed:true,reason:null},compatibility:{verified:true},items:batchC.commands}));
+    app.post("/api/vehicle-security/reauthenticate",(req,res)=>req.body.password==="Correct-Password-1"
+      ?res.json({proof:"fixture-proof",expiresAt:new Date(Date.now()+300000).toISOString()}):res.status(401).json({message:"Password is incorrect."}));
+    app.post("/api/vehicles/:id/commands",(req,res)=>{
+      batchC.commandRequests.push({body:req.body,idempotency:req.get("Idempotency-Key"),reauth:req.get("X-Reauthentication")});
+      const command={id:String(batchC.commands.length+1),vehicleId:req.params.id,command:req.body.command,
+        status:req.body.command==="immobilize"?"rejected":"acknowledged",rejectionReason:req.body.command==="immobilize"?"vehicle_moving":null,
+        provider:"simulated",requestedBy:"Fixture Admin",requestedAt:new Date().toISOString(),detail:req.body.command==="immobilize"?null:"Simulated provider accepted the command. Physical execution is not confirmed.",
+        physicalExecutionConfirmed:false,simulated:true};
+      batchC.commands.unshift(command);res.status(201).json({command,replayed:false});});
+    app.get("/api/vehicle-security/manager-permissions",(_req,res)=>res.json({managers:[{userId:"7",name:"Fleet Manager",email:"manager@example.test",
+      allowed:batchC.permissionPuts.at(-1)?.allowed??false}]}));
+    app.put("/api/vehicle-security/manager-permissions/:userId",(req,res)=>{batchC.permissionPuts.push(req.body);res.json({userId:req.params.userId,allowed:req.body.allowed});});
+    const projection=()=>({label:"Courier Van for customer",expiresAt:new Date(Date.now()+3600000).toISOString(),serverTime:new Date().toISOString(),
+      positionStatus:"live",position:{latitude:24.86071,longitude:67.00811,fixTime:new Date(Date.now()-20000).toISOString(),ageSeconds:20,speedKmh:19}});
+    app.post("/api/public/location-shares/view",(req,res)=>{batchC.publicAuth.push(req.get("Authorization")??null);
+      if(req.body.token==="ended-token")return res.status(410).json({message:"This location link has expired or was revoked."});
+      if(req.body.token==="pin-token"&&req.body.access!=="fixture-access")return res.status(401).json({message:"Enter the PIN to view this location.",pinRequired:true});
+      if(!["pin-token","open-token"].includes(req.body.token))return res.status(404).json({message:"This location link is not valid."});
+      res.json(projection());});
+    app.post("/api/public/location-shares/unlock",(req,res)=>{batchC.publicAuth.push(req.get("Authorization")??null);
+      req.body.pin==="4321"?res.json({access:"fixture-access",accessExpiresAt:new Date(Date.now()+1800000).toISOString()})
+        :res.status(401).json({message:"Incorrect PIN.",pinRequired:true});});
+  }
   let customerVehicleMode="default";
   let vehicleRequests=0;
   app.get("/api/vehicles",(_req,res)=>{
@@ -1072,6 +1118,150 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await chooseOrder("alerts");
       await wait("partial alert history cannot order roster",
         "document.body.innerText.includes('too many alerts to order the roster') && "+roster+"?.innerText.trim().startsWith('Tracking Fixture Van')");
+      return;
+    }
+    if (process.env.SNA_BATCH_C) {
+      const out=process.env.SNA_BATCH_C;
+      const shot=async name=>{const {data}=await cdp("Page.captureScreenshot",{format:"png"});fs.writeFileSync(path.join(out,name+".png"),Buffer.from(data,"base64"));};
+      const viewport=async(width,height)=>{await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
+        await wait("viewport "+width,`innerWidth===${width}`);};
+      const setTheme=async theme=>{await ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
+        select.value='${theme}';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await wait("theme "+theme,`document.documentElement.dataset.theme==='${theme}'`);};
+      const setField=(selector,value)=>ev(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(value)});
+        e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`);
+      const button=text=>`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)})`;
+      const has=text=>`document.body.innerText.includes(${JSON.stringify(text)})`;
+      const fits=width=>`document.documentElement.scrollWidth<=${width}`;
+      const section=name=>ev(`[...document.querySelectorAll('nav[aria-label="Vehicle workspace sections"] button')].find(b=>b.textContent===${JSON.stringify(name)}).click()`);
+      const check=text=>ev(`[...document.querySelectorAll('label')].find(l=>l.innerText.includes(${JSON.stringify(text)})).querySelector('input').click()`);
+      const checked=text=>`[...document.querySelectorAll('label')].find(l=>l.innerText.includes(${JSON.stringify(text)}))?.querySelector('input').checked===true`;
+      await go("/login"); await loginPage();
+      profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
+      await seed("tenant");
+      await viewport(1440,900);
+      await go("/vehicles?vehicle=1");
+      await wait("vehicle workspace","document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'");
+
+      // VEH-ICON-01: automatic suggestion, then an authorized override.
+      await wait("suggested map icon",has("Map icon: Van")+" && "+has("Suggested from the make and model"));
+      await setField('select:has(option[value="truck"])',"truck");
+      await wait("map icon override",has("Map icon: Truck")+" && "+has("Chosen for this vehicle."));
+      assert.deepEqual(batchC.iconPuts,[{icon:"truck"}]);
+
+      // Decision 5: create, copy-once token in the fragment, list states and revoke.
+      await section("Location Sharing");
+      await wait("location links","document.querySelectorAll('[aria-label=\"Location links\"] > li').length===2");
+      assert.ok(await ev(has("Expired")));
+      await ev(button("Create Link")+".click()");
+      await wait("share form","!!document.querySelector('form[aria-label=\"Create location link\"]')");
+      await setField('form[aria-label="Create location link"] input[name="pin"]',"12345");
+      await setField('form[aria-label="Create location link"] select[name="duration"]',"1440");
+      await ev(`document.querySelector('form[aria-label="Create location link"] input[name="showSpeed"]').click()`);
+      await ev(`document.querySelector('form[aria-label="Create location link"]').requestSubmit()`);
+      await wait("token shown once",`document.querySelector('input[aria-label="Location link"]')?.value===location.origin+'/share#FixtureShareToken_0123456789abcdefghijklmnop'`);
+      assert.deepEqual(batchC.shareCreates,[{label:"Courier Van",durationMinutes:1440,pin:"12345",showSpeed:true,showHeading:false}]);
+      for (const theme of ["light","dark"]) { await setTheme(theme); await wait("sharing fits",fits(1440)); await shot(`sharing-${theme}-1440`); }
+      await ev(button("Done")+".click()");
+      await wait("token no longer displayed","!document.querySelector('input[aria-label=\"Location link\"]')");
+      await ev(`[...document.querySelectorAll('[aria-label="Location links"] > li')].find(li=>li.innerText.includes('Courier Van for customer')).querySelector('button').click()`);
+      await wait("revoke confirmation","!!document.querySelector('dialog[open]')");
+      await ev(`[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Revoke Link').click()`);
+      await wait("link revoked",`[...document.querySelectorAll('[aria-label="Location links"] > li')].find(li=>li.innerText.includes('Courier Van for customer'))?.innerText.includes('Revoked')`);
+      assert.deepEqual(batchC.revokes,["5"]);
+      // Decision 5: configurable custom duration, bounded on the client and the server.
+      await ev(button("Create Link")+".click()");
+      await wait("share form again","!!document.querySelector('form[aria-label=\"Create location link\"]')");
+      await setField('form[aria-label="Create location link"] select[name="duration"]',"custom");
+      await wait("custom duration fields","!!document.querySelector('input[name=\"customAmount\"]')");
+      await setField('form[aria-label="Create location link"] input[name="label"]',"Custom window");
+      await setField('input[name="customAmount"]',"8");
+      await setField('select[name="customUnit"]',"days");
+      await ev(`document.querySelector('form[aria-label="Create location link"]').requestSubmit()`);
+      await wait("custom duration bounded",has("between 5 minutes and 7 days"));
+      assert.equal(batchC.shareCreates.length,1);
+      await setField('input[name="customAmount"]',"36");
+      await setField('select[name="customUnit"]',"hours");
+      await ev(`document.querySelector('form[aria-label="Create location link"]').requestSubmit()`);
+      await wait("custom link created",`document.querySelector('input[aria-label="Location link"]')?.value.includes('/share#')`);
+      assert.deepEqual(batchC.shareCreates[1],{label:"Custom window",durationMinutes:2160,showSpeed:false,showHeading:false});
+      await ev(button("Done")+".click()");
+
+      // Decision 9: typed confirmation, reauthentication, idempotency, and honest statuses (simulation only).
+      await section("Vehicle Security");
+      await wait("vehicle security",has("Simulation.")+" && "+has("No commands have been requested"));
+      await ev(button("Immobilize")+".click()");
+      await wait("command dialog","!!document.querySelector('dialog[open] form')");
+      await setField('dialog[open] input[name="confirmation"]',"Wrong Vehicle");
+      await setField('dialog[open] input[name="password"]',"Correct-Password-1");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("typed confirmation enforced","document.querySelector('dialog[open] [role=alert]')?.innerText.includes('Type the vehicle name exactly')");
+      assert.equal(batchC.commandRequests.length,0);
+      await setField('dialog[open] input[name="password"]',"Wrong-Password-1");
+      await setField('dialog[open] input[name="confirmation"]',"Courier Van");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("reauthentication enforced","document.querySelector('dialog[open] [role=alert]')?.innerText.includes('Password is incorrect')");
+      assert.equal(batchC.commandRequests.length,0);
+      await setField('dialog[open] input[name="password"]',"Correct-Password-1");
+      await shot("security-dialog-dark-1440");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("safety rejection",has("Rejected before sending")+" && "+has("It is never immobilized while moving")+" && !document.querySelector('dialog[open]')");
+      const [immobilize]=batchC.commandRequests;
+      assert.deepEqual(immobilize.body,{command:"immobilize",confirmed:true});
+      assert.match(immobilize.idempotency,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      assert.equal(immobilize.reauth,"fixture-proof");
+      await ev(button("Mobilize")+".click()");
+      await wait("mobilize dialog","!!document.querySelector('dialog[open] form')");
+      await setField('dialog[open] input[name="confirmation"]',"Courier Van");
+      await setField('dialog[open] input[name="password"]',"Correct-Password-1");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("acknowledged is not confirmed",has("Accepted by provider · not confirmed")+" && "+has("Physical execution is not confirmed"));
+      assert.equal(await ev(has("Confirmed by device")),false);
+      assert.notEqual(batchC.commandRequests[1].idempotency,immobilize.idempotency);
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"],[768,1024,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("security fits "+width,fits(width)); await shot(`security-${theme}-${width}`);
+      }
+      await section("Location Sharing");
+      await wait("sharing on mobile","document.querySelectorAll('[aria-label=\"Location links\"] > li').length===4");
+      await setTheme("dark"); await viewport(390,844); await wait("sharing fits mobile",fits(390)); await shot("sharing-dark-390");
+      await viewport(1440,900);
+
+      // Live tracking uses the effective icon for the marker.
+      await go("/tracking");
+      await wait("vehicle map icon marker","!!document.querySelector('.tracking-marker[data-icon=\"truck\"] .tracking-vehicle-icon svg')");
+      await shot("tracking-icons-dark-1440");
+
+      // Company administrator controls.
+      await go("/users");
+      await wait("safety permissions",has("Vehicle Safety Permissions")+" && "+has("Fleet Manager"));
+      await check("Managers may create"); await wait("sharing policy saved",checked("Managers may create"));
+      await check("Fleet Manager"); await wait("manager command grant saved",checked("Fleet Manager"));
+      assert.deepEqual(batchC.policyPuts,[{managersMayShare:true}]);
+      assert.deepEqual(batchC.permissionPuts,[{allowed:true}]);
+      await setTheme("light"); await shot("safety-permissions-light-1440");
+
+      // Public, account-less share page: PIN, restricted projection, freshness and terminal states.
+      for (const [route,expected] of [["/share#ended-token","expired or was revoked"],["/share#unknown-token","not valid"],["/share","not valid"]]) {
+        await cdp("Page.navigate",{url:"about:blank"}); await go(route); await wait("public share state "+route,has(expected));
+      }
+      await cdp("Page.navigate",{url:"about:blank"});
+      await go("/share#pin-token");
+      await wait("PIN required","!!document.querySelector('form[aria-label=\"Enter PIN\"]')");
+      await setField('form[aria-label="Enter PIN"] input[name="pin"]',"1111");
+      await ev(`document.querySelector('form[aria-label="Enter PIN"]').requestSubmit()`);
+      await wait("incorrect PIN","document.querySelector('[role=alert]')?.innerText.includes('Incorrect PIN')");
+      await setField('form[aria-label="Enter PIN"] input[name="pin"]',"4321");
+      await ev(`document.querySelector('form[aria-label="Enter PIN"]').requestSubmit()`);
+      await wait("shared location",has("Live · updated 20 seconds ago")+" && "+has("19 km/h")+" && !!document.querySelector('.leaflet-marker-icon')");
+      const publicText=await ev("document.body.innerText");
+      for (const hidden of ["000101","SNA-101","Courier GPS","Fixture Admin","Sign Out"]) assert.ok(!publicText.includes(hidden),hidden);
+      assert.ok(batchC.publicAuth.length>=4 && batchC.publicAuth.every(value=>value===null),JSON.stringify(batchC.publicAuth));
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height);
+        await ev(`document.documentElement.dataset.theme='${theme}'`);
+        await wait("public share fits "+width,fits(width)); await shot(`public-share-${theme}-${width}`);
+      }
       return;
     }
     if (process.env.SNA_UVW) {

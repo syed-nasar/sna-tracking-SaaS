@@ -13,6 +13,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
   process.env.JWT_SECRET = "disposable-step42-auth-test-fixture-only";
   process.env.ALERT_SMTP_HOST = "";
   process.env.ALLOW_MANUAL_INVITATION_TOKEN = "true";
+  process.env.VEHICLE_COMMAND_RATE_LIMIT = "100";
   const pool = require("../src/config/db");
   const imageService = require("../src/services/vehicle-image.service");
   const images = new Map();
@@ -61,6 +62,14 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/brands",routes.publicApi);
     app.use("/api/users",require("../src/routes/user.routes"));
     app.use("/api/vehicles",require("../src/routes/vehicle-image.routes"));
+    const sharingRoutes=require("../src/routes/location-sharing.routes");
+    const commandRoutes=require("../src/routes/vehicle-commands.routes");
+    app.use("/api/vehicles",sharingRoutes.tenant);
+    app.use("/api/public/location-shares",sharingRoutes.publicApi);
+    app.use("/api/vehicles",commandRoutes.vehicles);
+    app.use("/api/vehicle-security",commandRoutes.security);
+    app.use("/api/vehicles",require("../src/routes/vehicle-map-icons.routes").router);
+    app.use("/api/connectivity",require("../src/routes/connectivity.routes").tenant);
     app.use("/api/vehicles",require("../src/routes/vehicle.routes"));
     app.use("/api/fleet",require("../src/routes/fleet.routes"));
     app.use("/api/fuel",require("../src/routes/fuel.routes"));
@@ -70,11 +79,11 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     app.use("/api/reports",require("../src/routes/vehicle-reports.routes"));
     const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
     servers.push(server);
-    return async (path,{body,token,expected=200,method=body?"POST":"GET"}={})=>{
+    return async (path,{body,token,expected=200,method=body?"POST":"GET",headers={}}={})=>{
       const multipart=body instanceof FormData;
       const res=await fetch(`http://127.0.0.1:${server.address().port}/api${path}`,{
         method,headers:{...(body&&!multipart?{"Content-Type":"application/json"}:{}),
-          ...(token?{Authorization:`Bearer ${token}`}:{})},body:multipart?body:body?JSON.stringify(body):undefined,
+          ...(token?{Authorization:`Bearer ${token}`}:{}),...headers},body:multipart?body:body?JSON.stringify(body):undefined,
       });
       assert.equal(res.status,expected,path);
       return res.status===204?null:res.headers.get("content-type")?.includes("application/json")
@@ -610,6 +619,199 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.deepEqual(unmatched.rows,[]);
       assert.equal(unmatched.classification.unmatched,1);
     });
+    await t.test("Batch C location sharing, simulated vehicle commands and map icons enforce scope and safety",async()=>{
+      const sha=value=>createHash("sha256").update(value).digest();
+      const fresh=(knots=0,ageSeconds=5,attributes={})=>{
+        const at=new Date(Date.now()-ageSeconds*1000).toISOString();
+        return [{id:1,deviceId:Number(deviceId),latitude:24.8607123,longitude:67.0011456,fixTime:at,serverTime:at,valid:true,
+          speed:knots,course:90,attributes:{ignition:false,...attributes}}];
+      };
+      // PO Decision 3: tenant SIM details for company administrators and managers only.
+      for (const [auth,expected] of [[tenantAuth,200],[managerAuth,200],[viewerAuth,403],[personalAuth,403],[{token:null},401]]) {
+        const body=await request("/connectivity",{...auth,expected});
+        if(expected===200) assert.ok(Array.isArray(body));
+      }
+      const sharesPath=vehiclePath+"/shares";
+      await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:deviceId,expectedDeviceId:null},expected:204});
+      await db("UPDATE vehicles SET gps_installed_at=now()-interval '1 hour' WHERE id=$1 RETURNING id",[customerVehicle.id]);
+      try {
+        // ---- PO Decision 5: secure live location sharing.
+        positionFixture=async()=>fresh(10);
+        assert.equal((await request(sharesPath,viewerAuth)).canShare,false);
+        const create=(auth,body,expected=201)=>request(sharesPath,{...auth,body,expected});
+        const valid={label:"Delivery to Clifton",durationMinutes:60,showSpeed:true,showHeading:false};
+        await create(viewerAuth,valid,403);
+        await create(managerAuth,valid,403);
+        await request("/vehicles/sharing-policy",{...managerAuth,method:"PUT",body:{managersMayShare:true},expected:403});
+        assert.equal((await request("/vehicles/sharing-policy",{...tenantAuth,method:"PUT",body:{managersMayShare:true}})).managersMayShare,true);
+        const managerShare=await create(managerAuth,{...valid,label:"Manager link"});
+        await request("/vehicles/sharing-policy",{...tenantAuth,method:"PUT",body:{managersMayShare:false}});
+        await request(`${sharesPath}/${managerShare.share.id}/revoke`,{...managerAuth,body:{},expected:403});
+        for(const body of [{...valid,durationMinutes:4},{...valid,durationMinutes:10081},{...valid,extra:true},{...valid,pin:"12a"},{...valid,label:" "}]) {
+          await create(tenantAuth,body,400);
+        }
+        const first=await create(tenantAuth,valid);
+        assert.match(first.token,/^[A-Za-z0-9_-]{43}$/);
+        assert.equal((await db("SELECT token_hash FROM location_shares WHERE id=$1",[first.share.id])).token_hash.equals(sha(first.token)),true);
+        assert.equal((await request(sharesPath,tenantAuth)).items.some(item=>"token" in item || "tokenHash" in item),false);
+        const view=(body,expected=200)=>request("/public/location-shares/view",{body,expected});
+        let seen=await view({token:first.token});
+        // The public projection is minimal: no identifiers, SIM, driver, history or controls.
+        assert.deepEqual(Object.keys(seen).sort(),["expiresAt","label","position","positionStatus","serverTime"]);
+        assert.deepEqual(Object.keys(seen.position).sort(),["ageSeconds","fixTime","latitude","longitude","speedKmh"]);
+        assert.deepEqual([seen.positionStatus,seen.position.speedKmh,seen.position.latitude],["live",19,24.86071]);
+        positionFixture=async()=>fresh(10,600);
+        seen=await view({token:first.token});
+        assert.equal(seen.positionStatus,"last_known");
+        assert.equal("speedKmh" in seen.position,false);
+        await view({token:"x".repeat(43)},404);
+        await view({token:first.token,extra:1},400);
+        // PIN protection with lockout.
+        const pinned=await create(tenantAuth,{...valid,label:"PIN link",pin:"4821",showHeading:true});
+        assert.equal((await view({token:pinned.token},401)).pinRequired,true);
+        const unlock=(pin,expected)=>request("/public/location-shares/unlock",{body:{token:pinned.token,pin},expected});
+        for(let attempt=0;attempt<4;attempt++) await unlock("0000",401);
+        await unlock("0000",429);
+        await unlock("4821",429);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM location_share_audit WHERE share_id=$1 AND action='pin_locked'",[pinned.share.id])).count,1);
+        await db("UPDATE location_shares SET locked_until=NULL WHERE id=$1 RETURNING id",[pinned.share.id]);
+        const granted=await unlock("4821",200);
+        await view({token:pinned.token,access:granted.access+"x"},401);
+        positionFixture=async()=>fresh(10);
+        assert.equal((await view({token:pinned.token,access:granted.access})).position.course,90);
+        // Revocation is immediate and also invalidates PIN access grants.
+        await request(`${sharesPath}/${pinned.share.id}/revoke`,{...tenantAuth,body:{}});
+        await view({token:pinned.token,access:granted.access},410);
+        await request(`${sharesPath}/${pinned.share.id}/revoke`,{...tenantAuth,body:{},expected:409});
+        // Expiry is enforced on the server.
+        await db("UPDATE location_shares SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=$1 RETURNING id",[first.share.id]);
+        await view({token:first.token},410);
+        assert.equal((await request(sharesPath,tenantAuth)).items.find(item=>item.id===first.share.id).status,"expired");
+        // Tenant isolation.
+        await request(sharesPath,{...personalAuth,expected:404});
+        await request(sharesPath,{...personalAuth,body:valid,expected:404});
+        await request(`${sharesPath}/${managerShare.share.id}/revoke`,{...personalAuth,body:{},expected:404});
+        await request(sharesPath,{expected:401});
+        // Bounded number of active links per vehicle.
+        let active=(await request(sharesPath,tenantAuth)).items.filter(item=>item.status==="active").length;
+        while(active<10){ await create(tenantAuth,{...valid,label:`Bulk ${active}`}); active++; }
+        await create(tenantAuth,{...valid,label:"Too many"},409);
+        const actions=(await pool.query("SELECT DISTINCT action FROM location_share_audit WHERE tenant_id=$1 ORDER BY action",[business.id])).rows.map(row=>row.action);
+        assert.deepEqual(actions,["created","pin_locked","policy_changed","revoked"]);
+        await db("UPDATE location_shares SET revoked_at=now(),revoked_by=created_by WHERE tenant_id=$1 AND revoked_at IS NULL RETURNING id",[business.id]);
+
+        // ---- PO Decision 9: simulated remote command lifecycle. No real command is ever transmitted.
+        const commandsPath=vehiclePath+"/commands";
+        const reauth=async(auth=tenantAuth)=>(await request("/vehicle-security/reauthenticate",{...auth,body:{password}})).proof;
+        const send=async(command,{auth=tenantAuth,proof,key=randomUUID(),expected=201,body}={})=>request(commandsPath,{...auth,
+          body:body??{command,confirmed:true},expected,headers:{"Idempotency-Key":key,...(proof?{"X-Reauthentication":proof}:{})}});
+        const previousMode=process.env.VEHICLE_COMMANDS_MODE;
+        const {simulateDeviceResult,simulator}=require("../src/services/vehicle-commands");
+        try {
+          delete process.env.VEHICLE_COMMANDS_MODE;
+          await send("immobilize",{proof:await reauth(),expected:503});
+          process.env.VEHICLE_COMMANDS_MODE="traccar";
+          await send("immobilize",{proof:await reauth(),expected:503});
+          process.env.VEHICLE_COMMANDS_MODE="simulated";
+          assert.deepEqual((await request(commandsPath,tenantAuth)).compatibility,{verified:false});
+          await request("/vehicle-security/reauthenticate",{...tenantAuth,body:{password:"wrong-password"},expected:401});
+          const proof=await reauth();
+          assert.equal((await send("immobilize",{expected:401})).reauthenticationRequired,true);
+          await request(commandsPath,{...tenantAuth,body:{command:"immobilize",confirmed:true},expected:400,headers:{"X-Reauthentication":proof}});
+          await send("immobilize",{proof,body:{command:"immobilize",confirmed:false},expected:400});
+          await send("immobilize",{proof,body:{command:"start-engine",confirmed:true},expected:400});
+          let result=await send("immobilize",{proof});
+          assert.deepEqual([result.command.status,result.command.rejectionReason],["rejected","compatibility_unverified"]);
+          const inventory=await db("SELECT id FROM gps_devices WHERE traccar_device_id=$1",[deviceId]);
+          await request(`/platform/devices/inventory/${inventory.id}/immobilizer`,{token:platform,method:"PUT",body:{evidence:"short"},expected:400});
+          await request(`/platform/devices/inventory/${inventory.id}/immobilizer`,{token:tenantAuth.token,method:"PUT",body:{evidence:"Relay wiring inspected"},expected:401});
+          assert.ok((await request(`/platform/devices/inventory/${inventory.id}/immobilizer`,{token:platform,method:"PUT",
+            body:{evidence:"Synthetic fixture: relay compatibility recorded for automated tests only"}})).compatibility.verifiedAt);
+          // 9C: fail closed on movement, stale, unavailable, offline and contradictory telemetry.
+          const reject=async(reason)=>{
+            const {command}=await send("immobilize",{proof});
+            assert.deepEqual([command.status,command.rejectionReason],["rejected",reason]);
+          };
+          deviceFixture=[{id:Number(deviceId),status:"online",lastUpdate:new Date().toISOString()}];
+          positionFixture=async()=>fresh(20);
+          await reject("vehicle_moving");
+          positionFixture=async()=>fresh(0,300);
+          await reject("telemetry_stale");
+          positionFixture=async()=>fresh(0,5,{motion:true});
+          await reject("telemetry_contradictory");
+          positionFixture=async()=>[];
+          await reject("telemetry_unavailable");
+          positionFixture=async()=>{throw Error("synthetic provider outage");};
+          await reject("device_offline");
+          deviceFixture=[{id:Number(deviceId),status:"offline",lastUpdate:new Date().toISOString()}];
+          positionFixture=async()=>fresh(0);
+          await reject("device_offline");
+          deviceFixture=[{id:Number(deviceId),status:"online",lastUpdate:new Date().toISOString()}];
+          // A safe request is acknowledged by the simulated provider; it is never shown as confirmed.
+          const key=randomUUID();
+          result=await send("immobilize",{proof,key});
+          assert.deepEqual([result.command.status,result.command.physicalExecutionConfirmed,result.command.simulated],["acknowledged",false,true]);
+          // Duplicate prevention: the same identifier replays without resending; another request is refused.
+          const replay=await send("immobilize",{proof,key,expected:200});
+          assert.deepEqual([replay.replayed,replay.command.id],[true,result.command.id]);
+          await send("mobilize",{proof,key,expected:409});
+          await send("mobilize",{proof,expected:409});
+          assert.equal(await simulateDeviceResult(result.command.id,"confirmed"),true);
+          let listed=(await request(commandsPath,viewerAuth)).items.find(item=>item.id===result.command.id);
+          assert.deepEqual([listed.status,listed.physicalExecutionConfirmed],["confirmed",true]);
+          // An unconfirmed command past its outcome window becomes unknown, never confirmed.
+          const pending=await send("mobilize",{proof});
+          assert.equal(pending.command.status,"acknowledged");
+          await db("UPDATE vehicle_commands SET requested_at=now()-interval '5 minutes' WHERE id=$1 RETURNING id",[pending.command.id]);
+          listed=(await request(commandsPath,tenantAuth)).items.find(item=>item.id===pending.command.id);
+          assert.equal(listed.status,"unknown");
+          assert.equal((await db("SELECT status FROM vehicle_commands WHERE id=$1",[pending.command.id])).status,"unknown");
+          // Provider failure ends the command as failed; nothing is queued for later.
+          simulator.nextOutcome="error";
+          assert.equal((await send("mobilize",{proof})).command.status,"failed");
+          simulator.nextOutcome="acknowledged";
+          // 9A permissions: viewers never; managers only with an explicit grant.
+          await send("mobilize",{auth:viewerAuth,proof:await reauth(viewerAuth),expected:403});
+          const managerProof=await reauth(managerAuth);
+          await send("mobilize",{auth:managerAuth,proof:managerProof,expected:403});
+          await send("mobilize",{auth:managerAuth,proof,expected:401});
+          const managers=(await request("/vehicle-security/manager-permissions",tenantAuth)).managers;
+          const manager=managers.find(entry=>entry.email===managerEmail);
+          await request("/vehicle-security/manager-permissions/"+manager.userId,{...managerAuth,method:"PUT",body:{allowed:true},expected:403});
+          await request("/vehicle-security/manager-permissions/"+manager.userId,{...tenantAuth,method:"PUT",body:{allowed:true}});
+          assert.equal((await send("mobilize",{auth:managerAuth,proof:managerProof})).command.status,"acknowledged");
+          await request("/vehicle-security/manager-permissions/"+manager.userId,{...tenantAuth,method:"PUT",body:{allowed:false}});
+          // Tenant isolation and audit.
+          await request(commandsPath,{...personalAuth,expected:404});
+          await send("mobilize",{auth:personalAuth,proof:await reauth(personalAuth),expected:404});
+          const events=(await pool.query("SELECT event,count(*)::integer AS count FROM vehicle_command_events WHERE tenant_id=$1 GROUP BY event",[business.id])).rows;
+          const count=name=>events.find(row=>row.event===name)?.count??0;
+          assert.deepEqual(["requested","rejected","acknowledged","confirmed","unknown","failed"].map(count),[11,7,3,1,1,1]);
+          assert.equal(count("permission_changed"),2);
+        } finally {
+          if(previousMode===undefined) delete process.env.VEHICLE_COMMANDS_MODE; else process.env.VEHICLE_COMMANDS_MODE=previousMode;
+          simulator.nextOutcome="acknowledged";
+          deviceFixture=[];
+        }
+
+        // ---- VEH-ICON-01: suggestion, authorized override and tenant scope.
+        await db("UPDATE vehicles SET make='Toyota',model='Hilux Revo' WHERE id=$1 RETURNING id",[customerVehicle.id]);
+        const icons=async(auth=viewerAuth)=>(await request("/vehicles/map-icons",auth)).vehicles.find(row=>row.vehicleId===String(customerVehicle.id));
+        assert.deepEqual(await icons(),{vehicleId:String(customerVehicle.id),category:null,override:null,suggested:"pickup",icon:"pickup"});
+        const iconPath=vehiclePath+"/map-icon";
+        await request(iconPath,{...viewerAuth,method:"PUT",body:{category:"truck"},expected:403});
+        await request(iconPath,{...tenantAuth,method:"PUT",body:{category:"spaceship"},expected:400});
+        await request(iconPath,{...personalAuth,method:"PUT",body:{category:"truck"},expected:404});
+        assert.equal((await request(iconPath,{...managerAuth,method:"PUT",body:{category:"truck"}})).icon,"truck");
+        assert.equal((await request(iconPath,{...tenantAuth,method:"PUT",body:{category:"truck",icon:"van"}})).icon,"van");
+        assert.equal((await icons()).icon,"van");
+        assert.equal((await request("/vehicles/map-icons",personalAuth)).vehicles.some(row=>row.vehicleId===String(customerVehicle.id)),false);
+        assert.equal((await request(iconPath,{...tenantAuth,method:"PUT",body:{}})).icon,"pickup");
+      } finally {
+        positionFixture=async()=>[];
+        await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
+      }
+    });
     await t.test("active incidents open on fresh evidence, survive acknowledgement and clear on corresponding evidence",async()=>{
       const {runBatch}=require("../src/services/alert-worker");
       const previousForwardToken=process.env.ALERT_FORWARD_TOKEN;
@@ -736,7 +938,14 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const register=body=>request("/vehicles/devices/register",{...tenantAuth,body,expected:202});
       await request("/vehicles/devices/register",{...viewerAuth,body:{name:"Read only",uniqueId:"never-created"},expected:403});
       const first=await register({name:"Customer GPS",uniqueId:"customer-gps-1"});
-      await request("/vehicles/devices/register",{...personalAuth,body:{name:"Duplicate",uniqueId:"CUSTOMER-GPS-1"},expected:409});
+      // PO Decision 2: managers, viewers and Personal Customers cannot register new GPS identities.
+      for(const auth of [personalAuth,managerAuth]) {
+        await request("/vehicles/devices/register",{...auth,body:{name:"Not permitted",uniqueId:"never-created-2"},expected:403});
+        await request(vehiclePath+"/gps-identifier",{...auth,body:{name:"Not permitted",uniqueId:"never-created-3"},expected:403});
+        await request(`/vehicles/devices/${first.id}/retry`,{...auth,body:{},expected:403});
+      }
+      assert.equal((await db("SELECT count(*)::integer AS count FROM gps_devices WHERE unique_identifier LIKE 'never-created%'")).count,0);
+      await request("/vehicles/devices/register",{...tenantAuth,body:{name:"Duplicate",uniqueId:"CUSTOMER-GPS-1"},expected:409});
       await queue.processNext(traccar);
       const ready=await db("SELECT traccar_device_id,provisioning_status FROM gps_devices WHERE id=$1",[first.id]);
       assert.equal(ready.provisioning_status,"provisioned");
