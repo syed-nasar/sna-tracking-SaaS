@@ -14,7 +14,8 @@ const schemaCheck = `
            ('trip_classifications','category'),('trip_classifications','revision'),
            ('trip_classification_audit','previous'),
            ('gps_devices','verified_max_report_interval_seconds'),('gps_devices','cadence_effective_from'),
-           ('alert_incidents','condition_key'),('alert_incidents','evidence_at'),('alert_incident_audit','action')
+           ('alert_incidents','condition_key'),('alert_incidents','evidence_at'),('alert_incident_audit','action'),
+           ('tenants','location_sharing_managers'),('location_shares','token_hash'),('location_share_audit','action')
   )
   SELECT table_name || '.' || column_name AS missing FROM required_columns r
   WHERE NOT EXISTS (
@@ -42,7 +43,7 @@ async function run() {
     if (rows.length) {
       console.error("Database schema is missing application prerequisites:");
       for (const { missing } of rows) console.error(`  - ${missing}`);
-      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 024.");
+      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 025.");
       process.exitCode = 1;
     } else {
       console.log("Application database prerequisites verified.");

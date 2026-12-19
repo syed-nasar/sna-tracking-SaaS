@@ -45,6 +45,7 @@ const BillingPage = lazy(() => import("./pages/billing/BillingPage"));
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const InvitationAcceptance = lazy(() => import("./pages/InvitationAcceptance"));
+const PublicSharePage = lazy(() => import("./pages/PublicSharePage"));
 
 function DeferredPage({ children }) {
   return <Suspense fallback={<main className="p-4 sm:p-7"><StateNotice loading>Loading page…</StateNotice></main>}>
@@ -93,6 +94,7 @@ export default function App() {
         <Route path="/r/:brandSlug/reseller/login" element={<DeferredPage><LoginPage key="branded-reseller-login" type="reseller" /></DeferredPage>} />
         <Route path="/r/:brandSlug/accept-invitation" element={<DeferredPage><InvitationAcceptance key="branded-acceptance" /></DeferredPage>} />
         <Route path="/r/:brandSlug/activate-admin" element={<DeferredPage><InvitationAcceptance key="reseller-acceptance" reseller /></DeferredPage>} />
+        <Route path="/share" element={<DeferredPage><PublicSharePage /></DeferredPage>} />
         <Route path="/reseller/login" element={<DeferredPage><LoginPage key="reseller-login" type="reseller" /></DeferredPage>} />
         <Route element={<ProtectedRoute type="reseller" />}>
           {resellerGroups.flatMap(({ items }) => items).map(({ to }) =>

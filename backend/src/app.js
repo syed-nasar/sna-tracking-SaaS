@@ -15,6 +15,7 @@ const vehicleRoutes = require("./routes/vehicle.routes");
 const vehicleReports = require("./routes/vehicle-reports.routes");
 const resellerRoutes = require("./routes/resellers.routes");
 const vehicleImageRoutes = require("./routes/vehicle-image.routes");
+const locationSharingRoutes = require("./routes/location-sharing.routes");
 
 const userRoutes = require("./routes/user.routes");
 const fleetRoutes = require("./routes/fleet.routes");
@@ -68,6 +69,8 @@ app.use("/api/platform/billing", billingRoutes.platform);
 // Vehicle image routes are mounted before
 // the existing vehicle routes.
 app.use("/api/vehicles", vehicleImageRoutes);
+app.use("/api/vehicles", locationSharingRoutes.tenant);
+app.use("/api/public/location-shares", locationSharingRoutes.publicApi);
 
 app.use("/api/vehicles", vehicleRoutes);
 app.use("/api/reports", vehicleReports);
