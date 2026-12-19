@@ -39,6 +39,59 @@ Migration 023 adds three nullable reporting-cadence evidence columns to `gps_dev
 
 Migration 024 adds `alert_incidents` and `alert_incident_audit`. It rewrites no existing alert, state or event rows and needs no backfill: incidents begin with the next forwarded evidence the alert worker processes. A unique partial index allows one open incident per vehicle installation, rule and condition. Apply it before launching the new backend. The alert worker and the incident routes use these tables, so an unmigrated database fails the preflight. An application rollback can retain the tables; recorded alerts, notifications and cooldowns do not depend on them.
 
+## Migrations 025–027 (Batch C)
+
+**Status: applied to the office development database on 19 December 2026** under the Product Owner authorization for 025–027 only (record below). Other environments have not been upgraded. Never apply them to AWS from this procedure.
+
+| File | Adds | Rewrites existing rows |
+|---|---|---|
+| `025_location_sharing.sql` | `tenants.location_sharing_managers` (default false), `location_shares`, `location_share_audit` | No |
+| `026_vehicle_commands.sql` | `users.vehicle_command_permission` (default false), `gps_device_immobilizer_compatibility`, `vehicle_commands`, `vehicle_command_events`, index `vehicle_commands_in_progress_idx` | No |
+| `027_vehicle_map_icons.sql` | `vehicle_map_icons` | No |
+
+None needs a backfill. Defaults keep manager sharing and manager commands off, and no device has verified immobilizer compatibility, so every command request is rejected until a Platform administrator records evidence.
+
+**Consequence of not applying them** (any other database). The preflight (`npm run db:check`, which runs before `npm start` and `npm run dev`) requires the 025–027 objects, so a fresh start stops and lists them. A nodemon process that is already running reloads without the preflight; existing pages keep working, and only the new sharing, command and icon endpoints fail.
+
+**Procedure, once authorized.**
+1. Verify the target as in step 1 above. On a consistent schema through 024, confirm that `public.location_shares`, `public.vehicle_commands` and `public.vehicle_map_icons` are absent.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above.
+3. Apply the migrations:
+
+```powershell
+psql -X -h 127.0.0.1 -p 5433 -U sna_fleet_app -d sna_fleet -v ON_ERROR_STOP=1 -f backend/database/025_location_sharing.sql
+if ($LASTEXITCODE) { throw 'Migration 025 failed. Review before proceeding.' }
+psql -X -h 127.0.0.1 -p 5433 -U sna_fleet_app -d sna_fleet -v ON_ERROR_STOP=1 -f backend/database/026_vehicle_commands.sql
+if ($LASTEXITCODE) { throw 'Migration 026 failed. Review before proceeding.' }
+psql -X -h 127.0.0.1 -p 5433 -U sna_fleet_app -d sna_fleet -v ON_ERROR_STOP=1 -f backend/database/027_vehicle_map_icons.sql
+if ($LASTEXITCODE) { throw 'Migration 027 failed. Review before proceeding.' }
+```
+
+4. Run `npm run db:check` and compare record counts against the backup.
+
+Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value enables anything, and there is no transmission path. An application-only rollback can retain all three migrations, but dropping them discards sharing and command audit history.
+
+## Office application of 025–027 on 19 December 2026
+
+Authorized by the Product Owner for the office development database only. Further persistent migrations need separate authorization.
+
+- Target verified before writes: database `sna_fleet`, role `sna_fleet_app`, 127.0.0.1:5433, PostgreSQL 16.1, server binary `D:\Tools\PostgreSQL\16\bin\postgres.exe`. All 019–024 objects were present and none of the 025–027 objects.
+- Safety review: each file is a single transaction. The only changes to existing tables are `tenants.location_sharing_managers` and `users.vehicle_command_permission`, both `BOOLEAN NOT NULL DEFAULT false` (a constant default, so no table rewrite). No updates or deletes.
+- Backup: `D:\Excluded\CRM\sna-fleet\SNA-Database-Backups\sna_fleet_before_025-027_20261219-154756.backup`, outside the repository.
+  - Size and hash: 246,615 bytes, SHA-256 `4DC96D19BB961531E2543A2A9921D0947180263C60D9B9648014CB4926DA545E`.
+  - Contents: 500 archive entries, 60 of them table data.
+  - Verified by restoring into a scratch cluster on port 55497; all 17 counted tables matched. The scratch cluster was then stopped and deleted.
+- Applied once each, in order, with `ON_ERROR_STOP`. First 16 hex characters of each SHA-256:
+  - 025 `5A28179F52988AA3`
+  - 026 `433A76681E79C81F`
+  - 027 `A27D3734C29B342F`
+- Afterwards:
+  - The preflight passed.
+  - Counts before and after were identical: alert_events 6, alert_incidents 0, alert_rules 3, alert_state 5, billing_invoices 0, billing_subscriptions 0, driver_assignments 0, drivers 0, fuel_purchases 0, gps_device_events 25, gps_devices 8, sim_cards 0, tenants 10, trip_classifications 0, users 13, vehicle_completed_installations 0, vehicles 7.
+  - Controlled restart: the running nodemon reloaded the backend after `server.js` was touched; the new child process started at 15:48. Health returned 200.
+  - Read-only authenticated checks on port 3000 returned 200 for the existing endpoints and for connectivity, map icons, sharing policy, manager permissions, vehicle shares and vehicle commands. Daily summary and fuel returned 400 because they require a date parameter, the same as the 021–024 baseline.
+- Logs: `office-migration-025-027-log.txt` and `post-migration-025-027-api-checks.txt` in the backup folder.
+- Recovery: as for 021–024 below. A restore discards writes made after 15:47 on 19 December 2026.
 ## Office application of 021–024 on 19 December 2026
 
 Authorized by the Product Owner for the office development database only. It does not apply to AWS or any other environment.

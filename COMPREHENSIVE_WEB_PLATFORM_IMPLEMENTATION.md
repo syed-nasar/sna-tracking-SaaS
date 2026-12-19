@@ -22,6 +22,7 @@ The Product Owner approved checkpoint one. Commit a59e3507af036f6d24f8c9f9bf5637
 | E | Security, reliability and performance | Protect tenant scope and image ownership. Establish trusted proxy hops, direct-access behavior and test evidence before deployment. Measure representative performance before significant changes. |
 | F | Local deployment and recovery | Work from the sanitized bundle. AWS-DEP-05/06 retain their reuse blockers. Email sender/domain, actual on-host execution, tracker ingress and cloud resources require separate authorization. |
 | G | Consolidated verification | Reuse valid scoped evidence. Verify new affected paths with isolated fixtures and prepare owner acceptance only for completed workflows. Physical tracker and external email acceptance stay separate. |
+| DEMO-READY-01 | Product familiarization and client demo readiness | After Batch G closes and before Step 43.7. Guided walkthrough for all six roles, exact login paths, realistic demo data, benefits and objection handling, 5/20/60-minute scripts, and explicit labelling of functional, simulated, deferred and externally dependent capabilities. Not a regression cycle. Mobile extension after Step 43.7. [Register](MASTER_PENDING_ITEMS_REGISTER.md#requirements-registered-19-december-2026). |
 
 ## Checkpoint on 19 December 2026
 
@@ -808,3 +809,71 @@ Seven classes; no batch is classified as a whole. "PO" means Product Owner. Each
 4. Then run Batch G consolidated verification across the approved scope.
 
 Billing quantity, sharing, catalog licensing, AWS and native work keep their existing gates.
+
+## Batch C implementation (19 December 2026)
+
+Local and uncommitted. Starting checkpoint: HEAD and origin/main `d7c7ba1`, register 168 rows, office database at migration 024, backend health and schema preflight passing. The nine Product Owner decisions are recorded in the [register](MASTER_PENDING_ITEMS_REGISTER.md#product-owner-decisions-of-19-december-2026-batch-c).
+
+### Delivered
+
+- **Decision 2, GPS registration (UVW-02).** `requireGpsRegistration` limits register, correct and retry to Business Tenant Administrators. Managers, viewers and Personal customers get 403. The workspace hides those actions and explains why.
+- **Decision 3, SIM read access.** `requireSimRead` limits tenant SIM details to business administrators and managers. Viewers and Personal customers get 403, and the devices page hides the SIM section for them. Values stay masked.
+- **Decision 5, secure live sharing (FLT-10, FLT-31, FLT-33, FLT-34; partial FLT-24).**
+  - Migration 025 and the `location-sharing` service and routes.
+  - Tokens are 32 random bytes; only a SHA-256 digest is stored. The token is shown once and travels in the URL fragment.
+  - Expiry is a preset or custom duration from 5 minutes to 7 days, enforced by a constraint and on every read.
+  - Optional scrypt PIN: a 15-minute lock after five failures, and signed 30-minute access grants bound to the link revision.
+  - Limits: 10 active links per vehicle and 200 per tenant; per-user write and per-IP public rate limits; `no-store` and `no-referrer`.
+  - Revocation is immediate. Every create, revoke, PIN lock and policy change is audited.
+  - Restricted projection with live, last-known or unavailable freshness.
+  - Manager sharing is a tenant policy toggle. Viewers are prohibited.
+  - UI: workspace Location Sharing section, public `/share` page, and the policy control in User Management.
+- **Decision 9, vehicle security (VEH-IMMOB-01), simulated only.**
+  - Migration 026 and the `vehicle-commands` service and routes. Mode `disabled` by default; `simulated` is the only other mode, and no transmission path exists.
+  - Authorization and confirmation: an explicit manager grant, a typed vehicle-name confirmation, and a bcrypt password reauthentication returning a 5-minute HMAC proof.
+  - Abuse and duplicate protection: rate limiting, an idempotency key stable per dialog, and a unique index allowing one command in progress per vehicle.
+  - Fail-closed safety checks against verified compatibility and fresh telemetry, with no queueing.
+  - Seven-state lifecycle; acknowledgement is never presented as confirmation, and the outcome becomes unknown after 120 s.
+  - Platform compatibility-evidence form; workspace Vehicle Security section; manager grants in User Management.
+- **VEH-ICON-01 (Decision 8 icon catalog).**
+  - Migration 027 and the `vehicle-map-icons` routes.
+  - Ten original icons with provenance recorded in `vehicle-icon-catalog.js`.
+  - Suggestion from make and model; authorized override in the workspace overview.
+  - Heading-rotated Live Tracking markers that keep the status colour.
+- **Design rule.** All new data is in new tables or new columns on core tables, so existing queries are unchanged and existing pages keep working on an unmigrated database. The new features themselves need 025–027.
+
+### Not delivered in Batch C (remaining, not partial credit)
+
+| Item | Status |
+|---|---|
+| Decision 1 billing (UVW-10) | Reconciled only. Invoices bill a tenant plan base plus installed GPS devices beyond the included count. Per-device tracking subscriptions with explicit activation, suspension and cancellation are not implemented, and installation and archival still change billing implicitly. The change needs a migration to the billing ledger and its own verification (Step 43.5.4.11). |
+| Decision 3 SIM write for tenant administrators; reseller SIM scope | Not implemented. Editable fields need definition. |
+| Decision 4 reseller authority (VEH-ON-BEHALF-01) | Not implemented. Includes Platform and Reseller sharing and commands. |
+| Decision 6 import (MIG-01/02/04) | Not implemented. |
+| Decision 7 global search for Tenant and Reseller (FLT-11) | Not implemented. Existing Platform search unchanged. |
+| Decision 8 image provenance records (IMG-CATALOG-01) | Not implemented. |
+| VEH-ICON-01 in playback and lists | Not implemented. |
+| VEH-IMMOB-01 customer notification, recovery procedures, Traccar transmission, hardware verification | Not implemented. Delivery and real commands are restricted. |
+| FLT-24 Live Tracking shortcut; FLT-32 trip-based expiry | Not implemented. |
+| UVW-13 guided onboarding; UVW-14 SIM and diagnostics panels; GPS-TRACE-01 mock diagnostics | Not implemented. |
+| GPS-MOTION-01, geocoding caching review | Not started. No defect was reproduced or invented. |
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Frontend unit (`node --test "test/*.test.js"`) | 42 tests (37 existing, 5 new), 0 failed, 0 skipped |
+| Backend unit | 53 tests: 49 passed, 0 failed, 4 skipped (the integration and browser suites skip without their environment) |
+| Disposable PostgreSQL 16 HTTP integration (migrations 001–024, a seeded pre-existing vehicle and event, preflight failing as expected, then 025–027 applied, preflight passing and the seeded records preserved) | 12 passed, 0 failed, 0 skipped. Covers Decisions 2, 3, 5 and 9, icons and tenant isolation |
+| ESLint and Vite production build | Clean |
+| Chrome default scenario | Passed |
+| Chrome Batch C scenario | Passed. Light and Dark at 1440, 768 and 390 px; screenshots in the evidence folder |
+| Chrome scenario sweep, 22 environment-gated scenarios | 19 passed, 3 failed |
+
+The three failures are `STEP435_CUSTOMER_VISUAL`, `STEP435_MAP_VISUAL` and `STEP435_TRACKING_VISUAL`. All three fail identically against a build of the committed HEAD `d7c7ba1`, so they predate Batch C: the fixtures drifted and need repair in Batch G. Evidence is in `D:/Excluded/CRM/sna-fleet/web-batch-c-20261219` (outside the repository). There is no hardware, provider, production or real-delivery verification.
+
+A browser defect was found and fixed during verification. A wrong password during reauthentication signed the user out, because the global handler treats a 401 as session expiry. The command requests now use the existing `handleSessionError` opt-out.
+
+### Database
+
+Migrations 025, 026 and 027 were verified on disposable PostgreSQL. Under the Product Owner's separate authorization they were then applied once each to the office development database, after a verified backup. Counts were preserved, the preflight passed, the backend was restarted and the new endpoints answered. See [Local database upgrade](LOCAL_DATABASE_UPGRADE.md#office-application-of-025027-on-19-december-2026). No other environment was changed.
