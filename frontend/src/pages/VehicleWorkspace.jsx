@@ -12,8 +12,9 @@ import { Timeline } from "./AlertsPage";
 import VehicleCapacity from "../components/VehicleCapacity";
 import WorkspaceGps, {InstallationHistory} from "./WorkspaceGps";
 import WorkspaceSharing from "./WorkspaceSharing";
+import WorkspaceSecurity from "./WorkspaceSecurity";
 
-const sections = {overview:"Overview", tracking:"Live Tracking", playback:"Trips & Playback", gps:"GPS Device", history:"Installation History", alerts:"Alerts", sharing:"Location Sharing"};
+const sections = {overview:"Overview", tracking:"Live Tracking", playback:"Trips & Playback", gps:"GPS Device", history:"Installation History", alerts:"Alerts", sharing:"Location Sharing", security:"Vehicle Security"};
 
 export default function VehicleWorkspace({ vehicle, location, setLocation, actions, onAdd, onSaved }) {
   const { session } = useAuth();
@@ -22,7 +23,7 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
   const [confirm,setConfirm]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const visibleSections=Object.entries(sections).filter(([key])=>!archived || !["gps","tracking","sharing"].includes(key));
+  const visibleSections=Object.entries(sections).filter(([key])=>!archived || !["gps","tracking","sharing","security"].includes(key));
   const requested = location.get("section");
   const current = visibleSections.some(([key])=>key===requested) ? requested : "overview";
   async function archive() {
@@ -78,5 +79,6 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
     {current === "history" && <InstallationHistory vehicleId={vehicle.id} />}
     {current === "alerts" && <Timeline vehicleId={vehicle.id} />}
     {current === "sharing" && <WorkspaceSharing vehicle={vehicle} />}
+    {current === "security" && <WorkspaceSecurity vehicle={vehicle} />}
   </section>;
 }

@@ -291,6 +291,39 @@ router.put("/inventory/:id/cadence", handle(async (req, res) => {
   res.json(device);
 }));
 
+// VEH-IMMOB-01: record or clear verified tracker and immobilizer compatibility from installation evidence.
+// Without it every remote command is rejected. Recording it never enables real command transmission.
+const immobilizerOf = async (db, id) => (await db.query(`SELECT verified_at AS "verifiedAt", evidence
+  FROM gps_device_immobilizer_compatibility WHERE device_id=$1`, [id])).rows[0] ?? null;
+router.get("/inventory/:id/immobilizer", handle(async (req, res) => {
+  const id = identifier(req.params.id);
+  if (!(await pool.query("SELECT 1 FROM gps_devices WHERE id=$1", [id])).rowCount) fail(404, "GPS device not found.");
+  res.json({ compatibility: await immobilizerOf(pool, id) });
+}));
+router.put("/inventory/:id/immobilizer", handle(async (req, res) => {
+  const id = identifier(req.params.id);
+  const body = req.body;
+  if (!validBody(body, ["evidence"])) fail(400, "Invalid immobilizer fields.");
+  const evidence = body.evidence === null ? null : typeof body.evidence === "string" ? body.evidence.trim() : "";
+  if (evidence !== null && (evidence.length < 10 || evidence.length > 500 || evidence.includes("\0"))) {
+    fail(400, "Provide 10 to 500 characters of installation and compatibility evidence, or clear it.");
+  }
+  const compatibility = await transaction(async (client) => {
+    if (!(await client.query("SELECT 1 FROM gps_devices WHERE id=$1 FOR UPDATE", [id])).rowCount) fail(404, "GPS device not found.");
+    const previous = await immobilizerOf(client, id);
+    if (evidence === null) await client.query("DELETE FROM gps_device_immobilizer_compatibility WHERE device_id=$1", [id]);
+    else await client.query(`INSERT INTO gps_device_immobilizer_compatibility(device_id,evidence) VALUES($1,$2)
+      ON CONFLICT (device_id) DO UPDATE SET evidence=excluded.evidence,verified_at=clock_timestamp()`, [id, evidence]);
+    await event(client, id, "edited", req.platformAuth, {
+      fields: ["immobilizerCompatibility"],
+      previous: previous && { ...previous, verifiedAt: new Date(previous.verifiedAt).toISOString() },
+      next: evidence == null ? null : { evidence },
+    });
+    return immobilizerOf(client, id);
+  });
+  res.json({ compatibility });
+}));
+
 async function requestProvisioning(req, mode, action, requestedId = null) {
   const id = identifier(req.params.id);
   return transaction(async (client) => {

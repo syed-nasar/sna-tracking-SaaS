@@ -203,6 +203,37 @@ function CadenceEvidence({ device, busy, mutate }) {
   </form>;
 }
 
+// VEH-IMMOB-01: installation evidence that this tracker and its immobilizer relay are compatible.
+// Without it every remote command is rejected. Recording it never enables real command transmission.
+function ImmobilizerEvidence({ url, revision, busy, mutate }) {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    platformApi.get(`${url}/immobilizer`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setState(data); })
+      .catch(() => { if (!controller.signal.aborted) setState({ unavailable: true }); });
+    return () => controller.abort();
+  }, [url, revision]);
+  if (!state) return null;
+  if (state.unavailable) return <p className="border-t border-line pt-4 text-sm text-muted">Immobilizer compatibility is unavailable.</p>;
+  const recorded = state.compatibility;
+  return <form className="space-y-2 border-t border-line pt-4" aria-label="Immobilizer compatibility evidence" onSubmit={(event) => {
+    event.preventDefault();
+    void mutate("put", "/immobilizer", { evidence: new FormData(event.currentTarget).get("evidence") });
+  }}>
+    <h3 className="font-semibold">Immobilizer Compatibility</h3>
+    <p className="text-sm text-muted">{recorded ? `Verified ${date(recorded.verifiedAt)}.`
+      : "Not verified. Customers cannot request immobilization or mobilization for a vehicle using this device."}</p>
+    <label className="block space-y-1">Installation and compatibility evidence
+      <textarea className={input} name="evidence" minLength={10} maxLength={500} required defaultValue={recorded?.evidence ?? ""} />
+    </label>
+    <p className="text-sm text-muted">Record only a relay installation and command behaviour verified on this hardware. Real command transmission remains disabled in this release.</p>
+    <div className="flex flex-wrap gap-2">
+      <button className={action} disabled={busy}>Record Compatibility</button>
+      {recorded && <button type="button" className={action} disabled={busy} onClick={() => mutate("put", "/immobilizer", { evidence: null })}>Clear Compatibility</button>}
+    </div>
+  </form>;
+}
 function DeviceDetails({ id, onClose, onChanged }) {
   const [device, setDevice] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -264,6 +295,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
         "/installation":data?.vehicleId?"GPS device installed successfully.":"GPS device removed from vehicle.",
         "/lifecycle":"Inventory lifecycle updated successfully.",
         "/cadence":data?.maxReportIntervalSeconds===null?"Reporting cadence evidence cleared.":"Reporting cadence evidence recorded.",
+        "/immobilizer":data?.evidence===null?"Immobilizer compatibility cleared.":"Immobilizer compatibility recorded.",
       };
       setNotice(notices[suffix]??"GPS device details updated successfully.");
       return true;
@@ -333,6 +365,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
           </section>
           <DeviceForm key={`form-${revision}`} device={device} busy={busy} onSave={(data) => mutate("patch", "", data)} />
           <CadenceEvidence key={`cadence-${revision}`} device={device} busy={busy} mutate={mutate} />
+          <ImmobilizerEvidence key={`immobilizer-${revision}`} url={url} revision={revision} busy={busy} mutate={mutate} />
           {(!device.traccarDeviceId || !device.identifierVerified) && !provisioningActive(device.provisioningStatus) && !["retired", "faulty"].includes(device.lifecycleStatus) && (
             <form className="space-y-2 border-t border-line pt-4" onSubmit={(event) => {
               event.preventDefault();

@@ -16,6 +16,7 @@ const vehicleReports = require("./routes/vehicle-reports.routes");
 const resellerRoutes = require("./routes/resellers.routes");
 const vehicleImageRoutes = require("./routes/vehicle-image.routes");
 const locationSharingRoutes = require("./routes/location-sharing.routes");
+const vehicleCommandRoutes = require("./routes/vehicle-commands.routes");
 
 const userRoutes = require("./routes/user.routes");
 const fleetRoutes = require("./routes/fleet.routes");
@@ -71,6 +72,8 @@ app.use("/api/platform/billing", billingRoutes.platform);
 app.use("/api/vehicles", vehicleImageRoutes);
 app.use("/api/vehicles", locationSharingRoutes.tenant);
 app.use("/api/public/location-shares", locationSharingRoutes.publicApi);
+app.use("/api/vehicles", vehicleCommandRoutes.vehicles);
+app.use("/api/vehicle-security", vehicleCommandRoutes.security);
 
 app.use("/api/vehicles", vehicleRoutes);
 app.use("/api/reports", vehicleReports);

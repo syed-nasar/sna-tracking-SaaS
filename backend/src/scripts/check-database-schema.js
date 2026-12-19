@@ -15,7 +15,9 @@ const schemaCheck = `
            ('trip_classification_audit','previous'),
            ('gps_devices','verified_max_report_interval_seconds'),('gps_devices','cadence_effective_from'),
            ('alert_incidents','condition_key'),('alert_incidents','evidence_at'),('alert_incident_audit','action'),
-           ('tenants','location_sharing_managers'),('location_shares','token_hash'),('location_share_audit','action')
+           ('tenants','location_sharing_managers'),('location_shares','token_hash'),('location_share_audit','action'),
+           ('users','vehicle_command_permission'),('vehicle_commands','status'),('vehicle_command_events','event'),
+           ('gps_device_immobilizer_compatibility','evidence')
   )
   SELECT table_name || '.' || column_name AS missing FROM required_columns r
   WHERE NOT EXISTS (
@@ -24,7 +26,7 @@ const schemaCheck = `
       AND attname=r.column_name AND attnum>0 AND NOT attisdropped
   )
   UNION ALL
-  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx'),('fuel_purchases_tenant_date_idx'),('fuel_purchases_vehicle_idx'),('trip_classifications_vehicle_idx'),('alert_incidents_open_idx')) required(name)
+  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx'),('fuel_purchases_tenant_date_idx'),('fuel_purchases_vehicle_idx'),('trip_classifications_vehicle_idx'),('alert_incidents_open_idx'),('vehicle_commands_in_progress_idx')) required(name)
   WHERE NOT EXISTS (
     SELECT 1 FROM pg_index
     WHERE indexrelid=to_regclass('public.' || required.name) AND indisvalid
@@ -43,7 +45,7 @@ async function run() {
     if (rows.length) {
       console.error("Database schema is missing application prerequisites:");
       for (const { missing } of rows) console.error(`  - ${missing}`);
-      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 025.");
+      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 026.");
       process.exitCode = 1;
     } else {
       console.log("Application database prerequisites verified.");

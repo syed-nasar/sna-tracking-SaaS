@@ -1,5 +1,6 @@
 import { Button, Modal, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
+import VehicleSafetySettings from "../components/VehicleSafetySettings";
 import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
@@ -180,6 +181,7 @@ function UserManagement({ profile }) {
                 })}
               </ul>
             </section>
+            <VehicleSafetySettings panelClass={panelClass} usersKey={users.map(user => `${user.id}:${user.role}:${user.isActive}`).join(",")} />
           </>
         )}
       </main>
