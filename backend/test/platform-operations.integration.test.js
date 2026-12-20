@@ -487,6 +487,92 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     await assert.rejects(pool.query("UPDATE tracking_subscription_events SET reason='rewritten' WHERE subscription_id=$1",[s1.id]),{code:"23514"});
   });
 
+  // Batch C C1 (migration 035): service terms, renewal, derived expiry, and the owner-controlled bulk transition.
+  await t.test("C1: subscription term, renewal, expiry and bulk transition with preview, idempotency and no backdating",async()=>{
+    const root="/platform/billing",tracking=root+"/tracking-subscriptions",transitions=tracking+"/transitions";
+    const dates=await one(`SELECT d::text AS day,(d-1)::text AS yesterday,(d+30)::text AS later,(d+367)::text AS far,(d-60)::text AS old
+      FROM (SELECT (now() AT TIME ZONE 'UTC')::date AS d) x`);
+    const fleet=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Transition Fleet','transition-fleet','business') RETURNING id");
+    const device=async(n,installed=true,owner=fleet.id)=>{
+      const row=await one(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,status,lifecycle_status) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+        installed?[7400+n,"transition-"+n,owner,"assigned","installed"]:[null,"transition-"+n,null,"available","available"]);
+      if(installed)await one("INSERT INTO vehicles(tenant_id,traccar_device_id,name,gps_installed_at) VALUES ($1,$2,$3,now()) RETURNING id",[owner,7400+n,"Transition "+n]);
+      return row;
+    };
+    const d1=await device(1),d2=await device(2),d3=await device(3),spare=await device(4,false),foreign=await device(5,true,tenant.id);
+    const base={tenantId:fleet.id,startsOn:dates.day,reason:"Owner approved transition of installed trackers"};
+    // Explicit effective date only: never before today, never further than a year ahead.
+    await request(transitions+"/preview","POST",{tenantId:fleet.id,reason:"No date"},400);
+    await request(transitions+"/preview","POST",{...base,startsOn:dates.yesterday},400);
+    await request(transitions+"/preview","POST",{...base,startsOn:dates.far},400);
+    await request(transitions+"/preview","POST",{...base,termEndsOn:dates.yesterday},400);
+    const reserved=await one(`INSERT INTO gps_devices(unique_identifier,tenant_id,status,lifecycle_status) VALUES ('transition-reserved',$1,'assigned','reserved') RETURNING id`,[fleet.id]);
+    const selected=await request(transitions+"/preview","POST",{...base,deviceIds:[d1.id,d1.id,reserved.id,spare.id,foreign.id]},200);
+    assert.deepEqual(selected.eligible.map(row=>row.deviceId),[d1.id]);
+    // Unallocated stock and other customers' devices are reported identically, without details.
+    assert.deepEqual(selected.rejected.map(row=>row.reason),["duplicate","not_installed","not_found","not_found"]);
+    const unpriced=await request(transitions+"/preview","POST",base,200);
+    assert.equal(unpriced.eligible.length,3);
+    assert.match(unpriced.billing.warning,/no current SNA billing plan/);
+    // Previews write nothing.
+    assert.equal((await one("SELECT count(*)::int AS n FROM tracking_subscriptions WHERE tenant_id=$1",[fleet.id])).n,0);
+    // Configured pricing (not hardcoded): one device included, PKR 3,000 per additional device per year.
+    const plan=await request(root+"/plans","POST",{code:"TRANSITION-ANNUAL",name:"Transition Annual",audience:"business"},201);
+    const version=await request(root+"/plans/"+plan.id+"/versions","POST",{
+      effectiveOn:dates.day,intervalMonths:12,currency:"PKR",basePrice:"1000.00",excessPrice:"3000.00",includedDevices:1,
+    },201);
+    const sub=await request(root+"/subscriptions","POST",{tenantId:fleet.id,startsOn:dates.day,planVersionId:version.id,renewalMode:"manual"},201);
+    await request(root+"/subscriptions/"+sub.id+"/status","PATCH",{action:"activate",reason:"Transition fixture"},200);
+    const preview=await request(transitions+"/preview","POST",base,200);
+    assert.deepEqual(preview.impact,{activeBefore:0,activeAfter:3,excessBefore:0,excessAfter:2,perPeriodDelta:"6000.00"});
+    assert.deepEqual([preview.billing.currency,preview.billing.includedDevices,preview.billing.firstAffectedPeriod.start],["PKR",1,dates.day]);
+    assert.match(preview.fingerprint,/^[0-9a-f]{64}$/);
+    const key="transition-key-0001";
+    await request(transitions,"POST",{...base,idempotencyKey:key},400);
+    await request(transitions,"POST",{...base,idempotencyKey:"short",fingerprint:preview.fingerprint},400);
+    await request(transitions,"POST",{...base,idempotencyKey:key,fingerprint:"0".repeat(64)},409);
+    assert.equal((await one("SELECT count(*)::int AS n FROM tracking_subscription_transitions WHERE tenant_id=$1",[fleet.id])).n,0);
+    const done=await request(transitions,"POST",{...base,idempotencyKey:key,fingerprint:preview.fingerprint},201);
+    assert.equal(done.replayed,false);
+    assert.deepEqual(done.created.map(row=>row.deviceId),[d1.id,d2.id,d3.id]);
+    // A retried submission returns the original result; the key cannot be reused for something else.
+    const replay=await request(transitions,"POST",{...base,idempotencyKey:key,fingerprint:preview.fingerprint},200);
+    assert.deepEqual([replay.replayed,replay.transitionId,replay.created.length],[true,done.transitionId,3]);
+    await request(transitions,"POST",{...base,reason:"Different reason",idempotencyKey:key,fingerprint:preview.fingerprint},409);
+    // No duplicates: the devices are no longer eligible.
+    const after=await request(transitions+"/preview","POST",base,200);
+    assert.equal(after.eligible.length,0);
+    await request(transitions,"POST",{...base,idempotencyKey:"transition-key-0002",fingerprint:after.fingerprint},409);
+    assert.equal((await one("SELECT count(*)::int AS n FROM tracking_subscriptions WHERE tenant_id=$1",[fleet.id])).n,3);
+    const events=await one(`SELECT count(*)::int AS n,count(*) FILTER (WHERE transition_id=$2)::int AS linked FROM tracking_subscription_events WHERE tenant_id=$1`,
+      [fleet.id,done.transitionId]);
+    assert.deepEqual([events.n,events.linked],[3,3]);
+    assert.ok((await one("SELECT count(*)::int AS n FROM billing_events WHERE action='tracking_transition_executed' AND resource_id=$1",[done.transitionId])).n===1);
+    assert.equal((await json(transitions+"?tenantId="+fleet.id)).data[0].device_count,3);
+    await assert.rejects(pool.query("UPDATE tracking_subscription_transitions SET reason='rewritten' WHERE id=$1",[done.transitionId]),{code:"23514"});
+    // Terms: renewal extends an unexpired term only; an open-ended subscription has no term to renew.
+    const [first]=done.created;
+    await request(`${tracking}/${first.subscriptionId}/renewal`,"POST",{termEndsOn:dates.later,reason:"No term"},409);
+    const d6=await device(6);
+    const termed=await request(tracking,"POST",{tenantId:fleet.id,deviceId:d6.id,startsOn:dates.day,termEndsOn:dates.day,reason:"One-day term"},201);
+    assert.deepEqual([termed.term_ends_on,termed.service_status],[dates.day,"active"]);
+    await request(`${tracking}/${termed.id}/renewal`,"POST",{termEndsOn:dates.day,reason:"Same day"},400);
+    const renewed=await request(`${tracking}/${termed.id}/renewal`,"POST",{termEndsOn:dates.later,reason:"Renewed for a month"},200);
+    assert.deepEqual([renewed.term_ends_on,renewed.events[0].action,renewed.events[0].term_ends_on],[dates.later,"renewed",dates.later]);
+    // Expiry is derived: after the term the subscription is not billable and can only be cancelled.
+    const d7=await device(7);
+    const expired=await one(`INSERT INTO tracking_subscriptions(tenant_id,device_id,vehicle_id,status,starts_on,term_ends_on)
+      SELECT $1,$2,v.id,'active',$3,$4 FROM vehicles v WHERE v.traccar_device_id=7407 RETURNING id`,[fleet.id,d7.id,dates.old,dates.yesterday]);
+    assert.equal((await json(`${tracking}/${expired.id}`)).service_status,"expired");
+    await request(`${tracking}/${expired.id}/renewal`,"POST",{termEndsOn:dates.later,reason:"Too late"},409);
+    await request(`${tracking}/${expired.id}/status`,"PATCH",{action:"suspend",reason:"Too late"},409);
+    const service=require("../src/services/tracking-subscriptions.service");
+    const billableToday=(await service.billable(pool,fleet.id,dates.day,dates.later)).map(row=>String(row.id));
+    assert.ok(!billableToday.includes(String(expired.id)));
+    assert.ok(billableToday.includes(String(termed.id)));
+    assert.equal((await request(`${tracking}/${expired.id}/status`,"PATCH",{action:"cancel",endsOn:dates.yesterday,reason:"Term ended"},200)).status,"cancelled");
+  });
+
   // Step 43.5.4.11: the original checklist was not recoverable from the repository. This matrix exercises every
   // billing write route with permitted and forbidden actors and states, and checks resulting state and audit.
   await t.test("Step 43.5.4.11 billing mutation matrix: actors, states, results and audit",async()=>{
@@ -496,7 +582,8 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     const writes=[["/plans","POST"],["/plans/1","PATCH"],["/plans/1/versions","POST"],["/licenses","POST"],["/licenses/1","PATCH"],
       ["/subscriptions","POST"],["/subscriptions/generate-due","POST"],["/subscriptions/1/status","PATCH"],["/subscriptions/1/schedule","PATCH"],
       ["/subscriptions/1/terms","POST"],["/subscriptions/1/invoices","POST"],["/tracking-subscriptions","POST"],["/tracking-subscriptions/1/status","PATCH"],
-      ["/tracking-subscriptions/1/replacement","POST"],["/tracking-subscriptions/1/transfer","POST"],["/invoices","POST"],["/invoices/1/lines","PATCH"],
+      ["/tracking-subscriptions/1/replacement","POST"],["/tracking-subscriptions/1/transfer","POST"],["/tracking-subscriptions/1/renewal","POST"],
+      ["/tracking-subscriptions/transitions/preview","POST"],["/tracking-subscriptions/transitions","POST"],["/invoices","POST"],["/invoices/1/lines","PATCH"],
       ["/invoices/1/finalize","POST"],["/invoices/1/void","POST"],["/invoices/1/payments","POST"],["/invoices/1/payments/1/reverse","POST"]];
     const before=(await one("SELECT count(*)::integer AS count FROM billing_events")).count;
     // Forbidden actors: no token, customer and reseller sessions, a tenant-audience token and a disabled Platform administrator.

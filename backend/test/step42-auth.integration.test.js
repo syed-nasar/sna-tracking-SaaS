@@ -1412,7 +1412,45 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.ok(Array.isArray(subscriptions.data));
       assert.equal(subscriptions.data.some(row=>"device_lifecycle" in row),false);
       await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions`,{...resellerA,expected:404});
-      await request(`/reseller/customers/${business.id}/tracking-subscriptions`,{...resellerA,method:"POST",body:{},expected:404});
+      // Batch C C2: lifecycle changes for an assigned customer, effective today, no terms or pricing, attributed to the reseller.
+      const subDay=(await db("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+      const subTracker=880000+Math.floor(Math.random()*90000);
+      const subDevice=await db(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,reseller_id,status,lifecycle_status)
+        VALUES($1,$2,$3,$4,'assigned','installed') RETURNING id::text AS id`,[subTracker,`sub-${nonce}`,business.id,a.id]);
+      await db("INSERT INTO vehicles(tenant_id,traccar_device_id,name,gps_installed_at) VALUES($1,$2,'Subscribed van',now()) RETURNING id",[business.id,subTracker]);
+      const moveTarget=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Subscription move target') RETURNING id::text AS id",[business.id]);
+      const subs=`/reseller/customers/${business.id}/tracking-subscriptions`;
+      const subBody={deviceId:subDevice.id,startsOn:subDay,reason:"Dealer activated tracking"};
+      assert.ok((await request(`${subs}/eligible-devices`,resellerA)).data.some(row=>String(row.id)===subDevice.id));
+      await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions/eligible-devices`,{...resellerA,expected:404});
+      await request(subs,{...resellerA,method:"POST",body:{},expected:400});
+      await request(subs,{...resellerB,method:"POST",body:subBody,expected:404});
+      await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions`,{...resellerA,method:"POST",body:subBody,expected:404});
+      await request(subs,{...resellerA,method:"POST",body:{...subBody,tenantId:String(otherBusiness.id)},expected:400});
+      await request(subs,{...resellerA,method:"POST",body:{...subBody,startsOn:"2020-01-01"},expected:400});
+      await request(subs,{...resellerA,method:"POST",body:{...subBody,termEndsOn:"2999-01-01"},expected:403});
+      await request(subs,{...tenantAuth,method:"POST",body:subBody,expected:401});
+      const subCreated=await request(subs,{...resellerA,method:"POST",body:subBody,expected:201});
+      assert.deepEqual([subCreated.status,"device_lifecycle" in subCreated,subCreated.events[0].actor_kind,"platform_admin_id" in subCreated.events[0]],
+        ["active",false,"reseller",false]);
+      await request(subs,{...resellerA,method:"POST",body:subBody,expected:409});
+      const subPath=`${subs}/${subCreated.id}`;
+      await request(subPath,{...resellerB,expected:404});
+      await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions/${subCreated.id}`,{...resellerA,expected:404});
+      await request(subPath+"/renewal",{...resellerA,method:"POST",body:{termEndsOn:"2999-01-01",reason:"Not permitted"},expected:404});
+      await request(subPath+"/status",{...resellerB,method:"PATCH",body:{action:"suspend",reason:"Foreign reseller"},expected:404});
+      assert.equal((await request(subPath+"/status",{...resellerA,method:"PATCH",body:{action:"suspend",reason:"Customer asked to pause"}})).status,"suspended");
+      assert.equal((await request(subPath+"/status",{...resellerA,method:"PATCH",body:{action:"resume",reason:"Customer resumed"}})).status,"active");
+      assert.equal((await request(subPath+"/transfer",{...resellerA,method:"POST",body:{vehicleId:moveTarget.id,reason:"Tracker moved"}})).vehicle_id,moveTarget.id);
+      await request(subPath+"/status",{...resellerA,method:"PATCH",body:{action:"cancel",endsOn:"2999-01-01",reason:"Future end"},expected:400});
+      assert.equal((await request(subPath+"/status",{...resellerA,method:"PATCH",body:{action:"cancel",reason:"Customer cancelled"}})).status,"cancelled");
+      const subTrail=(await pool.query(`SELECT action FROM reseller_audit WHERE reseller_id=$1 AND reseller_admin_id IS NOT NULL
+        AND action LIKE 'tracking.%' AND target_id=$2 ORDER BY id`,[a.id,subCreated.id])).rows.map(row=>row.action);
+      assert.deepEqual(subTrail,["tracking.activated","tracking.suspended","tracking.resumed","tracking.vehicle_transferred","tracking.cancelled"]);
+      const subEvents=await db(`SELECT count(*)::int AS n,count(*) FILTER (WHERE platform_admin_id IS NULL AND reseller_admin_id IS NOT NULL)::int AS reseller
+        FROM tracking_subscription_events WHERE subscription_id=$1`,[subCreated.id]);
+      assert.deepEqual([subEvents.n,subEvents.reseller],[5,5]);
+      assert.equal((await db("SELECT count(*)::int AS n FROM billing_events WHERE resource='tracking' AND resource_id=$1",[subCreated.id])).n,0);
       // Tracking access: read-only, scoped, and every view is attributed to the operator.
       const position=await request(`/reseller/vehicles/${customerVehicle.id}/position`,resellerA);
       assert.ok(position.position===null ? ["no_gps","no_fix","provider_unavailable"].includes(position.reason) : Number.isFinite(position.position.latitude));

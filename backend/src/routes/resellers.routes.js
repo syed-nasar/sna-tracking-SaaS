@@ -243,12 +243,46 @@ reseller.get("/inventory",run(async(req,res)=>{
     ORDER BY d.id DESC LIMIT $2 OFFSET $3`,[partner(req),limit+1,offset,search,lifecycle,readiness]);
   res.json(paged(items,limit,offset));
 }));
-// PO Decision 4: subscriptions of an assigned customer, read-only (PO Decision 1 keeps changes with SNA billing).
-reseller.get("/customers/:id/tracking-subscriptions",run(async(req,res)=>{
+// PO Decision 4 and Batch C C2: tracking subscriptions of an assigned customer. A reseller may activate (from today),
+// suspend, resume, cancel (from today), replace the device or move it to another vehicle of the same customer.
+// It cannot set prices, terms or discounts, backdate changes, renew terms or run bulk transitions. The service
+// revalidates the reseller session and the assignment inside each transaction and audits the actual identity.
+const assigned=async req=>{
   const tid=id(req.params.id);
   if(!(await q(pool,"SELECT id FROM tenants WHERE id=$1 AND reseller_id=$2",[tid,partner(req)])).length)fail(404,"Customer not found.");
-  res.json(await tracking.list(req.query,tid));
+  return tid;
+};
+const ownSubscription=async req=>{
+  const tid=await assigned(req),sid=id(req.params.subscriptionId);
+  if(!(await q(pool,"SELECT id FROM tracking_subscriptions WHERE id=$1 AND tenant_id=$2",[sid,tid])).length)fail(404,"Tracking subscription not found.");
+  return {tid,sid};
+};
+const subscriptionLimit=rateLimit({windowMs:60000,limit:30,standardHeaders:"draft-7",legacyHeaders:false,
+  keyGenerator:req=>"reseller-tracking:"+String(req.resellerAuth?.id)});
+const lookup=fn=>run(async(req,res)=>{
+  const tid=await assigned(req);
+  const {tenantId:_ignored,...query}=req.query;
+  res.json(await fn({...query,tenantId:String(tid)}));
+});
+reseller.get("/customers/:id/tracking-subscriptions",run(async(req,res)=>res.json(await tracking.list(req.query,await assigned(req)))));
+reseller.get("/customers/:id/tracking-subscriptions/eligible-devices",lookup(tracking.eligibleDevices));
+reseller.get("/customers/:id/tracking-subscriptions/vehicles",lookup(tracking.vehicles));
+reseller.get("/customers/:id/tracking-subscriptions/:subscriptionId",run(async(req,res)=>{
+  const {tid,sid}=await ownSubscription(req);
+  res.json(await tracking.detail(sid,tid));
 }));
+reseller.post("/customers/:id/tracking-subscriptions",subscriptionLimit,run(async(req,res)=>{
+  const tid=await assigned(req);
+  const body=req.body&&typeof req.body==="object"&&!Array.isArray(req.body)?req.body:{};
+  if(Object.hasOwn(body,"tenantId")&&String(body.tenantId)!==String(tid))fail(400,"The customer is taken from the address.");
+  res.status(201).json(await tracking.activate({...body,tenantId:String(tid)},req.resellerAuth));
+}));
+reseller.patch("/customers/:id/tracking-subscriptions/:subscriptionId/status",subscriptionLimit,run(async(req,res)=>
+  res.json(await tracking.changeStatus((await ownSubscription(req)).sid,req.body,req.resellerAuth))));
+reseller.post("/customers/:id/tracking-subscriptions/:subscriptionId/replacement",subscriptionLimit,run(async(req,res)=>
+  res.json(await tracking.replaceDevice((await ownSubscription(req)).sid,req.body,req.resellerAuth))));
+reseller.post("/customers/:id/tracking-subscriptions/:subscriptionId/transfer",subscriptionLimit,run(async(req,res)=>
+  res.json(await tracking.transferVehicle((await ownSubscription(req)).sid,req.body,req.resellerAuth))));
 // PO Decision 4: alerts and geofences of assigned customers (scope checked by the operator router).
 reseller.use("/customers/:tenantId/alerts",require("./alerts.routes").operator);
 // PO Decision 4: customer user administration under the reseller's own identity (no passwords).

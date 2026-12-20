@@ -71,9 +71,9 @@ if ($LASTEXITCODE) { throw 'Migration 027 failed. Review before proceeding.' }
 
 Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value enables anything, and there is no transmission path. An application-only rollback can retain all three migrations, but dropping them discards sharing and command audit history.
 
-## Migrations 028–034 (Batch C continuation)
+## Migrations 028–035 (Batch C continuation)
 
-**Status: NOT applied to the office development database.** They are applied and tested only on disposable PostgreSQL 16 clusters (upgrade path 024 → 025–034 with preflight before and after). Applying them to the office database needs a separate Product Owner authorization. Never apply them to AWS from this procedure.
+**Status: NOT applied to the office development database.** They are applied and tested only on disposable PostgreSQL 16 clusters (upgrade path 024 → 025–035 with preflight before and after). The autonomous directive of 20 December 2026 (§8) authorizes non-destructive application to the office development database through the full procedure below; the outcome is recorded in its own section. Never apply them to AWS from this procedure.
 
 | File | Adds or changes | Rewrites existing rows |
 |---|---|---|
@@ -84,11 +84,12 @@ Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value ena
 | `032_gps_diagnostics.sql` | GPS-TRACE-01: `gps_diagnostic_captures` (bounded to 30 minutes and 500 records, one active capture per tracker, Platform or Reseller actor), `gps_diagnostic_records` (masked trace records, deleted with their capture), append-only `gps_diagnostic_audit` | No. New tables only |
 | `033_vehicle_image_catalog.sql` | IMG-CATALOG-01: `vehicle_image_catalog` (source, author, licence and acquisition records; cost fixed at PKR 0; one active illustration per category) and append-only `vehicle_image_catalog_audit`; seeds the ten original SNA category illustrations | No. New tables and ten seeded catalog rows |
 | `034_import_batches.sql` | Decision 6: append-only `import_batches` (one per executed vehicle import, keyed per operator for idempotency, with a content fingerprint and a single Platform or Reseller actor) and `import_batch_rows` (the completion report: the vehicle and tracker each row created) | No. New tables only |
+| `035_subscription_lifecycle.sql` | Batch C C1/C2: optional `tracking_subscriptions.term_ends_on` (fixed service term; billing stops after it); `tracking_subscription_events` gains `reseller_id`, `reseller_admin_id`, `term_ends_on`, `transition_id`, a one-actor check, and the `renewed` action (`platform_admin_id` becomes nullable); append-only `tracking_subscription_transitions` (one row per executed bulk transition, idempotency key per administrator, fingerprint) | No. Existing events all have a Platform actor and satisfy the new check; no subscription is created |
 
-**Billing transition (029), decision required before office application.** PO Decision 1 bills only explicit active GPS tracking subscriptions. Migration 029 does not create subscriptions for trackers that are installed today. After it is applied, invoices generated for a period bill no trackers for a customer until a Platform administrator activates that customer's subscriptions (Billing → Tracking Subscriptions). Already generated invoices are not changed. Whether to backfill subscriptions for currently installed trackers, and from which start date, is a Product Owner decision. No backfill script is included.
+**Billing transition (029), decision required before office application.** PO Decision 1 bills only explicit active GPS tracking subscriptions. Migration 029 does not create subscriptions for trackers that are installed today. After it is applied, invoices generated for a period bill no trackers for a customer until a Platform administrator activates that customer's subscriptions (Billing → Tracking Subscriptions). Already generated invoices are not changed. Whether to backfill subscriptions for currently installed trackers, and from which start date, is a Product Owner decision. No backfill script is included. Migration 035 adds an owner-controlled transition instead (Billing → Tracking Subscriptions → Transition Installed Trackers): explicit customer, devices, a start date of today or later, a billing-impact preview and a confirmed, idempotent, all-or-nothing execution. Applying 029 and 035 creates no subscription and changes no invoice.
 
 **Consequence of not applying them.** The office backend runs from this working tree under nodemon, so the current code is already live there.
-- With the office database at 027, endpoints that use 028–034 objects return HTTP 500:
+- With the office database at 027, endpoints that use 028–035 objects return HTTP 500:
   - Platform/Reseller vehicle actions;
   - trip-bound sharing;
   - provider command consent, resolution and notifications;
@@ -99,7 +100,7 @@ Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value ena
   - the Platform vehicle image catalog;
   - vehicle import.
 - Pages that do not use them keep working.
-- A fresh start (`npm start` or `npm run dev`) runs the preflight. The preflight now requires the 028–034 objects, so the backend stops and lists them until the migrations are applied.
+- A fresh start (`npm start` or `npm run dev`) runs the preflight. The preflight now requires the 028–035 objects, so the backend stops and lists them until the migrations are applied.
 
 **Procedure, once authorized.**
 1. Verify the target as in step 1 above. Confirm the 025–027 objects exist and `public.tracking_subscriptions` is absent.
@@ -107,7 +108,7 @@ Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value ena
 3. Apply the migrations in order:
 
 ```powershell
-foreach ($m in '028_operator_actions','029_tracking_subscriptions','030_customer_sim_details','031_reseller_gps_registration','032_gps_diagnostics','033_vehicle_image_catalog','034_import_batches') {
+foreach ($m in '028_operator_actions','029_tracking_subscriptions','030_customer_sim_details','031_reseller_gps_registration','032_gps_diagnostics','033_vehicle_image_catalog','034_import_batches','035_subscription_lifecycle') {
   psql -X -h 127.0.0.1 -p 5433 -U sna_fleet_app -d sna_fleet -v ON_ERROR_STOP=1 -f "backend/database/$m.sql"
   if ($LASTEXITCODE) { throw "Migration $m failed. Review before proceeding." }
 }
@@ -116,7 +117,7 @@ foreach ($m in '028_operator_actions','029_tracking_subscriptions','030_customer
 4. Run `npm run db:check` and compare record counts against the backup.
 5. Apply the Product Owner's billing-transition decision before the next invoice generation.
 
-An application-only rollback can retain all seven migrations. Dropping them discards operator attribution, subscription history, SIM customer details, the diagnostic audit trail, the image catalog with its audit, and import records.
+An application-only rollback can retain all eight migrations. Dropping them discards operator attribution, subscription history, SIM customer details, the diagnostic audit trail, the image catalog with its audit, and import records.
 
 ## Office application of 025–027 on 19 December 2026
 

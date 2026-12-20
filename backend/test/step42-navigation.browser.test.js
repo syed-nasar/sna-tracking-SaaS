@@ -273,9 +273,16 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const resellerCustomerUsers=[{id:"81",fullName:"Fixture Administrator",email:"admin@fixture.test",role:"tenant_admin",isActive:true,invitationPending:false}];
   const resellerUserWrites=[];
   app.get("/api/reseller/customers/8/users",(_req,res)=>res.json({items:resellerCustomerUsers}));
-  app.get("/api/reseller/customers/8/tracking-subscriptions",(_req,res)=>res.json({data:[{id:"4",tenant_id:"8",device_id:"9",
-    device_identifier:"000101",device_name:"Courier GPS",vehicle_id:"1",vehicle_name:"Courier Van",vehicle_archived:false,
-    status:"active",starts_on:"2026-11-01",ends_on:null}],pagination:{limit:50,offset:0,total:1,hasMore:false}}));
+  // Batch C C2: the reseller changes tracking service for an assigned customer under its own session.
+  const resellerTracking={id:"4",tenant_id:"8",device_id:"9",device_identifier:"000101",device_name:"Courier GPS",vehicle_id:"1",
+    vehicle_name:"Courier Van",vehicle_archived:false,status:"active",service_status:"active",starts_on:"2026-11-01",ends_on:null,term_ends_on:null};
+  const resellerTrackingWrites=[];
+  app.get("/api/reseller/customers/8/tracking-subscriptions",(_req,res)=>res.json({data:[resellerTracking],pagination:{limit:50,offset:0,total:1,hasMore:false}}));
+  app.patch("/api/reseller/customers/8/tracking-subscriptions/4/status",(req,res)=>{
+    resellerTrackingWrites.push({body:req.body,auth:req.get("Authorization")??null});
+    Object.assign(resellerTracking,{status:"suspended",service_status:"suspended"});
+    res.json({...resellerTracking,events:[]});
+  });
   app.post("/api/reseller/customers/8/users",(req,res)=>{
     resellerUserWrites.push({method:"POST",body:req.body});
     const user={id:String(82+resellerCustomerUsers.length),fullName:req.body.fullName,email:req.body.email,role:req.body.role,isActive:false,invitationPending:true};
@@ -1583,6 +1590,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await ev(`document.querySelector('input[name="reason"][minlength="3"]').form.requestSubmit()`);
       await wait("suspended",`[...document.querySelectorAll('[aria-label="Tracking subscriptions"] li')].some(li=>li.innerText.includes('suspended'))`);
       assert.deepEqual(batchC.trackingChanges,[{action:"suspend",reason:"Customer paused service"}]);
+      // Batch C C1: the bulk transition starts from an explicit customer, date and reason; nothing is previewed or changed before that.
+      await wait("transition panel",has("Transition Installed Trackers")+" && "+`!!document.querySelector('form[aria-label="Preview subscription transition"] input[name="startsOn"][min]')`);
+      assert.equal(await ev(`[...document.querySelectorAll('form[aria-label="Preview subscription transition"] button')].find(b=>b.textContent.includes('Preview Transition')).disabled`),true);
       for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
         await viewport(width,height); await setTheme(theme); await wait("tracking fits "+width,fits(width)); await shot(`billing-tracking-${theme}-${width}`);
       }
@@ -1624,7 +1634,15 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await go("/reseller/customers/8");
       await wait("customer users",has("Customer Users")+" && "+has("admin@fixture.test")
         +" && "+has("GPS Tracking Subscriptions")+" && "+has("Courier GPS")+" && "+has("2026-11-01 – ongoing"));
-      assert.equal(await ev(`[...document.querySelectorAll('main button')].some(b=>/Suspend Tracking|Cancel Tracking|Activate Tracking/.test(b.textContent))`),false);
+      // Batch C C2: reseller subscription actions are explicit, take effect today and never offer prices, terms or renewal.
+      assert.equal(await ev(`[...document.querySelectorAll('main button')].some(b=>/Renew|Price|Term/.test(b.textContent))`),false);
+      await ev(`document.querySelector('button[aria-label="Suspend tracking for Courier Van"]').click()`);
+      await wait("reseller suspend dialog",`!!document.querySelector('form[aria-label="Suspend Tracking Service"] input[name="reason"]')`);
+      await setField('form[aria-label="Suspend Tracking Service"] input[name="reason"]',"Customer paused service");
+      await ev(`document.querySelector('form[aria-label="Suspend Tracking Service"]').requestSubmit()`);
+      await wait("reseller suspended",has("Suspend Tracking Service: done.")+" && "+`!!document.querySelector('button[aria-label="Resume tracking for Courier Van"]')`);
+      assert.deepEqual(resellerTrackingWrites.map(({body})=>body),[{action:"suspend",reason:"Customer paused service"}]);
+      assert.match(resellerTrackingWrites[0].auth??"",/^Bearer /);
       await ev(button("Invite User")+".click()");
       await wait("invite dialog",has("You never see or set it"));
       assert.equal(await ev("document.querySelector('dialog input[type=\"password\"]')===null"),true);

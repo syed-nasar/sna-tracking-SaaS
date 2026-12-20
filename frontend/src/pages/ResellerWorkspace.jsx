@@ -427,7 +427,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
       </Panel>
       <ResellerCustomerUsers customerId={id} business={data.customer_type==="business"} active={data.status==="active"}
         busy={busy} operate={operate} version={version}/>
-      <ResellerCustomerSubscriptions customerId={id} version={version}/>
+      <ResellerCustomerSubscriptions customerId={id} version={version} active={data.status==="active"}/>
       <VehicleImport client={resellerApi} base="/reseller/imports" customerId={String(id)} active={data.status==="active"} className="lg:col-span-2"/>
       {data.customer_type==="business"&&<ResellerCustomerFleet customerId={String(id)} active={data.status==="active"} className="lg:col-span-2"/>}
       <Audit rows={data.recent_activity??[]}/>

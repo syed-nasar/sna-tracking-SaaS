@@ -46,31 +46,126 @@ function UserDialog({ user, busy, onSubmit, onClose }) {
   </Modal>;
 }
 
-// PO Decision 4 with PO Decision 1: the reseller sees which trackers are billed for this customer.
-// Subscription changes stay with SNA billing.
-export function ResellerCustomerSubscriptions({ customerId, version }) {
+// PO Decision 4 with PO Decision 1 and Batch C C2: the reseller sees which trackers are billed for this customer
+// and can start, pause, resume, end or move tracking service. Every change takes effect today and is recorded
+// under the reseller's own identity. Prices, service terms and renewals stay with SNA billing.
+const SUBSCRIPTION_TONE = { active: "positive", scheduled: "info", suspended: "caution", expired: "negative", cancelled: "neutral" };
+const SUBSCRIPTION_ACTIONS = {
+  activate: { title: "Start Tracking Service", note: "Service starts today. SNA bills it at the customer's plan price.", button: "Start Service" },
+  suspend: { title: "Suspend Tracking Service", note: "Suspended service is not billed for periods generated while suspended.", button: "Suspend" },
+  resume: { title: "Resume Tracking Service", note: "Billing resumes from the next generated period.", button: "Resume" },
+  cancel: { title: "Cancel Tracking Service", note: "Service ends today. Periods already invoiced stay invoiced. The tracker stays on the vehicle.", button: "Cancel Service" },
+  replace: { title: "Replace Tracker", note: "The same service continues on the new tracker, so the customer is not billed twice.", button: "Replace" },
+  transfer: { title: "Move to Another Vehicle", note: "The service follows the tracker to the chosen vehicle of this customer.", button: "Move" },
+};
+const statusText = value => value ? value[0].toUpperCase() + value.slice(1) : "—";
+const utcToday = () => new Date().toISOString().slice(0, 10);
+
+function SubscriptionDialog({ path, dialog, busy, onSubmit, onClose }) {
+  const labelId = useId();
+  const config = SUBSCRIPTION_ACTIONS[dialog.kind];
+  const listPath = dialog.kind === "transfer" ? "vehicles" : ["activate", "replace"].includes(dialog.kind) ? "eligible-devices" : null;
+  const [options, setOptions] = useState(null);
+  useEffect(() => {
+    if (!listPath) return undefined;
+    const controller = new AbortController();
+    resellerApi.get(`${path}/${listPath}`, { params: { limit: 100 }, signal: controller.signal })
+      .then(({ data }) => setOptions({ items: Array.isArray(data?.data) ? data.data : [] }))
+      .catch(error => { if (!controller.signal.aborted) setOptions({ error: error.response?.data?.message || "Options could not be loaded.", items: [] }); });
+    return () => controller.abort();
+  }, [path, listPath]);
+  const fieldName = listPath === "vehicles" ? "vehicleId" : "deviceId";
+  const vehicleOptions = options?.items.filter(row => String(row.id) !== String(dialog.row?.vehicle_id)) ?? [];
+  const choices = listPath === "vehicles" ? vehicleOptions : options?.items ?? [];
+  return <Modal labelId={labelId} busy={busy} onClose={onClose}>
+    <form className="grid gap-4 p-5" aria-label={config.title} onSubmit={event => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(event.currentTarget));
+      onSubmit({ ...values, reason: values.reason.trim() });
+    }}>
+      <div>
+        <h2 id={labelId} className="text-lg font-semibold">{config.title}</h2>
+        {dialog.row && <p className="text-sm text-muted">{dialog.row.vehicle_name ?? "No vehicle"} · {dialog.row.device_name || dialog.row.device_identifier}</p>}
+        <p className="text-sm text-muted">{config.note}</p>
+      </div>
+      {listPath && !options && <StateNotice loading>Loading options</StateNotice>}
+      {options?.error && <StateNotice error>{options.error}</StateNotice>}
+      {listPath && options && !options.error && !choices.length && <StateNotice>{listPath === "vehicles"
+        ? "This customer has no other active vehicle." : "No installed tracker without a subscription is available for this customer."}</StateNotice>}
+      {listPath && choices.length > 0 && <label className="grid gap-1 text-sm">{listPath === "vehicles" ? "Vehicle" : "Installed tracker"}
+        <select name={fieldName} className={field} required defaultValue="">
+          <option value="" disabled>Select</option>
+          {choices.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select></label>}
+      {dialog.kind === "activate" && <input type="hidden" name="startsOn" value={utcToday()} />}
+      <label className="grid gap-1 text-sm">Reason or order reference
+        <input name="reason" className="control w-full min-w-0" required minLength={3} maxLength={500} autoFocus={!listPath} /></label>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button onClick={onClose} disabled={busy}>Close</Button>
+        <Button type="submit" variant={dialog.kind === "cancel" ? "danger" : "primary"} disabled={busy || Boolean(listPath && !choices.length)}>{config.button}</Button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+export function ResellerCustomerSubscriptions({ customerId, version, active = false }) {
   const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [dialog, setDialog] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
   const path = `/reseller/customers/${customerId}/tracking-subscriptions`;
   useEffect(() => {
     const controller = new AbortController();
     resellerApi.get(path, { params: { limit: 50 }, signal: controller.signal })
-      .then(({ data }) => setResult({ path, version, items: Array.isArray(data?.data) ? data.data : [], more: Boolean(data?.pagination?.hasMore) }))
-      .catch(error => { if (!controller.signal.aborted) setResult({ path, version, error: error.response?.data?.message || "Subscriptions could not be loaded." }); });
+      .then(({ data }) => setResult({ path, version, revision, items: Array.isArray(data?.data) ? data.data : [], more: Boolean(data?.pagination?.hasMore) }))
+      .catch(error => { if (!controller.signal.aborted) setResult({ path, version, revision, error: error.response?.data?.message || "Subscriptions could not be loaded." }); });
     return () => controller.abort();
-  }, [path, version]);
+  }, [path, version, revision]);
   const current = result?.path === path ? result : null;
+  const submit = async values => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const { kind, row } = dialog;
+      if (kind === "activate") await resellerApi.post(path, values);
+      else if (kind === "replace") await resellerApi.post(`${path}/${row.id}/replacement`, values);
+      else if (kind === "transfer") await resellerApi.post(`${path}/${row.id}/transfer`, values);
+      else await resellerApi.patch(`${path}/${row.id}/status`, { action: kind, reason: values.reason });
+      setDialog(null);
+      setMessage({ tone: "success", text: `${SUBSCRIPTION_ACTIONS[kind].title}: done.` });
+      setRevision(value => value + 1);
+    } catch (error) {
+      setMessage({ tone: "error", text: error.response?.data?.message || "The change could not be completed." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const actionsFor = row => {
+    const state = row.service_status ?? row.status;
+    if (state === "expired") return [["cancel", "Cancel"]];
+    if (row.status === "active") return [["suspend", "Suspend"], ["cancel", "Cancel"], ["replace", "Replace"], ["transfer", "Move"]];
+    if (row.status === "suspended") return [["resume", "Resume"], ["cancel", "Cancel"], ["replace", "Replace"], ["transfer", "Move"]];
+    return [];
+  };
   return <Panel className="grid gap-3 lg:col-span-2">
     <SectionHeading>GPS Tracking Subscriptions</SectionHeading>
-    <p className="text-sm text-muted">Only active subscriptions are billed. Contact SNA billing to activate, suspend or cancel tracking.</p>
+    <p className="text-sm text-muted">Only active subscriptions are billed. Changes you make take effect today and are recorded under your name. Prices, service terms and renewals are managed by SNA billing.</p>
+    {active && <div><Button variant="primary" disabled={busy} onClick={() => { setMessage(null); setDialog({ kind: "activate" }); }}>Start Tracking Service</Button></div>}
+    {message && <StateNotice error={message.tone === "error"}>{message.text}</StateNotice>}
     {!current && <StateNotice loading>Loading subscriptions</StateNotice>}
     {current?.error && <StateNotice error>{current.error}</StateNotice>}
     {current?.items && <DataTable label="GPS Tracking Subscriptions" rows={current.items} empty="No tracking subscriptions." columns={[
       ["Vehicle", row => row.vehicle_name ? `${row.vehicle_name}${row.vehicle_archived ? " (archived)" : ""}` : "—"],
       ["GPS Device", row => row.device_name || row.device_identifier],
-      ["Status", row => <StatusBadge tone={{ active: "positive", suspended: "caution" }[row.status] ?? "neutral"}>{row.status[0].toUpperCase() + row.status.slice(1)}</StatusBadge>],
-      ["Service Period", row => `${row.starts_on} – ${row.ends_on ?? "ongoing"}`],
+      ["Status", row => <StatusBadge tone={SUBSCRIPTION_TONE[row.service_status ?? row.status] ?? "neutral"}>{statusText(row.service_status ?? row.status)}</StatusBadge>],
+      ["Service Period", row => `${row.starts_on} – ${row.ends_on ?? row.term_ends_on ?? "ongoing"}`],
+      ...(active ? [["Actions", row => <div className="flex flex-wrap gap-1">{actionsFor(row).map(([kind, label]) =>
+        <Button key={kind} disabled={busy} onClick={() => { setMessage(null); setDialog({ kind, row }); }}
+          aria-label={`${label} tracking for ${row.vehicle_name ?? row.device_identifier}`}>{label}</Button>)}</div>]] : []),
     ]} />}
     {current?.more && <p className="text-sm text-muted">Showing the first 50 subscriptions.</p>}
+    {dialog && <SubscriptionDialog path={path} dialog={dialog} busy={busy} onSubmit={values => void submit(values)} onClose={() => setDialog(null)} />}
   </Panel>;
 }
 

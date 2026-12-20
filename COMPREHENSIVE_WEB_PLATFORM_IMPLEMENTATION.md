@@ -1005,3 +1005,32 @@ Local and uncommitted, on top of the published checkpoint `abd36ad`. Migrations 
 | Chrome scenario sweep, 21 environment-gated scenarios | Default and all 21 passed on the final build. Two load-related timeouts in an earlier sweep passed on rerun. |
 
 All data is synthetic. There is no hardware, provider, production, AWS or real-delivery verification, and no actual customer migration. Migrations 028–034 are not applied to the office database.
+
+## Autonomous directive, Batch C completion (20 December 2026)
+
+### C1 subscription lifecycle and owner-controlled transition (migration 035)
+
+- **Rules kept from Decision 1:** registration, installation and spare stock never bill; archival never cancels; replacement keeps the same subscription; vehicle transfer never duplicates; one current subscription per device (unique index); every change is an immutable event with a reason and exactly one actor.
+- **Lifecycle:** activate, suspend, resume, cancel, replace device and move to vehicle, as before. New: an optional fixed service term (`term_ends_on`). The derived `service_status` is `scheduled` before the start date and `expired` after the term. Expired subscriptions are not billed for periods starting after the term and can only be cancelled. Renewal extends an unexpired term and is Platform-only (event `renewed`, effective the day after the old term). Cross-customer moves are explicit: cancel at the source and activate at the destination.
+- **Bulk transition (Platform only):** `POST /api/platform/billing/tracking-subscriptions/transitions/preview` and `POST .../transitions`, plus a history list.
+  - The owner chooses the customer, optionally the devices, a start date (today up to 366 days ahead, never earlier), an optional term and a reason.
+  - The preview writes nothing (read-only transaction). It returns eligible and rejected devices (duplicate, not installed, not this customer's), configured plan pricing, active and excess counts before and after, the change per billing period, the first uninvoiced period affected, a warning when no plan exists, and a SHA-256 fingerprint.
+  - Execution locks the customer, recomputes the preview, requires the same fingerprint and an idempotency key, and creates all subscriptions in one transaction or none. A retry returns the original result (HTTP 200). Reusing a key for different content is refused (409). The transition row and its events are immutable.
+  - UI: Billing → Tracking Subscriptions → Transition Installed Trackers. Deselecting devices requires a fresh preview before confirmation.
+- Nothing was activated, backfilled or invoiced on any real or office dataset.
+
+### C2 reseller subscription management
+
+- Routes under `/api/reseller/customers/:id/tracking-subscriptions`: list, detail, eligible devices, vehicles, activate, status (suspend, resume, cancel), replacement and transfer; rate limited at 30 writes per minute per reseller administrator.
+- Assigned customers only. Activation and cancellation are effective today. No terms, prices, discounts, renewals, backdating or bulk transitions. The customer comes from the URL, never the body.
+- The service revalidates the reseller session (`lockReseller`) and the assignment inside each transaction. Events record `reseller_id` and `reseller_admin_id` (no Platform actor), and `reseller_audit` records `tracking.<action>`; no `billing_events` row is written by a reseller.
+- UI: reseller customer page → GPS Tracking Subscriptions, with Start Tracking Service and per-row actions in a dialog.
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Disposable PostgreSQL 16, Batch C HTTP integration (upgrade 024 → 035, reseller subscription lifecycle, scope and attribution) | 16 passed, 0 failed |
+| Disposable PostgreSQL 16, Platform operations (C1 term, renewal, expiry, transition preview, idempotency, no backdating; 43.5.4.11 matrix extended to 24 write routes) | 19 passed, 0 failed |
+| Frontend unit, ESLint, Vite build | 43 passed; clean; built |
+| Chrome default and Batch C scenarios (reseller suspend dialog, transition panel) | Passed |
