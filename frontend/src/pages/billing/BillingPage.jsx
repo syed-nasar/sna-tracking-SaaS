@@ -3,12 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import BillingPlans from "./BillingPlans";
 import BillingSubscriptions from "./BillingSubscriptions";
 import BillingInvoices from "./BillingInvoices";
+import BillingTracking from "./BillingTracking";
 import { BillingLicenses,BillingReport } from "./BillingOverview";
 import { Tabs } from "../../components/EnterpriseUi";
 import { usePlatformRead } from "../platform/platform-operations-data";
 import { PageHeader } from "../../components/WorkspaceUi";
 
-const tabs = [["overview","Billing Overview"],["plans","Plans"],["subscriptions","Subscriptions"],["invoices","Invoices"],["licenses","Licensing"]];
+const tabs = [["overview","Billing Overview"],["plans","Plans"],["subscriptions","Subscriptions"],["tracking","Tracking Subscriptions"],["invoices","Invoices"],["licenses","Licensing"]];
 
 export default function BillingPage() {
   const [params,setParams] = useSearchParams();
@@ -38,6 +39,7 @@ export default function BillingPage() {
           subscriptions:<BillingSubscriptions key={requestedTenant} initialTenant={tenant} onInvoice={id=>{
             setInvoice(id);setTab("invoices",tenant);
           }}/>,
+          tracking:<BillingTracking key={requestedTenant} initialTenant={tenant}/>,
           invoices:<BillingInvoices key={requestedTenant} initialInvoice={invoice} initialTenant={tenant}/>,
           licenses:<BillingLicenses/>,
         }[id]}))}/>

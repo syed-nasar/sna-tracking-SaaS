@@ -7,6 +7,7 @@ import AsyncCombobox from "../../components/AsyncCombobox";
 import { auditActionLabel } from "./audit-action-label";
 import { formatCount } from "../../components/design-system-format";
 import DirectorySelector from "./DirectorySelector";
+import UnknownDeviceConnections from "./UnknownDeviceConnections";
 import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
 import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
 import { ActionFeedback, DataTable, FilterBar, Pagination } from "../../components/EnterpriseUi";
@@ -538,6 +539,7 @@ export default function DeviceInventoryPage() {
           )}
           {selected && <DeviceDetails key={selected} id={selected} onClose={() => setSelected(null)} onChanged={list.refresh} />}
         </div>
+        <UnknownDeviceConnections />
       </div>
     </main>
   );

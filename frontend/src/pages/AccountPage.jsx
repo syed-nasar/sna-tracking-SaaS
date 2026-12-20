@@ -3,6 +3,7 @@ import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import TenantLayout from "../components/TenantLayout";
 import ThemeSelector from "../components/ThemeSelector";
+import ProviderCommandConsent from "../components/ProviderCommandConsent";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 
@@ -141,6 +142,7 @@ export default function AccountPage() {
             </form>
           </div>
         )}
+        {session.profile.role === "tenant_admin" && <ProviderCommandConsent panelClass={panelClass} />}
       </main>
     </TenantLayout>
   );

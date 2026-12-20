@@ -23,7 +23,7 @@ const message = error => error.response?.data?.message || "Could not complete th
 function Field({title,children}) {
   return <label className="grid min-w-0 gap-1 text-sm">{title}{children}</label>;
 }
-function Settings({data,reload,canWrite,tab,run,busy}) {
+function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/alerts"}) {
   const [draft,setDraft] = useState(null);
   const [query,setQuery] = useState("");
   const [status,setStatus] = useState("");
@@ -41,8 +41,8 @@ function Settings({data,reload,canWrite,tab,run,busy}) {
   const save=e=>{
     e.preventDefault();
     void run(async()=>{
-      if(draft.id) await tenantApi.put(`/alerts/${tab}/${draft.id}`,draft);
-      else await tenantApi.post(`/alerts/${tab}`,draft);
+      if(draft.id) await client.put(`${base}/${tab}/${draft.id}`,draft);
+      else await client.post(`${base}/${tab}`,draft);
     },draft.id?"Alert rule updated.":"Alert rule created.",async()=>{setDraft(null);await reload();});
   };
   return <div className="grid gap-4">
@@ -58,7 +58,7 @@ function Settings({data,reload,canWrite,tab,run,busy}) {
           <span className="grow"><strong>{row.name}</strong> <span className="text-sm text-muted"><StatusBadge domain="rule" status={row.enabled?"enabled":"disabled"} /> {labels[row.type]}</span></span>
           {canWrite&&<><button className="control" type="button" disabled={busy} onClick={()=>setDraft({...row,inApp:row.in_app,vehicleId:row.vehicle_id,groupId:row.group_id})}>Edit</button>
             <Button variant="danger" disabled={busy} onClick={()=>{if(window.confirm(`Delete ${row.name}?`))void run(
-              ()=>tenantApi.delete(`/alerts/${tab}/${row.id}`),"Alert rule deleted.",async()=>{setDraft(null);await reload();});}}>Delete</Button></>}
+              ()=>client.delete(`${base}/${tab}/${row.id}`),"Alert rule deleted.",async()=>{setDraft(null);await reload();});}}>Delete</Button></>}
         </li>)}
       </ul>
     </section>
@@ -81,7 +81,7 @@ function Settings({data,reload,canWrite,tab,run,busy}) {
   </div>;
 }
 
-export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
+export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenantApi,base="/alerts",operator=false}) {
   const [filters,setFilters] = useState({});
   const [cursor,setCursor] = useState(null);
   const [snapshot,setSnapshot] = useState(null);
@@ -93,11 +93,11 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
   const refresh=()=>setVersion(v=>v+1);
   useEffect(()=>{
     const controller=new AbortController();
-    tenantApi.get(`/alerts/${endpoint}`,{params:{...filters,before:cursor,...(vehicleId && {vehicle:vehicleId})},signal:controller.signal})
+    client.get(`${base}/${endpoint}`,{params:{...filters,before:cursor,...(vehicleId && {vehicle:vehicleId})},signal:controller.signal})
       .then(r=>{if(!controller.signal.aborted)setSnapshot({key,data:r.data});})
       .catch(e=>{if(!controller.signal.aborted)setSnapshot({key,error:message(e)});});
     return ()=>controller.abort();
-  },[cursor,endpoint,filters,key,vehicleId]);
+  },[base,client,cursor,endpoint,filters,key,vehicleId]);
   const filter=(key,value)=>{setCursor(null);setFilters({...filters,[key]:value||undefined});};
   const mark=(id,read)=>void run(async()=>{
     await tenantApi.patch(id?`/alerts/notifications/${id}`:"/alerts/notifications/read-all",{read});
@@ -118,9 +118,10 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
     {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:!result?<StateNotice loading>Loading records</StateNotice>:!result.items.length?<StateNotice>{notifications?"No matching notifications.":"No matching alerts."}</StateNotice>:
       <ul className="mt-3 divide-y divide-line">
         {result.items.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 py-3">
-          <div className="min-w-0 grow"><Link className="break-words font-medium text-accent" to={`/alerts/events/${row.event_id}`}>{row.message}</Link>
+          <div className="min-w-0 grow">{operator?<p className="break-words font-medium">{row.message}</p>:
+            <Link className="break-words font-medium text-accent" to={`/alerts/events/${row.event_id}`}>{row.message}</Link>}
             <p className="text-sm text-muted">{row.vehicle_name} · {formatTimestamp(row.occurred_at)}</p>
-            {row.vehicle_id&&<Link className="text-sm text-accent" to="/vehicles">Open Vehicles</Link>}</div>
+            {row.vehicle_id&&!operator&&<Link className="text-sm text-accent" to="/vehicles">Open Vehicles</Link>}</div>
           <StatusBadge domain="alertSeverity" status={row.severity} />
           {notifications&&<Button disabled={busy} onClick={()=>mark(row.id,!row.read_at)}>{row.read_at?"Mark Unread":"Mark Read"}</Button>}
         </li>)}
@@ -130,7 +131,7 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId}) {
 }
 
 // FLT-13/26/28: current conditions, separate from the recorded alert history.
-function Incidents({vehicles,run,busy,canWrite}) {
+function Incidents({vehicles,run,busy,canWrite,client=tenantApi,base="/alerts"}) {
   const [state,setState]=useState("open");
   const [vehicle,setVehicle]=useState("");
   const [cursor,setCursor]=useState(null);
@@ -143,19 +144,19 @@ function Incidents({vehicles,run,busy,canWrite}) {
   const refresh=()=>{setHistory(null);setVersion(v=>v+1);};
   useEffect(()=>{
     const controller=new AbortController();
-    tenantApi.get("/alerts/incidents",{params:{state,vehicle:vehicle||undefined,before:cursor||undefined},signal:controller.signal})
+    client.get(`${base}/incidents`,{params:{state,vehicle:vehicle||undefined,before:cursor||undefined},signal:controller.signal})
       .then(r=>{if(!controller.signal.aborted)setSnapshot({key,data:r.data});})
       .catch(e=>{if(!controller.signal.aborted)setSnapshot({key,error:message(e)});});
     return ()=>controller.abort();
-  },[key,state,vehicle,cursor]);
+  },[base,client,key,state,vehicle,cursor]);
   const acknowledge=row=>void run(async()=>{
-    try { await tenantApi.post(`/alerts/incidents/${row.id}/acknowledge`,{revision:row.revision}); }
+    try { await client.post(`${base}/incidents/${row.id}/acknowledge`,{revision:row.revision}); }
     finally { refresh(); }
   },"Incident acknowledged. It stays open until telemetry clears the condition.");
   const showHistory=row=>{
     if(history?.id===row.id) return setHistory(null);
     setHistory({id:row.id});
-    tenantApi.get(`/alerts/incidents/${row.id}/history`)
+    client.get(`${base}/incidents/${row.id}/history`)
       .then(r=>setHistory(value=>value?.id===row.id?{id:row.id,rows:r.data.rows}:value))
       .catch(e=>setHistory(value=>value?.id===row.id?{id:row.id,error:message(e)}:value));
   };
@@ -236,7 +237,13 @@ export default function AlertsPage({notifications=false}) {
     : <AlertWorkspace key={accountKey} notifications={notifications} />;
 }
 
-function AlertWorkspace({notifications}) {
+// PO Decision 4: a Reseller uses the same workspace for an assigned customer through its own API scope.
+// Personal delivery preferences and incident acknowledgement stay with the customer's own users.
+export function CustomerAlertWorkspace({client,base,customerName}) {
+  return <AlertWorkspace operator client={client} base={base} customerName={customerName} />;
+}
+
+function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/alerts",customerName}) {
   const {session}=useAuth();
   const [tab,setTab]=useState("history");
   const [data,setData]=useState(null);
@@ -249,11 +256,11 @@ function AlertWorkspace({notifications}) {
   const accountKey=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
   useEffect(()=>{
     const controller=new AbortController();
-    tenantApi.get("/alerts/settings",{signal:controller.signal}).then(r=>{if(!controller.signal.aborted)setData(r.data);})
+    client.get(`${base}/settings`,{signal:controller.signal}).then(r=>{if(!controller.signal.aborted)setData(r.data);})
       .catch(e=>{if(!controller.signal.aborted)setSettingsFailure({revision:settingsRevision,error:message(e)});});
     return ()=>controller.abort();
-  },[settingsRevision]);
-  const reload=async()=>setData((await tenantApi.get("/alerts/settings")).data);
+  },[base,client,settingsRevision]);
+  const reload=async()=>setData((await client.get(`${base}/settings`)).data);
   const mutation=useRef(false);
   const [busy,setBusy]=useState(false);
   const run=async (work, success = "", afterCommit)=>{
@@ -282,24 +289,30 @@ function AlertWorkspace({notifications}) {
     finally{mutation.current=false;setBusy(false);}
   };
   const title=notifications?"Notifications":"Alerts & Geofences";
-  return <TenantLayout title={title}><main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
-    <CustomerPageHeader title={title} description={notifications ? "Review fleet notifications and manage unread items." : "Review open incidents, alert history, rules, geofences, and delivery preferences."} />
+  const canWrite=operator||["tenant_admin","manager"].includes(session?.profile?.role);
+  const tabs=[["history","Alert History"],["incidents","Incidents"],["rules","Rules"],["geofences","Geofences"],
+    ...(operator?[]:[["preferences","Preferences"]])];
+  const scope={client,base};
+  const content=<main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
+    {operator?<header className="grid gap-1"><h1 className="text-2xl font-semibold">{title}</h1>
+      <p className="text-muted">{customerName?`${customerName}: `:""}changes you make are recorded under your reseller administrator identity.</p></header>
+      :<CustomerPageHeader title={title} description={notifications ? "Review fleet notifications and manage unread items." : "Review open incidents, alert history, rules, geofences, and delivery preferences."} />}
     {!notifications&&<nav aria-label="Alert settings" className="flex flex-wrap gap-2">
-      {[["history","Alert History"],["incidents","Incidents"],["rules","Rules"],["geofences","Geofences"],["preferences","Preferences"]].map(([value,label])=><button key={value} className="control" aria-pressed={tab===value} onClick={()=>{setError("");setNotice("");setTab(value);}}>{label}</button>)}
+      {tabs.map(([value,label])=><button key={value} className="control" aria-pressed={tab===value} onClick={()=>{setError("");setNotice("");setTab(value);}}>{label}</button>)}
     </nav>}
     {error&&<StateNotice error>{error}</StateNotice>}
     <ActionFeedback messages={notice?[{id:"alert-mutation",tone:noticeTone,text:notice}]:[]} onDismiss={()=>setNotice("")}/>
     {settingsError ? <StateNotice error onRetry={()=>setSettingsRevision(value=>value+1)}>{settingsError}</StateNotice>
       : !data && <StateNotice loading>Loading alert settings</StateNotice>}
     {data&&(notifications||tab==="history"
-      ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} busy={busy} />
+      ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} busy={busy}
+        {...scope} operator={operator} />
       : tab==="incidents"
-        ? <Incidents key={`${accountKey}:incidents`} vehicles={data.vehicles} run={run} busy={busy}
-          canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />
+        ? <Incidents key={`${accountKey}:incidents`} vehicles={data.vehicles} run={run} busy={busy} {...scope}
+          canWrite={!operator&&canWrite} />
       : tab==="geofences"
-        ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload}
-          canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />
-        : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy}
-          canWrite={["tenant_admin","manager"].includes(session?.profile?.role)} />)}
-  </main></TenantLayout>;
+        ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload} {...scope} canWrite={canWrite} />
+        : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy} {...scope} canWrite={canWrite} />)}
+  </main>;
+  return operator ? content : <TenantLayout title={title}>{content}</TenantLayout>;
 }

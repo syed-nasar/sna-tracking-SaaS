@@ -14,8 +14,10 @@ import VehicleIconPicker from "../components/VehicleIconPicker";
 import WorkspaceGps, {InstallationHistory} from "./WorkspaceGps";
 import WorkspaceSharing from "./WorkspaceSharing";
 import WorkspaceSecurity from "./WorkspaceSecurity";
+import WorkspaceConnectivity from "./WorkspaceConnectivity";
+import VehicleSetupGuide from "../components/VehicleSetupGuide";
 
-const sections = {overview:"Overview", tracking:"Live Tracking", playback:"Trips & Playback", gps:"GPS Device", history:"Installation History", alerts:"Alerts", sharing:"Location Sharing", security:"Vehicle Security"};
+const sections = {overview:"Overview", tracking:"Live Tracking", playback:"Trips & Playback", gps:"GPS Device", connectivity:"Connectivity", history:"Installation History", alerts:"Alerts", sharing:"Location Sharing", security:"Vehicle Security"};
 
 export default function VehicleWorkspace({ vehicle, location, setLocation, actions, onAdd, onSaved }) {
   const { session } = useAuth();
@@ -24,9 +26,12 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
   const [confirm,setConfirm]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const visibleSections=Object.entries(sections).filter(([key])=>!archived || !["gps","tracking","sharing","security"].includes(key));
+  const visibleSections=Object.entries(sections).filter(([key])=>!archived || !["gps","connectivity","tracking","sharing","security"].includes(key));
   const requested = location.get("section");
   const current = visibleSections.some(([key])=>key===requested) ? requested : "overview";
+  // UVW-13: the setup guide stays open across sections until it is finished or closed.
+  const setup = location.get("setup")==="1" && Boolean(onAdd) && !archived;
+  const openSection = (section, keepSetup = setup) => setLocation({vehicle:String(vehicle.id),section,...(archived && {archive:"1"}),...(keepSetup && {setup:"1"})});
   async function archive() {
     setBusy(true);
     setError("");
@@ -56,8 +61,9 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
     <nav aria-label="Vehicle workspace sections" className="flex flex-wrap gap-2">
       {visibleSections.map(([section,label]) => <Button key={section} type="button" variant={current === section ? "primary" : "secondary"}
         aria-current={current === section ? "page" : undefined}
-        onClick={() => setLocation({vehicle:String(vehicle.id),section,...(archived && {archive:"1"})})}>{label}</Button>)}
+        onClick={() => openSection(section)}>{label}</Button>)}
     </nav>
+    {setup && <VehicleSetupGuide vehicle={vehicle} open={section => openSection(section, true)} onClose={() => openSection(current, false)} />}
     {error && <p role="alert">{error}</p>}
     {confirm && <ConfirmDialog title="Archive vehicle?" description="The tracker will be removed and the vehicle slot will become available. Authorized history is retained." destructive busy={busy} confirmLabel="Archive Vehicle" onClose={()=>setConfirm(false)} onConfirm={()=>void archive()} />}
     {current === "overview" && <section className="grid gap-4 rounded-panel border border-line bg-panel p-4 sm:p-5">
@@ -72,12 +78,15 @@ export default function VehicleWorkspace({ vehicle, location, setLocation, actio
       {!archived && <VehicleIconPicker vehicleId={vehicle.id} canEdit={Boolean(onAdd)} />}
       {actions}
       {!archived && <VehicleCapacity />}
-      {onAdd && <div><Button onClick={()=>setConfirm(true)}>Archive Vehicle</Button></div>}
+      {onAdd && <div className="flex flex-wrap gap-2">
+        {!vehicle.traccarDeviceId && !setup && <Button variant="primary" onClick={()=>openSection("overview", true)}>Setup Guide</Button>}
+        <Button onClick={()=>setConfirm(true)}>Archive Vehicle</Button></div>}
     </section>}
     {current === "tracking" && <TrackingWorkspace vehicleId={vehicle.id} personal={personal} brand={brand} />}
     {current === "playback" && <ReportWorkspace vehicleId={vehicle.id} />}
     {current === "gps" && <WorkspaceGps key={vehicle.traccarDeviceId ?? "uninstalled"} vehicle={vehicle} actions={actions} canManage={Boolean(onAdd)}
       canRegister={Boolean(onAdd) && session?.profile?.role==="tenant_admin" && !personal} onSaved={onSaved} />}
+    {current === "connectivity" && <WorkspaceConnectivity vehicle={vehicle} />}
     {current === "history" && <InstallationHistory vehicleId={vehicle.id} />}
     {current === "alerts" && <Timeline vehicleId={vehicle.id} />}
     {current === "sharing" && <WorkspaceSharing vehicle={vehicle} />}

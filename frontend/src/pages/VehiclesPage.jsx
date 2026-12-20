@@ -28,6 +28,8 @@ import {
 import TenantLayout from "../components/TenantLayout";
 import FleetGroupFilter from "../components/FleetGroupFilter";
 import VehicleImage from "../components/VehicleImage";
+import VehicleIconBadge from "../components/VehicleIconBadge";
+import { useMapIcons } from "../components/vehicle-icons";
 import VehicleOperations from "../components/VehicleOperations";
 import VehicleGpsInstallation from "../components/VehicleGpsInstallation";
 import { Pagination } from "../components/EnterpriseUi";
@@ -116,6 +118,7 @@ export default function VehiclesPage() {
     role === "manager";
 
   const [vehicles, setVehicles] = useState([]);
+  const mapIcons = useMapIcons(vehicles.length);
   const [availableDevices, setAvailableDevices] =
     useState([]);
 
@@ -131,6 +134,8 @@ export default function VehiclesPage() {
   const imagePicker = useRef(null);
   const vehicleSubmission = useRef(false);
   const [success, setSuccess] = useState("");
+  // UVW-13: after a vehicle is created, offer the guided setup for its tracker, SIM and icon.
+  const [createdVehicleId, setCreatedVehicleId] = useState(null);
 
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("default");
@@ -502,6 +507,7 @@ export default function VehiclesPage() {
           ? "Vehicle updated successfully."
           : "Vehicle created successfully."
       );
+      setCreatedVehicleId(editingVehicle ? null : String(savedVehicleId));
 
       setModalOpen(false);
       setEditingVehicle(null);
@@ -563,6 +569,9 @@ export default function VehiclesPage() {
           >
             <Check size={18} />
             {success}
+            {createdVehicleId && success === "Vehicle created successfully." &&
+              <Link className="font-semibold underline" to={`/vehicles?vehicle=${createdVehicleId}&setup=1`}
+                onClick={() => setSuccess("")}>Set up this vehicle</Link>}
           </div>
         )}
 
@@ -643,7 +652,7 @@ export default function VehiclesPage() {
             </div>
           ) : !isBusiness ? (
             <ul className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
-              {displayedVehicles.map(vehicle => <CustomerVehicleCard key={vehicle.id} vehicle={vehicle}>
+              {displayedVehicles.map(vehicle => <CustomerVehicleCard key={vehicle.id} vehicle={vehicle} iconKey={mapIcons.get(String(vehicle.id))}>
                 {vehicleActions(vehicle)}
               </CustomerVehicleCard>)}
             </ul>
@@ -682,11 +691,13 @@ export default function VehiclesPage() {
                           <VehicleImage
                             vehicleId={vehicle.id}
                             imageUrl={vehicle.imageUrl}
+                            iconKey={mapIcons.get(String(vehicle.id))}
                             className="h-14 w-20 shrink-0 rounded-xl"
                           />
 
                           <div>
-                            <p className="font-semibold text-ink">
+                            <p className="flex items-center gap-2 font-semibold text-ink">
+                              <VehicleIconBadge iconKey={mapIcons.get(String(vehicle.id))} />
                               {vehicle.name ||
                                 `Vehicle ${vehicle.id}`}
                             </p>

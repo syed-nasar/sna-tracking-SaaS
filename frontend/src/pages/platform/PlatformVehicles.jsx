@@ -1,5 +1,6 @@
 import { Link,useSearchParams } from "react-router-dom";
 import DirectorySelector from "./DirectorySelector";
+import VehicleImageCatalog from "./VehicleImageCatalog";
 import { formatCount } from "../../components/design-system-format";
 import { FilterBar } from "../../components/EnterpriseUi";
 import { RefreshButton, PageHeader, SearchField, StatusBadge } from "../../components/WorkspaceUi";
@@ -21,6 +22,7 @@ const columns=[
     <Link className="text-accent" to={`/platform/resellers/${r.reseller_id}`}>{r.reseller_name}</Link>:"Direct SNA"],
   ["Lifecycle",r=><StatusBadge domain="lifecycle" status={r.status}/>],["GPS",r=>r.gps_installed?"Installed":"Uninstalled"],
   ["Trusted History",r=>r.trusted_history?"Available":"Unavailable"],
+  ["Actions",r=><Link className="text-accent" to={`/platform/vehicles/${r.id}/actions`} aria-label={`Vehicle actions for ${r.name}`}>Share or Secure</Link>],
 ];
 
 export default function PlatformVehicles() {
@@ -54,5 +56,6 @@ export default function PlatformVehicles() {
         <Paging pagination={pagination} change={offset=>set("offset",offset)} resize={limit=>set("limit",limit)} />
       </>}</ReadState>
     </section>
+    <VehicleImageCatalog />
   </main>;
 }

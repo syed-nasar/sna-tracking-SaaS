@@ -7,7 +7,7 @@ import BrandMark from "./BrandMark";
 import NotificationBell from "./NotificationBell";
 import ThemeSelector from "./ThemeSelector";
 import HeaderDisclosure from "./HeaderDisclosure";
-import PlatformSearch from "./PlatformSearch";
+import PlatformSearch, { ResellerSearch, TenantSearch } from "./PlatformSearch";
 import { IconButton } from "./WorkspaceUi";
 import { resolveWorkspacePage } from "./workspace-navigation";
 
@@ -184,6 +184,13 @@ export default function AppShell({ children, title, workspace, workspaceLabel, e
         </div>
         {platform && session?.type === "platform" && <div className="platform-search-slot">
           <PlatformSearch key={profile?.id ?? "platform"} groups={groups} />
+        </div>}
+        {/* PO Decision 7: role-scoped search in customer and reseller workspaces. */}
+        {tenant && session?.type === "tenant" && <div className="platform-search-slot">
+          <TenantSearch key={profile?.id ?? "tenant"} groups={groups} />
+        </div>}
+        {reseller && session?.type === "reseller" && <div className="platform-search-slot">
+          <ResellerSearch key={profile?.id ?? "reseller"} groups={groups} />
         </div>}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <ThemeSelector />

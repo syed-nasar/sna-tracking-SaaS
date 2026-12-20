@@ -30,3 +30,15 @@
   .trip-playback-controls {padding:.55rem;}
   .trip-playback-readout {gap:.4rem .8rem;}
 }
+
+/* VEH-ICON-01: catalog icon inside the playback marker; decorative, rotates only with a reliable recorded heading. */
+.trip-playback-icon {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  color: #fff;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+.trip-playback-icon svg { display: block; }

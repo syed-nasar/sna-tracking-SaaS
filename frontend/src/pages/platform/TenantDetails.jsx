@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import { platformApi } from "../../services/api";
+import VehicleImport from "../../components/VehicleImport";
 
 const inputClass =
   "w-full rounded-xl border border-line bg-field px-4 py-3 text-sm text-ink outline-none transition focus:border-accent-line";
@@ -681,6 +682,9 @@ function CustomerDetails({ id }) {
                 </div>
               )}
             </section>
+            <div className="mt-6">
+              <VehicleImport client={platformApi} base="/platform/imports" customerId={String(tenant.id)} active={tenant.status === "active"} />
+            </div>
           </>
         )}
       </div>

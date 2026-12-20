@@ -33,6 +33,15 @@ export const REJECTION_REASONS = {
   telemetry_contradictory: "Telemetry is contradictory, so safety cannot be established.",
 };
 
+// Manually recorded physical state after a failed or unknown outcome.
+export const RESOLUTIONS = { verified_mobile: "Vehicle can start (mobile)", verified_immobilized: "Vehicle cannot start (immobilized)" };
+
+// Customer notification wording (simulated outbox). Acknowledgement is never described as execution.
+export const NOTIFICATION_EVENTS = {
+  requested: "requested", rejected: "rejected by safety checks", acknowledged: "accepted by provider, not confirmed",
+  confirmed: "confirmed by device", failed: "failed", unknown: "outcome unknown", manually_resolved: "resolved with verified evidence",
+};
+
 // RFC 4122 version 4 identifier for command idempotency. getRandomValues works outside secure contexts too.
 export function requestId(random = globalThis.crypto) {
   const bytes = random.getRandomValues(new Uint8Array(16));

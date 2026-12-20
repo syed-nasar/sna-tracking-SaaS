@@ -17,6 +17,8 @@ export default function CustomerBillingPage() {
   const [invoiceRevision,retryInvoices] = useState(0);
   const subscriptions = useBillingGet(allowed ? "/subscriptions" : null,{ limit:1 },subscriptionRevision,false);
   const invoices = useBillingGet(allowed ? "/invoices" : null,{ offset },invoiceRevision,false);
+  const [trackingOffset,setTrackingOffset] = useState(0);
+  const tracking = useBillingGet(allowed ? "/tracking-subscriptions" : null,{ offset:trackingOffset },subscriptionRevision,false);
   const sub = subscriptions.data?.data[0];
   const label = personal ? "My Billing" : "Company Billing";
   return <TenantLayout title={label}>
@@ -44,6 +46,18 @@ export default function CustomerBillingPage() {
             <p role="status" className="text-sm text-accent">{sub.days_to_renewal <= 0
               ? "The scheduled billing date has been reached."
               : `Renewal is scheduled in ${sub.days_to_renewal} ${sub.days_to_renewal === 1 ? "day" : "days"}.`}</p>}
+        </Panel>
+        <Panel>
+          <h2 className="text-lg font-semibold">GPS Tracking Subscriptions</h2>
+          <p className="text-sm text-muted">You are billed for active tracking subscriptions only. Spare or uninstalled trackers are not billed.</p>
+          <ReadState {...tracking} empty={tracking.data?.data?.length===0} emptyText="No GPS tracking subscriptions are active." />
+          <ul className="divide-y divide-line" aria-label="GPS tracking subscriptions">
+            {tracking.data?.data?.map(row => <li key={row.id} className="break-words py-2 text-sm">
+              <span className="font-semibold">{row.vehicle_name ?? "No vehicle"}</span> · {row.device_name || row.device_identifier} · <StatusBadge tone={{ active:"positive",suspended:"caution",cancelled:"neutral" }[row.status]}>{title(row.status)}</StatusBadge>
+              <span className="block text-muted">From {row.starts_on}{row.ends_on ? ` to ${row.ends_on}` : ""} (UTC)</span>
+            </li>)}
+          </ul>
+          <Pagination result={tracking.data?.pagination ? tracking.data : null} offset={trackingOffset} onChange={setTrackingOffset} />
         </Panel>
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <Panel>

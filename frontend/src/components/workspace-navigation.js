@@ -1,10 +1,12 @@
 import { matchPath } from "react-router-dom";
-import { Building2, ChartNoAxesCombined, Cpu, Palette, UserPlus } from "lucide-react";
+import { Building2, ChartNoAxesCombined, Cpu, Palette, Signal, Truck, UserPlus } from "lucide-react";
 
 export const detailPaths = {
   platformCustomer: "/platform/customers/:id",
   platformReseller: "/platform/resellers/:id",
   resellerCustomer: "/reseller/customers/:id",
+  resellerVehicle: "/reseller/vehicles/:id",
+  platformVehicle: "/platform/vehicles/:id/actions",
   alert: "/alerts/events/:eventId",
 };
 
@@ -21,7 +23,10 @@ export const resellerGroups = [
     { to: resellerCreateCustomer, label: "Create Customer", icon: UserPlus, parent: "/reseller/customers", hidden: true },
   ] },
   { name: "Operations", items: [
+    { to: "/reseller/vehicles", label: "Customer Vehicles", icon: Truck, operator: true,
+      details: [{ path: detailPaths.resellerVehicle, title: "Vehicle Actions" }] },
     { to: "/reseller/inventory", label: "GPS Inventory", icon: Cpu },
+    { to: "/reseller/sims", label: "SIM Cards", icon: Signal, operator: true },
   ] },
   { name: "Account", items: [
     { to: "/reseller/settings", label: "Settings & Branding", icon: Palette },

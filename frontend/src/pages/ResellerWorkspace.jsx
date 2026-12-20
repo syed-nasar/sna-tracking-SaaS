@@ -15,6 +15,9 @@ import { platformApi,resellerApi } from "../services/api";
 import CompanyOnboarding from "./platform/CompanyOnboarding";
 import { Paging, Table } from "./platform/PlatformOperationsUi";
 import AsyncCombobox from "../components/AsyncCombobox";
+import ResellerCustomerUsers, { ResellerCustomerSubscriptions } from "./ResellerCustomerUsers";
+import VehicleImport from "../components/VehicleImport";
+import { ResellerCustomerFleet } from "../components/ResellerFleet";
 const ResellerDashboard=lazy(()=>import("./ResellerDashboard"));
 
 async function activeCustomers(query,signal,offset){
@@ -32,6 +35,37 @@ function DeviceAllocation({device,busy,operate}){
     <AsyncCombobox label="Customer" value={customer} onChange={setCustomer} search={activeCustomers} required disabled={busy}/>
     <Button type="submit" disabled={busy||!customer}>Allocate</Button>
   </form>;
+}
+
+// PO Decisions 2 and 4: register a new GPS identity into this reseller's own stock.
+function GpsRegistration({busy,operate,onClose}){
+  const labelId=useId();
+  const optional=["manufacturer","model","serialNumber"];
+  return <Modal labelId={labelId} onClose={onClose}>
+    <form className="grid gap-4 p-5" onSubmit={async event=>{
+      event.preventDefault();
+      const values=Object.fromEntries(new FormData(event.currentTarget));
+      const body={name:values.name.trim(),uniqueId:values.uniqueId.trim()};
+      for(const key of optional) if(values[key].trim()) body[key]=values[key].trim();
+      if(await operate(()=>resellerApi.post("/reseller/inventory",body),null,
+        "GPS device registered. Provider verification is pending; allocation becomes available once it is provisioned.")) onClose();
+    }}>
+      <div><h2 id={labelId} className="text-lg font-semibold">Register GPS Device</h2>
+        <p className="text-sm text-muted">The device is added to your stock under your administrator identity. SNA verifies it with the tracking provider before it can be allocated.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm">Device name<input name="name" className={field} required maxLength={150} autoFocus/></label>
+        <label className="grid gap-1 text-sm">Unique identifier (IMEI)<input name="uniqueId" className={field} required maxLength={100}
+          pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" title="Letters, digits, dot, underscore, colon or hyphen"/></label>
+        <label className="grid gap-1 text-sm">Manufacturer (optional)<input name="manufacturer" className={field} maxLength={100}/></label>
+        <label className="grid gap-1 text-sm">Model (optional)<input name="model" className={field} maxLength={100}/></label>
+        <label className="grid gap-1 text-sm">Serial number (optional)<input name="serialNumber" className={field} maxLength={100}/></label>
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy}>Register Device</Button>
+      </div>
+    </form>
+  </Modal>;
 }
 
 function FilterSelect({label,name,value,options,onChange}){
@@ -296,6 +330,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const [historyOffset,setHistoryOffset]=useState(0);
   const [lifecycleDialog,setLifecycleDialog]=useState(false);
   const [resend,setResend]=useState(false);
+  const [registering,setRegistering]=useState(false);
   function filterBy(key,value){
     const next=new URLSearchParams(params);
     if (key!=="offset") next.delete("offset");
@@ -333,6 +368,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
       description={list?"Manage reseller organizations and administrator access.":customers?"Search and manage customers assigned to your organization.":customer?"Review the customer account and administrator invitation.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":platform?"Review reseller settings, administrators, and inventory.":"Monitor customer accounts and GPS stock across your workspace."}>
       {resourceUrl && <RefreshButton variant={list || customers ? "secondary" : "primary"} busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
       {customers && <Link to="/reseller/customers/new" className="ds-button" data-variant="primary">Create Customer</Link>}
+      {inventory && <Button variant="primary" disabled={busy} onClick={()=>setRegistering(true)}>Register GPS Device</Button>}
     </PageHeader>
     {error&&<StateNotice error>{error}</StateNotice>}
     <ActionFeedback messages={notice?[{id:"reseller-action",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
@@ -381,6 +417,19 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           {data.status==="active"?"Suspend Customer":"Reactivate Customer"}
         </Button>
       </Panel>
+      <Panel className="grid gap-3">
+        <SectionHeading>Customer Operations</SectionHeading>
+        <p className="text-sm text-muted">Work for this customer under your own reseller administrator identity. Every change is recorded.</p>
+        <div className="flex flex-wrap gap-2">
+          <Link className="ds-button" to={`/reseller/customers/${id}/alerts`}>Alerts & Geofences</Link>
+          <Link className="ds-button" to={`/reseller/vehicles?tenantId=${encodeURIComponent(id)}`}>Customer Vehicles</Link>
+        </div>
+      </Panel>
+      <ResellerCustomerUsers customerId={id} business={data.customer_type==="business"} active={data.status==="active"}
+        busy={busy} operate={operate} version={version}/>
+      <ResellerCustomerSubscriptions customerId={id} version={version}/>
+      <VehicleImport client={resellerApi} base="/reseller/imports" customerId={String(id)} active={data.status==="active"} className="lg:col-span-2"/>
+      {data.customer_type==="business"&&<ResellerCustomerFleet customerId={String(id)} active={data.status==="active"} className="lg:col-span-2"/>}
       <Audit rows={data.recent_activity??[]}/>
       {resend&&<ConfirmDialog title="Resend Invitation" description="Send a new initial administrator invitation."
         onClose={()=>setResend(false)} onConfirm={()=>{
@@ -501,11 +550,13 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           ["Actions",row=><div className="grid min-w-44 gap-2">
             <Button className="w-fit" onClick={()=>{setHistoryDevice(row);setHistoryOffset(0);}}>History</Button>
             {row.lifecycle_status==="available"&&(row.allocation_ready?<DeviceAllocation device={row} busy={busy} operate={operate}/>:
-              <small className="text-muted">Platform provisioning required</small>)}
+              <small className="text-muted">{["pending","processing","retry"].includes(row.provisioning_status)?
+                "Provider verification pending":"Platform provisioning required"}</small>)}
           </div>],
         ]}/>
         {data.pagination&&<Paging pagination={data.pagination} change={value=>filterBy("offset",value)}/>}</>}
     </Panel>}
+    {inventory&&registering&&<GpsRegistration busy={busy} operate={operate} onClose={()=>setRegistering(false)}/>}
     {historyDevice&&<Modal labelId="reseller-device-history" onClose={()=>setHistoryDevice(null)} placement="end">
       <div className="grid gap-4 p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">

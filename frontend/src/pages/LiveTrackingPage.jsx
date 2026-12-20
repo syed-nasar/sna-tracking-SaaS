@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
+import VehicleIconBadge from "../components/VehicleIconBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
 import { divIcon } from "leaflet";
@@ -38,6 +39,10 @@ const positionMessage = vehicle => !installed(vehicle) ? "GPS is not installed o
   : vehicle.positionRejected ? "The reported GPS fix was invalid."
   : "This vehicle has no reported GPS coordinates yet.";
 const animates = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// GPS-MOTION-01: every marker glides (450 ms) between two consecutive bridgeable fresh fixes on fleets up to this size;
+// larger fleets glide only the selected marker to bound rendering cost. Movement always ends on the reported fix and is
+// never extrapolated or drawn across stale, degraded, gap or installation boundaries; reduced motion disables it.
+const GLIDE_LIMIT = 100;
 
 function statusOf(vehicle) {
   const status = connectivity(vehicle);
@@ -140,10 +145,17 @@ function SelectedTrail({ vehicle }) {
       <RouteArrows segments={[points.map(coords)]} /></>;
 }
 
-function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
+function VehicleMarker({vehicle,selected,onSelect,iconKey="car",glide=false}) {
   const marker = useRef(null);
+  const popup = useRef(null);
   const previous = useRef(null);
   const { position, gpsInstalledAt, traccarDeviceId, positionDegraded } = vehicle;
+  // When a filter removes this marker, react-leaflet unbinds the popup without closing it, which would leave an
+  // empty popup shell on the map. Close this marker's own popup on unmount.
+  useEffect(() => {
+    const own = popup.current;
+    return () => { if (own?.isOpen()) own.close(); };
+  }, []);
   const online = connectivity(vehicle) === "online";
   useEffect(() => {
     const node = marker.current;
@@ -151,7 +163,7 @@ function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
     previous.current = {position,gpsInstalledAt,traccarDeviceId};
     if (!node) return;
     node.setLatLng(coords(position));
-    if (!selected || !online || positionDegraded || !freshPosition(position) || !animates() ||
+    if (!(selected || glide) || !online || positionDegraded || !freshPosition(position) || !animates() ||
         prior?.gpsInstalledAt !== gpsInstalledAt || prior?.traccarDeviceId !== traccarDeviceId ||
         !canBridge(prior?.position, position)) return;
     const [lat, lng] = coords(prior.position);
@@ -165,7 +177,7 @@ function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
     node.setLatLng([lat, lng]);
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [position,gpsInstalledAt,traccarDeviceId,positionDegraded,online,selected]);
+  }, [position,gpsInstalledAt,traccarDeviceId,positionDegraded,online,selected,glide]);
   const [state,tone] = motionStatus(vehicle);
   const course = direction(vehicle);
   const name = nameOf(vehicle);
@@ -194,7 +206,7 @@ function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
 
   return <Marker ref={marker} position={coords(vehicle.position)} icon={icon} eventHandlers={{click:()=>onSelect(vehicle)}}>
     <Tooltip direction="top">{name}</Tooltip>
-    <Popup className="tracking-vehicle-popup" minWidth={174} maxWidth={295}>
+    <Popup ref={popup} className="tracking-vehicle-popup" minWidth={174} maxWidth={295}>
       <div className="tracking-popup">
         <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="tracking-popup-image"/>
         <div><strong>{name}</strong><div>{vehicle.registrationNumber || "Registration unavailable"}</div><div>{modelOf(vehicle)}</div></div>
@@ -205,17 +217,18 @@ function VehicleMarker({vehicle,selected,onSelect,iconKey="car"}) {
   </Marker>;
 }
 
-function TrackingVehicleRow({ vehicle, selected, following, canFollow, incident, onSelect, onFollow, onDetails }) {
+function TrackingVehicleRow({ vehicle, selected, following, canFollow, incident, onSelect, onFollow, onDetails, playbackTo, sharingTo, iconKey }) {
   const position = vehicle.position;
   const followHint = position ? "A fresh GPS fix is required to follow this vehicle." : "There is no position to follow.";
   const expandedId = `tracking-expanded-${vehicle.id}`;
   return <article className="tracking-row" data-selected={selected} data-vehicle-id={vehicle.id}>
     <div className="tracking-row-main">
-      <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="tracking-roster-image"/>
+      <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} iconKey={iconKey} className="tracking-roster-image"/>
       <button type="button" className="tracking-row-select" aria-pressed={selected} aria-expanded={selected}
         aria-controls={selected?expandedId:undefined} onClick={onSelect}>
         <strong title={nameOf(vehicle)}>{nameOf(vehicle)}</strong>
-        <span>{vehicle.registrationNumber || "No registration"} · {modelOf(vehicle)}</span>
+        <span className="tracking-row-identity"><VehicleIconBadge iconKey={iconKey} decorative className="tracking-row-icon"/>
+          {vehicle.registrationNumber || "No registration"} · {modelOf(vehicle)}</span>
         <VehicleStatuses vehicle={vehicle} installation inline/>
         <span className="tracking-row-fix">{vehicle.position?`Last GPS Fix ${formatTimestamp(vehicle.position?.fixTime)}`:"No GPS position"}</span>
         {incident && <span className="tracking-row-incident" data-severity={incident.severity}>
@@ -234,6 +247,10 @@ function TrackingVehicleRow({ vehicle, selected, following, canFollow, incident,
           aria-describedby={!following&&!canFollow?"tracking-follow-hint":undefined} disabled={!following && !canFollow}><Navigation size={15} aria-hidden="true"/>Follow Vehicle</Button>
         {!following&&!canFollow && <span className="sr-only" id="tracking-follow-hint">{followHint}</span>}
         <Button onClick={onDetails}>Vehicle Details</Button>
+        {/* Inside the selected card so selection never resizes the map canvas. */}
+        {playbackTo && <Link className="ds-button" to={playbackTo}>Open Vehicle Playback</Link>}
+        {/* FLT-24: share this vehicle's live location; permissions are enforced by the sharing section and the API. */}
+        {sharingTo && <Link className="ds-button" to={sharingTo}>Location Sharing</Link>}
       </div>
     </div>}
   </article>;
@@ -566,7 +583,10 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               pageVehicles.map(vehicle=><TrackingVehicleRow key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id}
                 incident={incidentByVehicle.get(String(vehicle.id))}
                 following={following&&selected?.id===vehicle.id} canFollow={canFollow} onSelect={()=>select(vehicle,true)}
-                onFollow={()=>setFollowId(following?null:vehicle.id)} onDetails={event=>openDetails(event.currentTarget)}/>)}
+                onFollow={()=>setFollowId(following?null:vehicle.id)} onDetails={event=>openDetails(event.currentTarget)}
+                playbackTo={vehicleId?null:`/vehicles?vehicle=${vehicle.id}&section=playback`}
+                sharingTo={vehicleId?null:`/vehicles?vehicle=${vehicle.id}&section=sharing`}
+                iconKey={mapIcons.get(String(vehicle.id))}/>)}
           </div>
           {selected&&!selectedVisible&&<div className="tracking-selection-notice">
             <span>Selected: <strong>{nameOf(selected)}</strong></span>
@@ -604,7 +624,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               <Fences fences={overlays}/>
               {selectedInFilters?.position && <SelectedTrail key={JSON.stringify([selectedInFilters.id,selectedInFilters.traccarDeviceId,selectedInFilters.gpsInstalledAt])} vehicle={selectedInFilters} />}
               {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}
-          iconKey={mapIcons.get(String(vehicle.id))}/>)}
+          iconKey={mapIcons.get(String(vehicle.id))} glide={located.length<=GLIDE_LIMIT}/>)}
             </MapContainer>
             {tileFailed && <div className="tracking-tile-warning" role="status">Map tiles could not load. Vehicle information is still available.
               <Button onClick={()=>{setTileFailed(false);setTileRevision(value=>value+1);}}>Retry Tiles</Button></div>}
@@ -620,7 +640,6 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
             <span role="status">{following?(canFollow?"Following Vehicle":"Follow Paused"):""}</span></div>
         </section>
       </div>
-      {selected && !vehicleId && <Link className="ds-button" to={`/vehicles?vehicle=${selected.id}&section=playback`}>Open Vehicle Playback</Link>}
       {selected&&<VehicleDetailsDialog vehicle={selected} business={!personal} dialogRef={detailsDialog} onClose={restoreDetailsFocus}
         onRecenter={()=>setCommand({points:[coords(selected.position)],zoom:16})}/>}
     </Container>

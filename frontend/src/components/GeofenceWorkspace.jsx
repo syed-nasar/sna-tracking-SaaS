@@ -296,7 +296,7 @@ function assignmentNames(fence, vehicles) {
   return names.length ? names.join(", ") : "No assigned vehicles";
 }
 
-export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
+export default function GeofenceWorkspace({ data, reload, run, canWrite, client = tenantApi, base = "/alerts" }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [showDisabled, setShowDisabled] = useState(false);
@@ -329,9 +329,9 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
     };
     let savedId = value.id;
     const success = await run(async () => {
-        if (value.id) await tenantApi.put(`/alerts/geofences/${value.id}`, payload);
+        if (value.id) await client.put(`${base}/geofences/${value.id}`, payload);
         else {
-          const { data: created } = await tenantApi.post("/alerts/geofences", payload);
+          const { data: created } = await client.post(`${base}/geofences`, payload);
           savedId = String(created.id);
         }
     },value.id ? "Geofence updated." : "Geofence created.",reload);
@@ -343,7 +343,7 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
 
   async function toggleFence(fence) {
     await run(async () => {
-      await tenantApi.put(`/alerts/geofences/${fence.id}`, {
+      await client.put(`${base}/geofences/${fence.id}`, {
         name: fence.name, description: fence.description ?? "", enabled: !fence.enabled,
         vehicles: fence.vehicles.map(String), geometry: fence.geometry,
       });
@@ -353,7 +353,7 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite }) {
   async function deleteFence(fence) {
     if (!window.confirm(`Delete ${fence.name}?`)) return;
     await run(async () => {
-      await tenantApi.delete(`/alerts/geofences/${fence.id}`);
+      await client.delete(`${base}/geofences/${fence.id}`);
     },"Geofence deleted.",async()=>{
       if (String(selected?.id) === String(fence.id)) setSelectedId("");
       await reload();

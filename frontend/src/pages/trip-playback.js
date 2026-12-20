@@ -49,3 +49,10 @@ export function routeSegments(points) {
   }
   return segments;
 }
+
+// VEH-ICON-01: the playback icon rotates only with a reliable recorded heading. That means a valid course on a fix
+// that was moving, and never inside a known GPS gap. Otherwise the icon points north. Nothing is interpolated.
+export function recordedHeading(point, gap = null) {
+  const course = point?.course;
+  return !gap && Number.isFinite(point?.speed) && point.speed > 0 && Number.isFinite(course) && course >= 0 && course < 360 ? course : null;
+}

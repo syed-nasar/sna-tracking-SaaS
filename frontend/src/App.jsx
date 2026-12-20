@@ -38,6 +38,9 @@ const PlatformDashboard = lazy(() => import("./pages/platform/PlatformDashboard"
 const FuelPurchasesPage = lazy(() => import("./pages/FuelPurchasesPage"));
 const VehicleReportsPage = lazy(() => import("./pages/VehicleReportsPage"));
 const ResellerWorkspace = lazy(() => import("./pages/ResellerWorkspace"));
+const OperatorVehicles = lazy(() => import("./pages/OperatorVehicles"));
+const ResellerSims = lazy(() => import("./pages/ResellerSims"));
+const ResellerCustomerAlerts = lazy(() => import("./pages/ResellerCustomerAlerts"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage"));
 const DeviceInventoryPage = lazy(() => import("./pages/platform/DeviceInventoryPage"));
 const SimConnectivityPage = lazy(() => import("./pages/platform/SimConnectivityPage"));
@@ -97,9 +100,13 @@ export default function App() {
         <Route path="/share" element={<DeferredPage><PublicSharePage /></DeferredPage>} />
         <Route path="/reseller/login" element={<DeferredPage><LoginPage key="reseller-login" type="reseller" /></DeferredPage>} />
         <Route element={<ProtectedRoute type="reseller" />}>
-          {resellerGroups.flatMap(({ items }) => items).map(({ to }) =>
+          {resellerGroups.flatMap(({ items }) => items).filter(item => !item.operator).map(({ to }) =>
             <Route key={to} path={to} element={<DeferredPage><ResellerWorkspace key={to} onboard={to === resellerCreateCustomer} /></DeferredPage>} />)}
           <Route path={detailPaths.resellerCustomer} element={<DeferredPage><ResellerWorkspace key="customer" /></DeferredPage>} />
+        <Route path="/reseller/sims" element={<DeferredPage><ResellerSims /></DeferredPage>} />
+        <Route path="/reseller/customers/:id/alerts" element={<DeferredPage><ResellerCustomerAlerts /></DeferredPage>} />
+        <Route path="/reseller/vehicles" element={<DeferredPage><OperatorVehicles key="reseller-vehicles" kind="reseller" /></DeferredPage>} />
+        <Route path={detailPaths.resellerVehicle} element={<DeferredPage><OperatorVehicles key="reseller-vehicle" kind="reseller" /></DeferredPage>} />
         </Route>
 
         {/* Tenant routes */}
@@ -143,6 +150,7 @@ export default function App() {
             <Route path="/platform/dashboard" element={<DeferredPage><PlatformDashboard /></DeferredPage>} />
             <Route path="/platform/customers" element={<PlatformCustomers />} />
             <Route path="/platform/vehicles" element={<PlatformVehicles />} />
+            <Route path={detailPaths.platformVehicle} element={<DeferredPage><OperatorVehicles key="platform-vehicle" kind="platform" /></DeferredPage>} />
             <Route path="/platform/operations" element={<PlatformOperations />} />
             <Route path="/platform/health" element={<PlatformHealth />} />
             <Route path="/platform/audit" element={<PlatformAudit />} />

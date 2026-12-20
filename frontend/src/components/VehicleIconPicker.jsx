@@ -8,33 +8,35 @@ function IconPreview({ iconKey }) {
     dangerouslySetInnerHTML={{ __html: vehicleIconSvg(iconKey, 22) }} />;
 }
 
-export default function VehicleIconPicker({ vehicleId, canEdit }) {
+// Customer sessions read the tenant's icon list; Platform and Reseller operators pass `client` and `base`
+// (for example the operator vehicle path) and use the single-vehicle endpoint in their own scope.
+export default function VehicleIconPicker({ vehicleId, canEdit, client = tenantApi, base = null }) {
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const path = base ? `${base}/${vehicleId}/map-icon` : `/vehicles/${vehicleId}/map-icon`;
   useEffect(() => {
     const controller = new AbortController();
-    tenantApi.get("/vehicles/map-icons", { signal: controller.signal })
-      .then(({ data }) => {
-        if (controller.signal.aborted) return;
-        setState(data.vehicles?.find(row => String(row.vehicleId) === String(vehicleId)) ?? { unavailable: true });
-      })
+    const load = base ? client.get(path, { signal: controller.signal }).then(({ data }) => data)
+      : client.get("/vehicles/map-icons", { signal: controller.signal })
+        .then(({ data }) => data.vehicles?.find(row => String(row.vehicleId) === String(vehicleId)) ?? { unavailable: true });
+    load.then(data => { if (!controller.signal.aborted) setState(typeof data?.icon === "string" ? data : { unavailable: true }); })
       .catch(() => { if (!controller.signal.aborted) setState({ unavailable: true }); });
     return () => controller.abort();
-  }, [vehicleId]);
+  }, [vehicleId, client, base, path]);
 
   async function choose(event) {
     const icon = event.target.value || null;
     setBusy(true); setError("");
     try {
-      const { data } = await tenantApi.put(`/vehicles/${vehicleId}/map-icon`, icon ? { icon } : {});
+      const { data } = await client.put(path, icon ? { icon } : {});
       setState(data);
     } catch (failure) { setError(failure.response?.data?.message || "The map icon could not be saved."); } finally { setBusy(false); }
   }
 
   if (!state || state.unavailable) return null;
   const effective = vehicleIconKey(state.icon);
-  return <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3 text-sm">
+  return <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3 text-sm" aria-label="Vehicle map icon" role="group">
     <IconPreview iconKey={effective} />
     <div className="min-w-0 grow">
       <p className="font-semibold">Map icon: {VEHICLE_ICONS[effective].label}</p>

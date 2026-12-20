@@ -2,7 +2,9 @@ import { Link } from "react-router-dom";
 import { Pagination } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleMarker, Polyline, Tooltip } from "react-leaflet";
+import { CircleMarker, Marker, Polyline, Tooltip } from "react-leaflet";
+import { divIcon } from "leaflet";
+import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
 import { Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
@@ -14,7 +16,7 @@ import { APPLICATION_TIME_ZONE as timezone, applicationDay, applicationDayBounda
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
-import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } from "./trip-playback";
+import { knownGapAt, normalizeRecordedSamples, recordedHeading, recordedPointAt, routeSegments } from "./trip-playback";
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
@@ -217,8 +219,18 @@ function RouteMarker({label,markerClass,...props}) {
   return <CircleMarker ref={marker} {...props} />;
 }
 
+// VEH-ICON-01: the vehicle's catalog icon drawn inside the playback marker. The marker itself stays the precise
+// recorded-fix indicator; this overlay is decorative and never intercepts pointer input.
+function PlaybackIcon({position,iconKey,heading}) {
+  const key=vehicleIconKey(iconKey);
+  const icon=useMemo(()=>divIcon({className:"",iconSize:[14,14],iconAnchor:[7,7],
+    html:`<span class="trip-playback-icon" data-icon="${key}" data-heading="${heading??"none"}" style="transform:rotate(${heading??0}deg)" aria-hidden="true">${vehicleIconSvg(key,14)}</span>`}),[key,heading]);
+  return <Marker position={position} icon={icon} interactive={false} keyboard={false} />;
+}
+
 function TripRoute({trip,route}) {
   const {points,invalidCount,duplicateTimestamps}=useMemo(()=>normalizeRecordedSamples(route),[route]);
+  const mapIcons=useMapIcons(trip.vehicleId);
   const [playing,setPlaying]=useState(false);
   const [playbackAt,setPlaybackAt]=useState(()=>points[0]?.at??0);
   const [playbackSpeed,setPlaybackSpeed]=useState(1);
@@ -357,6 +369,8 @@ function TripRoute({trip,route}) {
         pathOptions={{color:"#fff",fillColor:"#2459bf",fillOpacity:1,weight:3}}>
         <Tooltip direction="right" offset={[14,0]}>{`Recorded fix · ${fmtTime(selectedPoint.time)}`}</Tooltip>
       </RouteMarker>}
+      {selectedPoint&&!overlapsStart&&!overlapsEnd&&<PlaybackIcon position={routePosition(selectedPoint)}
+        iconKey={mapIcons.get(String(trip.vehicleId))} heading={recordedHeading(selectedPoint,gap)} />}
     </EnterpriseMap>
   </div>;
 }

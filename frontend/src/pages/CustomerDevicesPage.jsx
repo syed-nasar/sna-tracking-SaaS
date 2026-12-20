@@ -1,4 +1,3 @@
-import { formatCount } from "../components/design-system-format";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -6,12 +5,14 @@ import { RefreshButton, StateNotice, StatusBadge } from "../components/Workspace
 import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
+import SimConnectivityPanel from "../components/SimConnectivityPanel";
 
 export default function CustomerDevicesPage() {
   const { session } = useAuth();
   const title = session.profile.customerType === "personal" ? "My GPS Devices" : "Fleet GPS Devices";
   // PO Decision 3: SIM details for business administrators and managers only.
   const simVisible = session.profile.customerType === "business" && ["tenant_admin", "manager"].includes(session.profile.role);
+  const simEditable = simVisible && session.profile.role === "tenant_admin";
   const [revision, setRevision] = useState(0);
   const [completed, setCompleted] = useState(-1);
   const busy = revision !== completed;
@@ -64,20 +65,10 @@ export default function CustomerDevicesPage() {
               </dl>
               {simVisible && <section className="space-y-2 border-t border-line pt-3 text-sm">
                 <h3 className="font-semibold">SIM Connectivity</h3>
-                {connectivityError || (connectivity && (!sim || sim.carrierStatus === "unavailable")) ? (
-                  <p><StatusBadge domain="connectivity" status="unavailable">SIM Connectivity Unavailable</StatusBadge></p>
-                ) : !connectivity ? (
-                  <p role="status" className="text-muted">Loading connectivity…</p>
-                ) : (
-                  <dl className="grid gap-2">
-                    <div><dt className="text-muted">Operator</dt><dd>{sim.operatorName || "Unrecorded"}</dd></div>
-                    {sim.maskedSimReference && <div><dt className="text-muted">SIM Reference</dt><dd>{sim.maskedSimReference}</dd></div>}
-                    {sim.planName && <div><dt className="text-muted">Connectivity Plan</dt><dd className="break-words">{sim.planName}</dd></div>}
-                    {sim.expiresAt && <div><dt className="text-muted">Planned Expiry</dt>
-                      <dd>{sim.expiresAt.slice(0, 10)} UTC · {sim.daysRemaining <= 0 ? "Expired" : `${formatCount(sim.daysRemaining,"day")} remaining`}</dd></div>}
-                    <div><dt className="text-muted">Carrier Status and Usage</dt><dd>Not integrated</dd></div>
-                  </dl>
-                )}
+                <SimConnectivityPanel sim={connectivity ? (sim ?? null) : undefined} error={connectivityError} canEdit={simEditable} save={async body => {
+                  const { data } = await tenantApi.patch(`/connectivity/sims/${sim.simId}`, body);
+                  setConnectivity(current => new Map(current).set(device.id, { ...sim, customerLabel: data.customerLabel, customerNotes: data.customerNotes }));
+                }} />
               </section>}
             </li>
             );

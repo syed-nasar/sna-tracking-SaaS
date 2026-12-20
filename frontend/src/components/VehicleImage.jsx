@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import { CarFront } from "lucide-react";
 import { tenantApi } from "../services/api";
+import { vehicleIconKey, vehicleIconSvg } from "./vehicle-icon-catalog";
 
 // Images require Bearer authentication.
 // Fetch the image as a Blob instead of using
 // the database imageUrl directly in an img tag.
+// IMG-CATALOG-01: without an authorized upload, the vehicle's category illustration (original SNA artwork,
+// recorded in the image catalog) is shown when its map icon is known, and the generic symbol otherwise.
 export default function VehicleImage({
   vehicleId,
   imageUrl,
   className = "",
   previewUrl,
   fit = "cover",
+  iconKey = null,
 }) {
   const [source, setSource] = useState(null);
   const [failedSource, setFailedSource] = useState(null);
@@ -64,8 +68,10 @@ export default function VehicleImage({
   const state = loaded ? "loaded" : failed ? "failed" : previewUrl || (vehicleId && imageUrl) ? "loading" : "missing";
   return (
     <div className={`customer-vehicle-image ${className}`} data-image-state={state}>
-      {!loaded && <div className="customer-vehicle-fallback" aria-hidden="true">
-        <span><CarFront aria-hidden="true" strokeWidth={1.6} /></span>
+      {!loaded && <div className="customer-vehicle-fallback" aria-hidden="true" data-fallback={iconKey ? "category" : "generic"}>
+        {iconKey
+          ? <span data-vehicle-illustration={vehicleIconKey(iconKey)} dangerouslySetInnerHTML={{ __html: vehicleIconSvg(iconKey, 28) }} />
+          : <span><CarFront aria-hidden="true" strokeWidth={1.6} /></span>}
       </div>}
       {url && !failed && <img
         src={url}

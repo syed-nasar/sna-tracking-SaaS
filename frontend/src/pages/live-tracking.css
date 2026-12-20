@@ -161,3 +161,8 @@
   .tracking-overlay-control>div {inset-inline-start:auto;inset-inline-end:0;}
   .tracking-map-caption {flex-wrap:wrap;}
 }
+
+/* VEH-ICON-01: the vehicle's map icon beside its identity in the roster. */
+.tracking-row-select>.tracking-row-identity {display:flex;align-items:center;gap:.35rem;}
+.tracking-row-identity .tracking-row-icon {width:1.1rem;height:1.1rem;}
+.tracking-row-identity .tracking-row-icon svg {width:.8rem;height:.8rem;}

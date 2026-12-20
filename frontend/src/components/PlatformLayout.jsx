@@ -13,7 +13,8 @@ const groups = [
       ] },
     { to: "/platform/resellers", label: "Resellers", icon: Building2,
       details: [{ path: detailPaths.platformReseller, title: "Reseller Details" }] },
-    { to: "/platform/vehicles", label: "Vehicles", title: "Vehicle Directory", icon: Truck, end: true },
+    { to: "/platform/vehicles", label: "Vehicles", title: "Vehicle Directory", icon: Truck, end: true,
+      details: [{ path: detailPaths.platformVehicle, title: "Vehicle Actions" }] },
   ] },
   { name: "Operations", items: [
     { to: "/platform/devices", label: "GPS Device Inventory", icon: Cpu },

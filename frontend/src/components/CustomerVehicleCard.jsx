@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { MapPinned } from "lucide-react";
 import VehicleImage from "./VehicleImage";
+import VehicleIconBadge from "./VehicleIconBadge";
 import { StatusBadge } from "./WorkspaceUi";
 import { hasInstalledGps } from "./customer-vehicle-metrics";
 
@@ -12,15 +13,15 @@ export function VehicleGpsBadges({ vehicle }) {
   </>;
 }
 
-export default function CustomerVehicleCard({ vehicle, children, showVehicleId = false }) {
+export default function CustomerVehicleCard({ vehicle, children, showVehicleId = false, iconKey = null }) {
   const name = vehicle.name || `Vehicle ${vehicle.id}`;
   const model = [vehicle.make, vehicle.model, vehicle.year].filter(Boolean).join(" ");
   return <li className="customer-vehicle-card overflow-hidden rounded-panel border border-line bg-panel">
-    <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="aspect-[5/2] w-full" />
+    <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} iconKey={iconKey} className="aspect-[5/2] w-full" />
     <div className="grid gap-3 p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="break-words font-semibold">{name}</h3>
+          <h3 className="flex items-center gap-2 break-words font-semibold"><VehicleIconBadge iconKey={iconKey} />{name}</h3>
           <p className="break-words text-sm text-muted">{vehicle.registrationNumber || "Registration unavailable"}</p>
           {model && <p className="break-words text-xs text-muted">{model}</p>}
           {showVehicleId && <p className="break-words text-xs text-muted">Vehicle ID #{vehicle.id}</p>}
