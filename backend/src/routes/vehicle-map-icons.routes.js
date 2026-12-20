@@ -6,23 +6,8 @@ const { requireAuth } = require("../middleware/auth.middleware");
 const { authorize } = require("../middleware/authorize.middleware");
 const { actorIds } = require("../services/operator-actor");
 
-const ICONS = ["car", "suv", "pickup", "van", "truck", "bus", "motorcycle", "rickshaw", "tractor", "trailer"];
-// Keyword suggestions from make and model. A suggestion is labelled as such and never stored.
-const KEYWORDS = [
-  ["motorcycle", /\b(cd ?70|cg ?125|ybr|gs ?150|motorcycle|motorbike|bike|scooter)\b/],
-  ["rickshaw", /\b(rickshaw|qingqi|tuk)\b/],
-  ["bus", /\b(coaster|bus|rosa|civilian)\b/],
-  ["truck", /\b(truck|lorry|hino|isuzu (?:npr|fvr|frr)|actros|canter|dumper|tanker)\b/],
-  ["tractor", /\b(tractor|massey|fiat 480|belarus)\b/],
-  ["trailer", /\b(trailer|semi)\b/],
-  ["van", /\b(hiace|bolan|every|van|carry|shehzore)\b/],
-  ["pickup", /\b(hilux|revo|vigo|d-?max|pick ?up|ravi|navara|ranger|bt-?50)\b/],
-  ["suv", /\b(fortuner|land cruiser|prado|sportage|tucson|sorento|h6|jolion|suv|rav4|crv|cr-v|pajero|kicks|haval)\b/],
-];
-function suggest(make, model) {
-  const text = `${make ?? ""} ${model ?? ""}`.toLowerCase();
-  return KEYWORDS.find(([, pattern]) => pattern.test(text))?.[0] ?? null;
-}
+// C8: one category list and keyword suggestion shared with the image catalog and onboarding.
+const { CATEGORIES: ICONS, suggest } = require("../services/vehicle-categories");
 const effective = row => row.icon ?? row.category ?? suggest(row.make, row.model) ?? "car";
 
 const router = express.Router();

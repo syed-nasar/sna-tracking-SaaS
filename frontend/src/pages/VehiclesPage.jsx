@@ -37,6 +37,7 @@ import { Button, Modal, RefreshButton, SearchField, StatusBadge } from "../compo
 import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import { tenantApi } from "../services/api";
+import { VEHICLE_ICONS } from "../components/vehicle-icon-catalog";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
@@ -992,7 +993,7 @@ export default function VehiclesPage() {
                   {onboardingOptions.iconCatalog.length > 0 && <FormField label="Vehicle Category (optional)">
                     <select className={inputClass} value={form.iconCategory} onChange={(event) => updateField("iconCategory", event.target.value)}>
                       <option value="">Suggest from make and model</option>
-                      {onboardingOptions.iconCatalog.map(icon => <option key={icon} value={icon}>{titleCase(icon)}</option>)}
+                      {onboardingOptions.iconCatalog.map(icon => <option key={icon} value={icon}>{VEHICLE_ICONS[icon]?.label ?? titleCase(icon)}</option>)}
                     </select>
                   </FormField>}
                   <p className="text-xs text-muted">Installing a tracker does not start billing. Tracking service is activated separately by your service provider.</p>

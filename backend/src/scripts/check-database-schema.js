@@ -41,6 +41,12 @@ const schemaCheck = `
     SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('public.vehicles')
       AND tgname='record_completed_vehicle_installation' AND tgenabled IN ('O','A')
   )
+  UNION ALL
+  -- C8 (migration 038): the widened vehicle category set.
+  SELECT 'vehicle_map_icons_category_check (20 categories)' WHERE NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.vehicle_map_icons')
+      AND conname='vehicle_map_icons_category_check' AND pg_get_constraintdef(oid) LIKE '%tractor_trailer%'
+  )
   ORDER BY 1
 `;
 
@@ -50,7 +56,7 @@ async function run() {
     if (rows.length) {
       console.error("Database schema is missing application prerequisites:");
       for (const { missing } of rows) console.error(`  - ${missing}`);
-      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 037.");
+      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 038.");
       process.exitCode = 1;
     } else {
       console.log("Application database prerequisites verified.");

@@ -1398,7 +1398,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.deepEqual(batchC.iconPuts,[{icon:"truck"}]);
       // The same icon identifies the vehicle in lists: the vehicle table and the Live Tracking roster.
       await go("/vehicles");
-      await wait("vehicle list icon",`[...document.querySelectorAll('main tbody tr')].find(row=>row.innerText.includes('Courier Van'))?.querySelector('[data-vehicle-icon="truck"][role="img"]')?.getAttribute('aria-label')==='Map icon: Truck'`);
+      await wait("vehicle list icon",`[...document.querySelectorAll('main tbody tr')].find(row=>row.innerText.includes('Courier Van'))?.querySelector('[data-vehicle-icon="truck"][role="img"]')?.getAttribute('aria-label')==='Map icon: Truck (general)'`);
       // IMG-CATALOG-01: without an uploaded photo, the vehicle shows its category illustration rather than the generic symbol.
       await wait("category illustration fallback",`[...document.querySelectorAll('main tbody tr')].find(row=>row.innerText.includes('Pool Vehicle'))?.querySelector('.customer-vehicle-fallback[data-fallback="category"] [data-vehicle-illustration="car"] svg')!=null`);
       await go("/tracking");

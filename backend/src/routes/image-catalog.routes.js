@@ -5,7 +5,8 @@ const express = require("express");
 const pool = require("../config/db");
 const { requirePlatformAuth } = require("../middleware/platform-auth.middleware");
 
-const CATEGORIES = ["car", "suv", "pickup", "van", "truck", "bus", "motorcycle", "rickshaw", "tractor", "trailer"];
+// C8: the shared category list (migration 038).
+const { CATEGORIES } = require("../services/vehicle-categories");
 const KINDS = ["category_illustration", "original_illustration", "licensed_photo"];
 const SOURCES = ["original_sna", "licensed"];
 class CatalogError extends Error { constructor(status, message) { super(message); this.status = status; } }

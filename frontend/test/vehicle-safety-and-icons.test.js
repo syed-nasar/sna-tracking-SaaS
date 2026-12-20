@@ -5,11 +5,16 @@ import { ICON_KEYS, VEHICLE_ICONS, vehicleIconKey, vehicleIconSvg } from "../src
 import { COMMAND_STATUS, REJECTION_REASONS, commandStatus, requestId, shareDurationMinutes, shareFreshness, shareUrl } from "../src/components/vehicle-safety-format.js";
 
 test("VEH-ICON-01 catalog matches the server catalog and falls back to the car icon", () => {
-  const server = readFileSync(new URL("../../backend/src/routes/vehicle-map-icons.routes.js", import.meta.url), "utf8");
-  const keys = JSON.parse(server.match(/const ICONS = (\[[^\]]+\])/)[1].replaceAll("'", '"'));
-  assert.deepEqual(ICON_KEYS, keys);
-  const migration = readFileSync(new URL("../../backend/database/027_vehicle_map_icons.sql", import.meta.url), "utf8");
+  // C8: the server's shared category list (vehicle-categories.js) and migration 038 hold the same keys.
+  const server = readFileSync(new URL("../../backend/src/services/vehicle-categories.js", import.meta.url), "utf8");
+  const keys = JSON.parse(server.match(/const CATEGORIES = Object\.freeze\((\[[^\]]+\])\)/)[1]);
+  assert.deepEqual([...ICON_KEYS].sort(), [...keys].sort());
+  const migration = readFileSync(new URL("../../backend/database/038_vehicle_icon_categories.sql", import.meta.url), "utf8");
   for (const key of ICON_KEYS) assert.match(migration, new RegExp(`'${key}'`));
+  // The 19 categories required by C8 (plus the general "truck" kept for existing records).
+  for (const key of ["car", "sedan", "hatchback", "suv", "crossover", "pickup", "van", "minibus", "bus", "light_truck", "heavy_truck",
+    "tractor_trailer", "motorcycle", "scooter", "rickshaw", "tractor", "construction", "trailer", "generic"]) assert.ok(ICON_KEYS.includes(key), key);
+  assert.equal(new Set(ICON_KEYS.map(key => VEHICLE_ICONS[key].body)).size, ICON_KEYS.length);
   assert.equal(vehicleIconKey("spaceship"), "car");
   assert.equal(vehicleIconKey("__proto__"), "car");
   assert.equal(vehicleIconKey(undefined), "car");

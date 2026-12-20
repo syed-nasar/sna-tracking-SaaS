@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Button, Modal, StateNotice } from "./WorkspaceUi";
+import { VEHICLE_ICONS } from "./vehicle-icon-catalog";
 
 // VEH-ON-BEHALF-01: a Reseller creates or edits an assigned customer's vehicle under the reseller's identity.
 // Field limits match the customer's own vehicle form.
@@ -53,7 +54,7 @@ function OnboardingFields({ options }) {
     {options.iconCatalog?.length > 0 && <label className="grid gap-1 text-sm">Vehicle category (optional)
       <select name="iconCategory" className={field} defaultValue="">
         <option value="">Suggest from make and model</option>
-        {options.iconCatalog.map(icon => <option key={icon} value={icon}>{titleCase(icon)}</option>)}
+        {options.iconCatalog.map(icon => <option key={icon} value={icon}>{VEHICLE_ICONS[icon]?.label ?? titleCase(icon)}</option>)}
       </select></label>}
     <p className="text-xs text-muted">Installing a tracker does not start billing. Start tracking service from the customer's subscriptions.</p>
   </div>;
