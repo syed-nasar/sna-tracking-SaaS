@@ -40,6 +40,7 @@ const VehicleReportsPage = lazy(() => import("./pages/VehicleReportsPage"));
 const ResellerWorkspace = lazy(() => import("./pages/ResellerWorkspace"));
 const OperatorVehicles = lazy(() => import("./pages/OperatorVehicles"));
 const ResellerSims = lazy(() => import("./pages/ResellerSims"));
+const DataImport = lazy(() => import("./pages/DataImport"));
 const ResellerCustomerAlerts = lazy(() => import("./pages/ResellerCustomerAlerts"));
 const AlertsPage = lazy(() => import("./pages/AlertsPage"));
 const DeviceInventoryPage = lazy(() => import("./pages/platform/DeviceInventoryPage"));
@@ -104,6 +105,7 @@ export default function App() {
             <Route key={to} path={to} element={<DeferredPage><ResellerWorkspace key={to} onboard={to === resellerCreateCustomer} /></DeferredPage>} />)}
           <Route path={detailPaths.resellerCustomer} element={<DeferredPage><ResellerWorkspace key="customer" /></DeferredPage>} />
         <Route path="/reseller/sims" element={<DeferredPage><ResellerSims /></DeferredPage>} />
+          <Route path="/reseller/imports" element={<DeferredPage><DataImport kind="reseller" /></DeferredPage>} />
         <Route path="/reseller/customers/:id/alerts" element={<DeferredPage><ResellerCustomerAlerts /></DeferredPage>} />
         <Route path="/reseller/vehicles" element={<DeferredPage><OperatorVehicles key="reseller-vehicles" kind="reseller" /></DeferredPage>} />
         <Route path={detailPaths.resellerVehicle} element={<DeferredPage><OperatorVehicles key="reseller-vehicle" kind="reseller" /></DeferredPage>} />
@@ -146,6 +148,7 @@ export default function App() {
             <Route path={detailPaths.platformReseller} element={<DeferredPage><ResellerWorkspace key="platform-reseller" platform /></DeferredPage>} />
             <Route path="/platform/devices" element={<DeferredPage><DeviceInventoryPage /></DeferredPage>} />
             <Route path="/platform/connectivity" element={<DeferredPage><SimConnectivityPage /></DeferredPage>} />
+          <Route path="/platform/imports" element={<DeferredPage><DataImport kind="platform" /></DeferredPage>} />
             <Route path="/platform/billing" element={<DeferredPage><BillingPage /></DeferredPage>} />
             <Route path="/platform/dashboard" element={<DeferredPage><PlatformDashboard /></DeferredPage>} />
             <Route path="/platform/customers" element={<PlatformCustomers />} />

@@ -210,7 +210,8 @@ async function onboard(req, res) {
     );
 
     const invitation = invitationResult.rows[0];
-    const deliveryStatus = await queueInvitation(client, invitation.id, invitationToken, customer_type === "business" || Boolean(reseller));
+    // C6: an import creates the invitation but never delivers it; the operator reissues it when it should be sent.
+    const deliveryStatus = req.importJob ? "deferred" : await queueInvitation(client, invitation.id, invitationToken, customer_type === "business" || Boolean(reseller));
 
     if (reseller) await audit(client,reseller.resellerId,{resellerAdminId:reseller.id},"customer.onboarded",tenant.id);
     else await client.query(
@@ -248,7 +249,7 @@ async function onboard(req, res) {
         id: invitation.id,
         expiresAt: invitation.expires_at,
         deliveryStatus,
-        ...manualInvitation(invitationToken,reseller?.profile.slug),
+        ...(req.importJob ? {} : manualInvitation(invitationToken,reseller?.profile.slug)),
       },
     };
 

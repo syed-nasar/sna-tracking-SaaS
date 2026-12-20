@@ -45,6 +45,9 @@ app.use(
   })
 );
 
+// C6: import routes authenticate first and then accept files up to their documented limits.
+require("./routes/import-jobs.routes").mount(app);
+
 // Limit JSON request size.
 app.use(express.json({ limit: "32kb" }));
 
@@ -67,6 +70,7 @@ app.use("/api/platform/ops", platformOperationsRoutes);
 app.use("/api/platform/connectivity", connectivityRoutes.platform);
 app.use("/api/platform/diagnostics", require("./routes/gps-diagnostics.routes"));
 app.use("/api/platform/image-catalog", require("./routes/image-catalog.routes"));
+app.use("/api/platform/imports/jobs", require("./routes/import-jobs.routes").platform);
 app.use("/api/platform/imports", require("./routes/vehicle-import.routes").platform);
 app.use("/api/platform/billing", billingRoutes.platform);
 
@@ -93,6 +97,7 @@ app.use("/api/reseller/search", workspaceSearchRoutes.reseller);
 // Decision 4: drivers, groups and vehicle fleet details for the reseller's Business customers.
 app.use("/api/reseller/customers/:tenantId/fleet", require("./routes/fleet.routes").reseller);
 // Decision 6: vehicle import for the reseller's own customers.
+app.use("/api/reseller/imports/jobs", require("./routes/import-jobs.routes").reseller);
 app.use("/api/reseller/imports", require("./routes/vehicle-import.routes").reseller);
 app.use("/api/search", workspaceSearchRoutes.tenant);
 app.use("/api/reseller", resellerRoutes.reseller);

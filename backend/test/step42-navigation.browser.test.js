@@ -573,6 +573,29 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     batchC.resellerVehicleWrites=[];
     app.post("/api/reseller/vehicles",(req,res)=>{batchC.resellerVehicleWrites.push({method:"POST",body:req.body});
       res.status(201).json({id:"77",name:req.body.name,registrationNumber:req.body.registrationNumber,make:req.body.make,model:req.body.model,status:"active"});});
+    // C6: staged imports (Platform). The catalog, history, report and retry come from the server.
+    batchC.importRetries=[];
+    const importReport=(status,failed)=>({id:"91",entity:"sim_assignments",label:"SIM to GPS associations",tenantId:null,customer:null,format:"xlsx",fileName:"pairs.xlsx",
+      status,runs:failed?1:2,replayed:false,createdAt:"2026-12-20T10:00:00Z",updatedAt:"2026-12-20T10:00:00Z",summary:{total:2,succeeded:2-failed,failed,pending:0},
+      rows:[{rowNumber:2,status:"succeeded",attempts:1,error:null,resultId:"301",values:{iccid:"8992000000000000011",gps_identifier:"IMPORT-GPS-1",reason:null}},
+        {rowNumber:3,status:failed?"failed":"succeeded",attempts:failed?1:2,error:failed?"The SIM lifecycle does not permit this assignment.":null,resultId:failed?null:"302",
+          values:{iccid:"8992000000000000012",gps_identifier:"IMPORT-GPS-2",reason:null}}]});
+    app.get("/api/platform/imports/jobs",(_req,res)=>res.json({catalog:{order:["customers","sims","gps_devices","sim_assignments","vehicles","drivers"],
+      limits:{rows:500,csvBytes:262144,xlsxBytes:524288},entities:[
+        {key:"sims",label:"SIM cards",scope:"platform",dependsOn:[],businessOnly:false,columns:[{name:"label",required:true},{name:"iccid",required:false}]},
+        {key:"sim_assignments",label:"SIM to GPS associations",scope:"platform",dependsOn:["sims","gps_devices"],businessOnly:false,columns:[{name:"iccid",required:true},{name:"gps_identifier",required:true}]},
+        {key:"drivers",label:"Drivers",scope:"tenant",dependsOn:[],businessOnly:true,columns:[{name:"full_name",required:true}]}]},
+      jobs:[{id:"91",entity:"sim_assignments",label:"SIM to GPS associations",customer:null,format:"xlsx",fileName:"pairs.xlsx",status:"completed_with_errors",
+        total:2,succeeded:1,failed:1,runs:1,createdAt:"2026-12-20T10:00:00Z",importedBy:"platform"}]}));
+    app.get("/api/platform/imports/jobs/91",(_req,res)=>res.json(importReport("completed_with_errors",1)));
+    app.post("/api/platform/imports/jobs/91/retry",(req,res)=>{batchC.importRetries.push(req.headers.authorization);res.json(importReport("completed",0));});
+    // UVW-13: reseller-assisted single-window onboarding for an assigned customer.
+    app.get("/api/reseller/customers/8/onboarding/options",(_req,res)=>res.json({customer:{id:"8",name:"Reseller customer fixture",customerType:"business",active:true},
+      capacity:{authorized:null,utilized:1,available:null},canRegister:true,canEditSim:true,iconCatalog:["car","pickup","van"],
+      trackers:[{traccarDeviceId:"55",name:"Dealer stock GPS",identifier:"356938035640055",source:"reseller_stock",hasSim:true}]}));
+    app.post("/api/reseller/customers/8/onboarding",(req,res)=>{batchC.resellerVehicleWrites.push({method:"POST",body:req.body});
+      res.status(201).json({vehicle:{id:"77",name:req.body.vehicle.name,registrationNumber:req.body.vehicle.registrationNumber},
+        gps:{mode:"existing",status:"installed",traccarDeviceId:"55"},mapIcon:null,sim:null,subscription:{status:"not_active"}});});
     app.patch("/api/reseller/vehicles/:id",(req,res)=>{batchC.resellerVehicleWrites.push({method:"PATCH",id:req.params.id,body:req.body});
       res.json({id:req.params.id,name:req.body.name,registrationNumber:req.body.registrationNumber,make:req.body.make,model:req.body.model,status:req.body.status});});
     // VEH-ICON-01 operator override: the reseller reads and sets the icon in its own scope.
@@ -1575,6 +1598,24 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await viewport(width,height); await setTheme(theme); await wait("operator actions fit "+width,fits(width)); await shot(`operator-actions-${theme}-${width}`);
       }
       await viewport(1440,900);
+      // UVW-14: the Platform reads the vehicle details in the same workspace, with links to the customer and subscriptions.
+      await wait("platform vehicle details",`!!document.querySelector('section[aria-label="Vehicle details"]')`+" && "+has("Tracking subscriptions")
+        +` && [...document.querySelectorAll('section[aria-label="Vehicle details"] a')].some(a=>a.getAttribute('href').startsWith('/platform/customers/'))`);
+      assert.equal(await ev(button("Edit Vehicle")+"===undefined"),true);
+
+      // C6: Data Import shows the dependency order, history and a report whose failed rows can be retried.
+      await go("/platform/imports");
+      await wait("data import page",has("Data Import")+" && "+has("Recommended order")+" && "+has("Vehicles (customer page)")+" && "+has("pairs.xlsx"));
+      await ev(`document.querySelector('button[aria-label="Open import report 91"]').click()`);
+      await wait("import report",has("Import Report: SIM to GPS associations")+" && "+has("The SIM lifecycle does not permit this assignment."));
+      await ev(button("Retry Failed Rows")+".click()");
+      await wait("import retried",has("All rows are now imported.")+" && "+has("Record 302 after 2 attempts"));
+      assert.equal(batchC.importRetries.length,1);
+      assert.match(batchC.importRetries[0]??"",/^Bearer /);
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("data import fits "+width,fits(width)); await shot(`data-import-${theme}-${width}`);
+      }
+      await viewport(1440,900);
 
       // Decision 1: explicit, audited tracking subscription changes in Platform billing.
       await go("/platform/billing?tab=tracking");
@@ -1822,9 +1863,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await viewport(1440,900);
       await setField('dialog input[name="name"]',"Dealer Pickup");
       await setField('dialog input[name="registrationNumber"]',"KHI-777");
+      // UVW-13: the tracker, its SIM details and the map category are set in the same submission.
+      await wait("onboarding tracker choices",`!!document.querySelector('dialog input[name="gpsMode"][value="existing"]:not([disabled])')`);
+      await ev(`document.querySelector('dialog input[name="gpsMode"][value="existing"]').click()`);
+      await wait("tracker select",`!!document.querySelector('dialog select[name="traccarDeviceId"]')`);
+      await ev(`(()=>{const s=document.querySelector('dialog select[name="traccarDeviceId"]');s.value="55";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("SIM fields for a tracker with a SIM",`!!document.querySelector('dialog input[name="simLabel"]')`);
+      await setField('dialog input[name="simLabel"]',"Dealer SIM");
+      await ev(`(()=>{const s=document.querySelector('dialog select[name="iconCategory"]');s.value="pickup";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
       await ev(`document.querySelector('dialog form[aria-label="Add customer vehicle"]').requestSubmit()`);
       await wait("added vehicle opened",at("/reseller/vehicles/77"));
-      assert.deepEqual(batchC.resellerVehicleWrites[1],{method:"POST",body:{tenantId:"8",name:"Dealer Pickup",registrationNumber:"KHI-777",make:null,model:null}});
+      assert.deepEqual(batchC.resellerVehicleWrites[1],{method:"POST",body:{vehicle:{name:"Dealer Pickup",registrationNumber:"KHI-777",make:null,model:null},
+        gps:{mode:"existing",traccarDeviceId:"55"},mapIcon:{category:"pickup"},sim:{customerLabel:"Dealer SIM"}}});
       // PO Decision 7: reseller search is scoped by the server to the reseller's customers and stock.
       await searchIn("Reseller Search","fixture");
       assert.equal(batchC.searches.at(-1).scope,"reseller");

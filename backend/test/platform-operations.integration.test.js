@@ -763,4 +763,118 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     });
 
 
+  await t.test("C6: staged CSV and Excel imports with mapping, dependencies, retries, idempotency, isolation and limits",async()=>{
+    const {workbook}=require("./fixtures/xlsx-fixture");
+    const root="/platform/imports/jobs";
+    const key=suffix=>("c6-import-key-"+suffix).padEnd(20,"0");
+    const csv=(rows)=>rows.map(row=>row.join(",")).join("\r\n");
+    const count=async(table,where="true",args=[])=>(await one(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`,args)).n;
+    // Catalog, dependency order and templates.
+    const listed=await request(root,"GET",undefined,200);
+    assert.deepEqual(listed.catalog.order.slice(0,5),["customers","sims","gps_devices","sim_assignments","vehicles"]);
+    assert.equal(listed.catalog.entities.length,9);
+    const template=await call(root+"/templates/sims");
+    assert.equal(template.status,200);
+    assert.equal(await template.text(),"label,iccid,imsi,msisdn,operator,form_factor,notes\r\n");
+    assert.equal((await call(root+"/templates/unknown")).status,404);
+    assert.equal((await call(root,null)).status,401);
+    // Validation errors block execution and write nothing.
+    const badSims={entity:"sims",format:"csv",content:csv([["label","iccid"],["SIM one","8992000000000000001"],["SIM two","123"],["SIM three","8992000000000000001"]])};
+    const badPreview=await request(root+"/preview","POST",badSims,200);
+    assert.equal(badPreview.canImport,false);
+    assert.deepEqual(badPreview.rows.map(row=>row.status),["ready","error","error"]);
+    assert.match(badPreview.rows[2].errors[0],/repeats row 2/);
+    const sims0=await count("sim_cards"),simAudit0=await count("sim_audit_events","action='created'"),
+      assignments0=await count("sim_device_assignments","ended_at IS NULL"),mail0=await count("company_invitation_email");
+    const refused=await request(root,"POST",{...badSims,idempotencyKey:key("bad")},422);
+    assert.equal(refused.preview.summary.errors,2);
+    assert.equal(await count("sim_cards"),sims0);
+    assert.equal(await count("import_jobs"),0);
+    // Excel with the operator's own column names, mapped to the template.
+    const simBook=workbook([["SIM Label","ICCID Number","Form"],["Import SIM A","8992000000000000011","physical"],["Import SIM B","8992000000000000012","esim"]]);
+    const simBody={entity:"sims",format:"xlsx",content:simBook,fileName:"sims.xlsx",mapping:{"SIM Label":"label","ICCID Number":"iccid","Form":"form_factor"}};
+    const unmapped=await request(root+"/preview","POST",{...simBody,mapping:undefined},400);
+    assert.deepEqual(unmapped.detectedColumns,["SIM Label","ICCID Number","Form"]);
+    const simPreview=await request(root+"/preview","POST",simBody,200);
+    assert.equal(simPreview.canImport,true);
+    const simJob=await request(root,"POST",{...simBody,idempotencyKey:key("sims"),fingerprint:simPreview.fingerprint},201);
+    assert.deepEqual([simJob.status,simJob.summary.succeeded,simJob.format,simJob.fileName],["completed",2,"xlsx","sims.xlsx"]);
+    assert.equal(await count("sim_audit_events","action='created'"),simAudit0+2);
+    // Retried submission returns the original job; the same key for other content is refused.
+    const replay=await request(root,"POST",{...simBody,idempotencyKey:key("sims")},200);
+    assert.deepEqual([replay.id,replay.replayed],[simJob.id,true]);
+    await request(root,"POST",{...badSims,content:csv([["label"],["Other"]]),idempotencyKey:key("sims")},409);
+    await request(root,"POST",{...simBody,idempotencyKey:key("sims-2"),fingerprint:"0".repeat(64)},409);
+    // A file already imported is detected as duplicates.
+    assert.match((await request(root+"/preview","POST",simBody,200)).rows[0].errors[0],/already exists/);
+    // Associations before their GPS devices exist: preview names the missing dependency.
+    const pairs={entity:"sim_assignments",format:"csv",content:csv([["iccid","gps_identifier"],["8992000000000000011","IMPORT-GPS-1"],["8992000000000000012","IMPORT-GPS-2"]])};
+    assert.match((await request(root+"/preview","POST",pairs,200)).rows[0].errors[0],/Import the GPS devices first/);
+    const devices=await request(root,"POST",{entity:"gps_devices",format:"csv",idempotencyKey:key("gps"),
+      content:csv([["unique_identifier","device_name","purchase_date"],["IMPORT-GPS-1","Import one","2026-01-15"],["IMPORT-GPS-2","Import two",""]])},201);
+    assert.equal(devices.summary.succeeded,2);
+    assert.equal(await count("gps_provisioning_attempts a JOIN gps_devices d ON d.id=a.device_id","d.unique_identifier LIKE 'IMPORT-GPS-%'"),2);
+    // Staged processing: a row that fails at execution is kept with its reason and retried later.
+    await pool.query("UPDATE sim_cards SET lifecycle='faulty' WHERE iccid='8992000000000000012'");
+    const assigned=await request(root,"POST",{...pairs,idempotencyKey:key("pairs")},201);
+    assert.deepEqual([assigned.status,assigned.summary.succeeded,assigned.summary.failed],["completed_with_errors",1,1]);
+    assert.match(assigned.rows[1].error,/lifecycle does not permit/);
+    await request(root+"/"+simJob.id+"/retry","POST",{},409);
+    await pool.query("UPDATE sim_cards SET lifecycle='available' WHERE iccid='8992000000000000012'");
+    const retried=await request(root+"/"+assigned.id+"/retry","POST",{},200);
+    assert.deepEqual([retried.status,retried.runs,retried.rows.map(row=>row.attempts)],["completed",2,[1,2]]);
+    assert.equal(await count("sim_device_assignments","ended_at IS NULL"),assignments0+2);
+    assert.equal((await one("SELECT count(*)::int AS n FROM import_job_events WHERE job_id=$1",[assigned.id])).n,2);
+    // Succeeded rows are final, even for the database owner.
+    await assert.rejects(pool.query("UPDATE import_job_rows SET status='failed',error='x',result_id=NULL WHERE job_id=$1 AND row_number=2",[assigned.id]),/cannot be changed/);
+    // Customers: the invitation is created but never delivered by the import; no token is returned.
+    const customers=await request(root,"POST",{entity:"customers",format:"csv",idempotencyKey:key("customers"),content:csv([
+      ["name","slug","customer_type","admin_full_name","admin_email"],["Imported Fleet","imported-fleet","business","Import Admin","import.admin@example.test"]])},201);
+    assert.equal(customers.summary.succeeded,1);
+    const importedTenant=customers.rows[0].resultId;
+    assert.equal(await count("company_invitation_email"),mail0);
+    assert.equal(JSON.stringify(customers).includes("Token"),false);
+    assert.equal(await count("platform_audit_logs","action='tenant.onboarded' AND resource_id=$1",[importedTenant]),1);
+    // Tenant data in dependency order: vehicles exist, then geofences, rules, drivers, users, subscriptions.
+    const vehicle=await one("INSERT INTO vehicles(tenant_id,name,registration_number) VALUES ($1,'Import van','IMP-001') RETURNING id",[importedTenant]);
+    const tenantImport=(entity,rows,suffix)=>request(root,"POST",{entity,tenantId:importedTenant,format:"csv",idempotencyKey:key(suffix),content:csv(rows)},201);
+    const fences=await tenantImport("geofences",[["name","latitude","longitude","radius_m","vehicle_registrations"],["Depot","24.86","67.01","300","imp-001"]],"fences");
+    assert.equal(fences.status,"completed");
+    assert.equal((await one("SELECT vehicle_id FROM alert_geofence_vehicles WHERE geofence_id=$1",[fences.rows[0].resultId])).vehicle_id,vehicle.id);
+    const rules=await tenantImport("alert_rules",[["name","type","severity","threshold","vehicle_registration"],["Fast","overspeed","warning","90","IMP-001"]],"rules");
+    assert.equal(rules.summary.succeeded,1);
+    assert.equal(await count("alert_config_audit","tenant_id=$1",[importedTenant]),2);
+    const drivers=await tenantImport("drivers",[["full_name","phone","license_number"],["Imported Driver","+92 300 0000000","LIC-77"]],"drivers");
+    assert.equal(drivers.summary.succeeded,1);
+    const users=await tenantImport("users",[["full_name","email","role"],["Imported Viewer","viewer.import@example.test","viewer"]],"users");
+    assert.equal((await one("SELECT is_active FROM users WHERE id=$1",[users.rows[0].resultId])).is_active,false);
+    assert.equal(await count("user_invitations","user_id=$1 AND created_by_platform_admin_id=$2",[users.rows[0].resultId,admin.id]),1);
+    assert.equal(await count("company_invitation_email"),mail0);
+    const personal=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Import personal','import-personal','personal') RETURNING id");
+    assert.match((await request(root+"/preview","POST",{entity:"drivers",tenantId:personal.id,format:"csv",content:"full_name\r\nX"},409)).message,/Business customers only/);
+    await request(root+"/preview","POST",{entity:"sims",tenantId:importedTenant,format:"csv",content:"label\r\nX"},400);
+    // Reseller: own customers only, no Platform-only imports, no Platform jobs.
+    const dealer=(route,method="GET",body)=>call(route,resellerToken,method,body);
+    const resellerRoot="/reseller/imports/jobs";
+    assert.equal((await dealer(resellerRoot+"/preview","POST",{entity:"sims",format:"csv",content:"label\r\nX"})).status,403);
+    assert.equal((await dealer(resellerRoot+"/preview","POST",{entity:"drivers",tenantId:importedTenant,format:"csv",content:"full_name\r\nX"})).status,404);
+    assert.equal((await dealer(resellerRoot+"/"+assigned.id)).status,404);
+    // An earlier test suspends dealerTenant; imports need an active customer, so use another of the reseller's customers.
+    const dealerFleet=await one("INSERT INTO tenants(name,slug,reseller_id,customer_type) VALUES ('Dealer import fleet','dealer-import-fleet',$1,'business') RETURNING id",[reseller.id]);
+    assert.equal((await dealer(resellerRoot+"/preview","POST",{entity:"drivers",tenantId:dealerTenant.id,format:"csv",content:"full_name\r\nX"})).status,409);
+    const dealerDrivers=await dealer(resellerRoot,"POST",{entity:"drivers",tenantId:dealerFleet.id,format:"csv",idempotencyKey:key("dealer"),content:"full_name\r\nDealer Driver"});
+    assert.equal(dealerDrivers.status,201);
+    const dealerJob=await dealerDrivers.json();
+    assert.equal(await count("reseller_audit","reseller_admin_id=$1 AND action IN ('driver.created','import.created')",[resellerAdmin.id]),2);
+    assert.deepEqual((await (await dealer(resellerRoot)).json()).jobs.map(job=>job.id),[dealerJob.id]);
+    assert.equal((await request(root+"/"+dealerJob.id,"GET",undefined,200)).summary.succeeded,1);
+    // Oversized and malformed input.
+    const big="label\r\n"+"x".repeat(300*1024);
+    assert.equal((await request(root+"/preview","POST",{entity:"sims",format:"csv",content:big},413)).message.includes("256 KB"),true);
+    assert.equal((await call(root+"/preview",bearer,"POST",{entity:"sims",format:"csv",content:"x".repeat(1100*1024)})).status,413);
+    assert.equal((await call("/platform/tenants",bearer,"POST",{padding:"x".repeat(40*1024)})).status,413);
+    await request(root+"/preview","POST",{entity:"sims",format:"xlsx",content:workbook([["label"],["X"]],{macro:true})},400);
+    await request(root+"/preview","POST",{entity:"sims",format:"pdf",content:"x"},400);
+    await request(root+"/preview","POST",{entity:"sims",format:"csv",content:"label\r\nX",extra:true},400);
+  });
 });

@@ -1,5 +1,5 @@
 import { matchPath } from "react-router-dom";
-import { Building2, ChartNoAxesCombined, Cpu, Palette, Signal, Truck, UserPlus } from "lucide-react";
+import { Building2, ChartNoAxesCombined, Cpu, FileUp, Palette, Signal, Truck, UserPlus } from "lucide-react";
 
 export const detailPaths = {
   platformCustomer: "/platform/customers/:id",
@@ -27,6 +27,7 @@ export const resellerGroups = [
       details: [{ path: detailPaths.resellerVehicle, title: "Vehicle Actions" }] },
     { to: "/reseller/inventory", label: "GPS Inventory", icon: Cpu },
     { to: "/reseller/sims", label: "SIM Cards", icon: Signal, operator: true },
+    { to: "/reseller/imports", label: "Data Import", icon: FileUp },
   ] },
   { name: "Account", items: [
     { to: "/reseller/settings", label: "Settings & Branding", icon: Palette },

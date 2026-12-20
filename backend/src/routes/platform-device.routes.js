@@ -474,3 +474,5 @@ router.put("/inventory/:id/installation", handle(async (req, res) => {
 }));
 
 module.exports = router;
+// C6: GPS device imports register each row through the same path as a manual registration.
+module.exports.inventory = { register, details };

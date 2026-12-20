@@ -1,4 +1,4 @@
-import { Building2,Cpu, LayoutDashboard, Receipt, ShieldAlert, Signal, Users, Activity, ClipboardList, ListChecks, Truck } from "lucide-react";
+import { Building2,Cpu, LayoutDashboard, Receipt, ShieldAlert, Signal, Users, Activity, ClipboardList, ListChecks, Truck, FileUp } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import AppShell from "./AppShell";
 import { detailPaths } from "./workspace-navigation";
@@ -20,6 +20,7 @@ const groups = [
     { to: "/platform/devices", label: "GPS Device Inventory", icon: Cpu },
     { to: "/platform/connectivity", label: "SIM & Connectivity", icon: Signal },
     { to: "/platform/operations", label: "Operations Center", icon: ListChecks },
+    { to: "/platform/imports", label: "Data Import", icon: FileUp },
     { to: "/platform/health", label: "System Health", icon: Activity },
     { to: "/platform/alerts", label: "Alert Diagnostics", icon: ShieldAlert },
   ] },
