@@ -473,6 +473,22 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   });
   // Batch C fixtures: location sharing (Decision 5), simulated vehicle security (Decision 9) and map icons (VEH-ICON-01).
   const batchC={iconPuts:[],shares:[],shareCreates:[],revokes:[],commandRequests:[],policyPuts:[],permissionPuts:[],publicAuth:[],commands:[]};
+  // C6 Data Import fixtures (read-only), shared by SNA_BATCH_C and SNA_RESPONSIVE_A11Y.
+  batchC.importRetries=[];
+  const importReport=(status,failed)=>({id:"91",entity:"sim_assignments",label:"SIM to GPS associations",tenantId:null,customer:null,format:"xlsx",fileName:"pairs.xlsx",
+    status,runs:failed?1:2,replayed:false,createdAt:"2026-12-20T10:00:00Z",updatedAt:"2026-12-20T10:00:00Z",summary:{total:2,succeeded:2-failed,failed,pending:0},
+    rows:[{rowNumber:2,status:"succeeded",attempts:1,error:null,resultId:"301",values:{iccid:"8992000000000000011",gps_identifier:"IMPORT-GPS-1",reason:null}},
+      {rowNumber:3,status:failed?"failed":"succeeded",attempts:failed?1:2,error:failed?"The SIM lifecycle does not permit this assignment.":null,resultId:failed?null:"302",
+        values:{iccid:"8992000000000000012",gps_identifier:"IMPORT-GPS-2",reason:null}}]});
+  app.get("/api/platform/imports/jobs",(_req,res)=>res.json({catalog:{order:["customers","sims","gps_devices","sim_assignments","vehicles","drivers"],
+    limits:{rows:500,csvBytes:262144,xlsxBytes:524288},entities:[
+      {key:"sims",label:"SIM cards",scope:"platform",dependsOn:[],businessOnly:false,columns:[{name:"label",required:true},{name:"iccid",required:false}]},
+      {key:"sim_assignments",label:"SIM to GPS associations",scope:"platform",dependsOn:["sims","gps_devices"],businessOnly:false,columns:[{name:"iccid",required:true},{name:"gps_identifier",required:true}]},
+      {key:"drivers",label:"Drivers",scope:"tenant",dependsOn:[],businessOnly:true,columns:[{name:"full_name",required:true}]}]},
+    jobs:[{id:"91",entity:"sim_assignments",label:"SIM to GPS associations",customer:null,format:"xlsx",fileName:"pairs.xlsx",status:"completed_with_errors",
+      total:2,succeeded:1,failed:1,runs:1,createdAt:"2026-12-20T10:00:00Z",importedBy:"platform"}]}));
+  app.get("/api/platform/imports/jobs/91",(_req,res)=>res.json(importReport("completed_with_errors",1)));
+  app.post("/api/platform/imports/jobs/91/retry",(req,res)=>{batchC.importRetries.push(req.headers.authorization);res.json(importReport("completed",0));});
   if (process.env.SNA_BATCH_C) {
     let override=null;
     // Decision 6: reseller vehicle import (preview, all-or-nothing import, status).
@@ -574,21 +590,6 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.post("/api/reseller/vehicles",(req,res)=>{batchC.resellerVehicleWrites.push({method:"POST",body:req.body});
       res.status(201).json({id:"77",name:req.body.name,registrationNumber:req.body.registrationNumber,make:req.body.make,model:req.body.model,status:"active"});});
     // C6: staged imports (Platform). The catalog, history, report and retry come from the server.
-    batchC.importRetries=[];
-    const importReport=(status,failed)=>({id:"91",entity:"sim_assignments",label:"SIM to GPS associations",tenantId:null,customer:null,format:"xlsx",fileName:"pairs.xlsx",
-      status,runs:failed?1:2,replayed:false,createdAt:"2026-12-20T10:00:00Z",updatedAt:"2026-12-20T10:00:00Z",summary:{total:2,succeeded:2-failed,failed,pending:0},
-      rows:[{rowNumber:2,status:"succeeded",attempts:1,error:null,resultId:"301",values:{iccid:"8992000000000000011",gps_identifier:"IMPORT-GPS-1",reason:null}},
-        {rowNumber:3,status:failed?"failed":"succeeded",attempts:failed?1:2,error:failed?"The SIM lifecycle does not permit this assignment.":null,resultId:failed?null:"302",
-          values:{iccid:"8992000000000000012",gps_identifier:"IMPORT-GPS-2",reason:null}}]});
-    app.get("/api/platform/imports/jobs",(_req,res)=>res.json({catalog:{order:["customers","sims","gps_devices","sim_assignments","vehicles","drivers"],
-      limits:{rows:500,csvBytes:262144,xlsxBytes:524288},entities:[
-        {key:"sims",label:"SIM cards",scope:"platform",dependsOn:[],businessOnly:false,columns:[{name:"label",required:true},{name:"iccid",required:false}]},
-        {key:"sim_assignments",label:"SIM to GPS associations",scope:"platform",dependsOn:["sims","gps_devices"],businessOnly:false,columns:[{name:"iccid",required:true},{name:"gps_identifier",required:true}]},
-        {key:"drivers",label:"Drivers",scope:"tenant",dependsOn:[],businessOnly:true,columns:[{name:"full_name",required:true}]}]},
-      jobs:[{id:"91",entity:"sim_assignments",label:"SIM to GPS associations",customer:null,format:"xlsx",fileName:"pairs.xlsx",status:"completed_with_errors",
-        total:2,succeeded:1,failed:1,runs:1,createdAt:"2026-12-20T10:00:00Z",importedBy:"platform"}]}));
-    app.get("/api/platform/imports/jobs/91",(_req,res)=>res.json(importReport("completed_with_errors",1)));
-    app.post("/api/platform/imports/jobs/91/retry",(req,res)=>{batchC.importRetries.push(req.headers.authorization);res.json(importReport("completed",0));});
     // UVW-13: reseller-assisted single-window onboarding for an assigned customer.
     app.get("/api/reseller/customers/8/onboarding/options",(_req,res)=>res.json({customer:{id:"8",name:"Reseller customer fixture",customerType:"business",active:true},
       capacity:{authorized:null,utilized:1,available:null},canRegister:true,canEditSim:true,iconCatalog:["car","pickup","van"],
@@ -2178,6 +2179,19 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await keyPress("Escape",27);
           await wait("Escape from lookup pager restores focus",`document.activeElement===${lookup} && ${lookup}.getAttribute('aria-expanded')==='false'`);
           await geometry("platform-connectivity",320,480,"dark");
+          // Batch D: the Data Import page (Batch C) is contained in both themes from 320 px to desktop,
+          // and every control in it has an accessible name.
+          await go("/platform/imports");
+          await wait("data import page",at("/platform/imports")+" && !!document.querySelector('main h1') && !!document.querySelector('main select')");
+          for(const [width,height] of [[320,480],[390,844],[768,800],[1366,641]])for(const mode of ["light","dark"]){
+            await view(width,height); await theme(mode); await geometry("platform-data-import",width,height,mode);
+          }
+          await capture("platform-data-import-dark-1366");
+          const unnamed=await ev(`[...document.querySelectorAll('main button, main select, main input:not([type=hidden]), main textarea, main a[href]')]
+            .filter(el=>el.getClientRects().length)
+            .filter(el=>!(el.getAttribute('aria-label')||el.getAttribute('aria-labelledby')||el.labels?.length||el.textContent.trim()||el.title))
+            .map(el=>el.outerHTML.slice(0,120))`);
+          assert.deepEqual(unnamed,[],"Data Import controls without an accessible name");
         }
         if(type==="tenant"){
           const bell='summary[aria-label^="Notifications"]';

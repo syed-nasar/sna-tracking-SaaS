@@ -1,6 +1,7 @@
 import { Button, StatusBadge } from "../../../components/WorkspaceUi";
 import { date } from "../platform-operations-data";
 import { auditActionLabel } from "../audit-action-label";
+import { formatCount } from "../../../components/design-system-format";
 import { useRef, useState } from "react";
 import { platformApi } from "../../../services/api";
 import { ActionFeedback } from "../../../components/EnterpriseUi";
@@ -120,7 +121,7 @@ function History({ simId, revision }) {
               <p className="font-medium">{record.terms.name} · {record.kind === "renewal" ? "Renewal" : "Plan period"}</p>
               <p className="text-muted">{day(record.startsAt)} to {day(record.expiresAt)} · {record.actorName}</p>
               {record.supersededAt && <p>Superseded {day(record.supersededAt)}</p>}
-              <p className="text-muted">{record.terms.allowanceMb ?? "Unspecified"} MB · {record.terms.validityDays} days
+              <p className="text-muted">{record.terms.allowanceMb ?? "Unspecified"} MB · {formatCount(record.terms.validityDays, "day")}
                 {record.terms.recurringCost != null && ` · ${record.terms.recurringCost} ${record.terms.currency} recurring cost`}
                 {record.terms.customerPrice != null && ` · ${record.terms.customerPrice} ${record.terms.currency} customer price`}
                 {record.terms.activationFee != null && ` · ${record.terms.activationFee} ${record.terms.currency} activation fee`}

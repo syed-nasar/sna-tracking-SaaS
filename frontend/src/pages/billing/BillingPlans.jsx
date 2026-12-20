@@ -2,6 +2,7 @@ import { RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select } from "./BillingUi";
 import { dataFrom,money,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
+import { formatCount } from "../../components/design-system-format";
 
 function PlanDetails({ plan,onChanged }) {
   const [revision,setRevision] = useState(0);
@@ -56,7 +57,7 @@ function PlanDetails({ plan,onChanged }) {
     <ReadState {...result} empty={result.data?.data.length===0} />
     <ul className="divide-y divide-line text-sm">
       {result.data?.data.map((version) => <li className="space-y-1 break-words py-2" key={version.id}>
-        <p>{version.effective_on} · {money(version.base_price,version.currency)} / {version.interval_months} month(s)</p>
+        <p>{version.effective_on} · {money(version.base_price,version.currency)} / {formatCount(Number(version.interval_months),"month")}</p>
         <p className="text-muted">{version.included_devices} included · {money(version.excess_price,version.currency)} per extra device</p>
       </li>)}
     </ul>

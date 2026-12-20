@@ -332,7 +332,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
             <div><dt className="text-muted">Ownership</dt><dd>{device.resellerName??"Direct SNA"}</dd></div>
             <div><dt className="text-muted">SIM Assignment</dt><dd>{device.simAssigned===undefined?"Unavailable":device.simAssigned?"Assigned":"Unassigned"}</dd></div>
           </dl>
-          <section className="space-y-2" aria-label="GPS provisioning">
+          <section className="space-y-2 border-t border-line pt-4" aria-label="GPS provisioning">
             {!device.allocationReady && <p className="text-sm text-muted">Verify provisioning before assigning, allocating, or installing this device.</p>}
             {attempts[0]?.reason && <p className="text-sm text-caution">{attempts[0].reason}</p>}
             {(pollPaused || error) && <button type="button" className={action} onClick={() => {
@@ -353,8 +353,8 @@ function DeviceDetails({ id, onClose, onChanged }) {
             )}
             {!!attempts.length && <details>
               <summary className="cursor-pointer text-sm">Provisioning Attempt History</summary>
-              <ul className="space-y-2 py-2 text-sm">{attempts.map((attempt) => (
-                <li key={attempt.id}>
+              <ul className="divide-y divide-line text-sm" aria-label="Provisioning attempts">{attempts.map((attempt) => (
+                <li key={attempt.id} className="space-y-1 py-2">
                   <p>{date(attempt.createdAt)}{separator}{provisioningLabels[attempt.status]}{separator}{formatCount(attempt.attemptCount,"Run")}</p>
                   {attempt.reason && <p className="text-muted">{attempt.reason}</p>}
                   <ul className="ps-4 text-muted">{attempt.events.map((event) => (

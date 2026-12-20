@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import { resellerGroups } from "../components/workspace-navigation";
 import { Button, PageHeader, StateNotice, StatusBadge } from "../components/WorkspaceUi";
-import { formatTimestamp } from "../components/design-system-format";
+import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { platformApi, resellerApi } from "../services/api";
 
@@ -119,7 +119,7 @@ export function DataImportPanel({ kind }) {
     try {
       const { data } = await client.post(base, { ...body(), idempotencyKey: key, fingerprint: preview.fingerprint });
       setReport(data); setPreview(null); refresh();
-      setNotice({ text: data.summary.failed ? `${data.summary.succeeded} of ${data.summary.total} rows imported. Fix the failed rows' cause, then retry them.` : `${data.summary.succeeded} rows imported.` });
+      setNotice({ text: data.summary.failed ? `${data.summary.succeeded} of ${formatCount(data.summary.total, "row")} imported. Fix the failed rows' cause, then retry them.` : `${formatCount(data.summary.succeeded, "row")} imported.` });
     } catch (error) {
       if (error.response?.data?.preview) setPreview(current => ({ ...current, ...error.response.data.preview }));
       setNotice({ error: true, text: message(error, "The import could not be completed. Retry with the same file to continue safely.") });
@@ -136,7 +136,7 @@ export function DataImportPanel({ kind }) {
     try {
       const { data } = await client.post(`${base}/${id}/retry`, {});
       setReport(data); refresh();
-      setNotice({ text: data.summary.failed ? `${data.summary.failed} rows still failed.` : "All rows are now imported." });
+      setNotice({ text: data.summary.failed ? `${formatCount(data.summary.failed, "row")} still failed.` : "All rows are now imported." });
     } catch (error) { setNotice({ error: true, text: message(error, "The failed rows could not be retried.") }); }
     finally { setBusy(false); }
   }
@@ -152,40 +152,40 @@ export function DataImportPanel({ kind }) {
   if (!catalog) return notice ? <StateNotice error>{notice.text}</StateNotice> : <StateNotice loading>Loading imports</StateNotice>;
   const ready = entity && file && (definition?.scope !== "tenant" || customerId);
   const reportColumns = report ? Object.keys(report.rows[0]?.values ?? {}) : [];
-  return <div className="grid gap-4">
-    <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import order">
+  return <div className="grid min-w-0 grid-cols-1 gap-4">
+    <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import order">
       <h2 className="text-lg font-semibold">Recommended order</h2>
       <p className="text-sm text-muted">Import records that others depend on first. A row whose dependency is missing is reported in the preview, or kept as failed so you can retry it after importing the dependency.</p>
       <ol className="flex flex-wrap gap-2 text-sm">{catalog.order.filter(key => key === "vehicles" || catalog.entities.some(item => item.key === key)).map((key, index) =>
         <li key={key} className="rounded-control border border-line px-2 py-1">{index + 1}. {STEP_LABELS[key] ?? catalog.entities.find(item => item.key === key)?.label}</li>)}</ol>
     </section>
-    <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="New import">
+    <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="New import">
       <h2 className="text-lg font-semibold">New Import</h2>
-      <div className="grid gap-3 md:grid-cols-3">
-        <label className="grid gap-1 text-sm font-medium">What to import
-          <select className="rounded-control border border-line bg-raised p-2" value={entity} onChange={event => { setEntity(event.target.value); setCustomerId(""); reset(); }}>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <label className="grid min-w-0 gap-1 text-sm font-medium">What to import
+          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={entity} onChange={event => { setEntity(event.target.value); setCustomerId(""); reset(); }}>
             <option value="">Choose a record type</option>
             {catalog.entities.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
         </label>
-        {definition?.scope === "tenant" && <label className="grid gap-1 text-sm font-medium">Customer
-          <select className="rounded-control border border-line bg-raised p-2" value={customerId} onChange={event => { setCustomerId(event.target.value); reset(); }}>
+        {definition?.scope === "tenant" && <label className="grid min-w-0 gap-1 text-sm font-medium">Customer
+          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={customerId} onChange={event => { setCustomerId(event.target.value); reset(); }}>
             <option value="">Choose an active customer</option>
             {eligibleCustomers.map(row => <option key={row.id} value={String(row.id)}>{row.name}</option>)}
           </select>
         </label>}
-        <label className="grid gap-1 text-sm font-medium">File (CSV or Excel .xlsx)
+        <label className="grid min-w-0 gap-1 text-sm font-medium">File (CSV or Excel .xlsx)
           <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={event => void chooseFile(event)}
-            className="rounded-control border border-line bg-raised p-2" />
+            className="w-full min-w-0 rounded-control border border-line bg-raised p-2" />
         </label>
       </div>
       {definition && <p className="text-sm text-muted">Columns: {definition.columns.map(column => column.required ? `${column.name} (required)` : column.name).join(", ")}.
         {definition.dependsOn.length > 0 && ` Import ${definition.dependsOn.map(key => STEP_LABELS[key] ?? catalog.entities.find(item => item.key === key)?.label ?? key).join(", ")} first.`}
         {entity === "users" || entity === "customers" ? " Invitations are created but not emailed; reissue each invitation when it should be sent." : ""}</p>}
-      {detected && <fieldset className="grid gap-2 rounded-control border border-line p-3">
+      {detected && <fieldset className="grid min-w-0 grid-cols-1 gap-2 rounded-control border border-line p-3">
         <legend className="px-1 text-sm font-medium">Map your columns</legend>
-        <div className="grid gap-2 md:grid-cols-3">{detected.map(name => <label key={name} className="grid gap-1 text-sm">{name || "(blank header)"}
-          <select className="rounded-control border border-line bg-raised p-2" value={mapping[name] ?? ""} onChange={event => setMapping(current => ({ ...current, [name]: event.target.value || null }))}>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">{detected.map(name => <label key={name} className="grid min-w-0 gap-1 text-sm">{name || "(blank header)"}
+          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={mapping[name] ?? ""} onChange={event => setMapping(current => ({ ...current, [name]: event.target.value || null }))}>
             <option value="">Ignore this column</option>
             {columns.map(column => <option key={column} value={column}>{column}</option>)}
           </select>
@@ -198,11 +198,11 @@ export function DataImportPanel({ kind }) {
       </div>
       {notice && <StateNotice error={notice.error}>{notice.text}</StateNotice>}
       {preview && <div className="grid gap-2">
-        <p className="text-sm"><strong>{preview.summary.ready}</strong> of {preview.summary.total} rows ready{preview.summary.errors ? `, ${preview.summary.errors} with problems. Fix the file and preview again.` : ". Nothing has been imported yet."}</p>
+        <p className="text-sm"><strong>{preview.summary.ready}</strong> of {formatCount(preview.summary.total, "row")} ready{preview.summary.errors ? `, ${preview.summary.errors} with problems. Fix the file and preview again.` : ". Nothing has been imported yet."}</p>
         <Rows rows={preview.rows} columns={columns} />
       </div>}
     </section>
-    {report && <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import report">
+    {report && <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import report">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Import Report: {report.label}{report.customer ? ` for ${report.customer.name}` : ""}</h2>
         <StatusBadge tone={JOB_STATUS[report.status]?.[1] ?? "neutral"}>{JOB_STATUS[report.status]?.[0] ?? report.status}</StatusBadge>
@@ -211,10 +211,10 @@ export function DataImportPanel({ kind }) {
       {report.status === "completed_with_errors" && <div><Button variant="secondary" disabled={busy} onClick={() => void retry(report.id)}>Retry Failed Rows</Button></div>}
       <Rows rows={report.rows} columns={reportColumns} report />
     </section>}
-    <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import history">
+    <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import history">
       <h2 className="text-lg font-semibold">Import History</h2>
       {!jobs.length ? <p className="text-sm text-muted">No imports yet.</p> : <ul className="grid gap-2">{jobs.map(job => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-sm">
-        <span>{job.label}{job.customer ? ` for ${job.customer.name}` : ""} · {job.succeeded} of {job.total} imported · {formatTimestamp(job.createdAt)}{job.fileName ? ` · ${job.fileName}` : ""}</span>
+        <span className="min-w-0 break-words">{job.label}{job.customer ? ` for ${job.customer.name}` : ""} · {job.succeeded} of {job.total} imported · {formatTimestamp(job.createdAt)}{job.fileName ? ` · ${job.fileName}` : ""}</span>
         <span className="flex items-center gap-2">
           <StatusBadge tone={JOB_STATUS[job.status]?.[1] ?? "neutral"}>{JOB_STATUS[job.status]?.[0] ?? job.status}</StatusBadge>
           <Button variant="secondary" disabled={busy} onClick={() => void openJob(job.id)} aria-label={`Open import report ${job.id}`}>Report</Button>
@@ -227,7 +227,7 @@ export function DataImportPanel({ kind }) {
 export default function DataImport({ kind }) {
   const { session } = useAuth();
   const description = "Import records from CSV or Excel files in dependency order. Vehicles are imported from each customer's page.";
-  const content = <main className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
+  const content = <main className="mx-auto grid max-w-screen-2xl grid-cols-1 gap-4 p-4 sm:p-6">
     <PageHeader title="Data Import" description={description} />
     <p className="text-sm"><Link className="text-accent" to={kind === "platform" ? "/platform/customers" : "/reseller/customers"}>Vehicle imports are on each customer's page.</Link></p>
     <DataImportPanel kind={kind} />

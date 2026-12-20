@@ -34,6 +34,9 @@ test("Decision 5 share links keep the token in the fragment and freshness is exp
   assert.deepEqual(shareFreshness({ positionStatus: "live", position: { ageSeconds: 42 } }), { label: "Live · updated 42 seconds ago", tone: "positive" });
   assert.deepEqual(shareFreshness({ positionStatus: "last_known", position: { ageSeconds: 7260 } }), { label: "Last known · 2 hours ago", tone: "caution" });
   assert.deepEqual(shareFreshness({ positionStatus: "last_known", position: { ageSeconds: 300 } }), { label: "Last known · 5 minutes ago", tone: "caution" });
+  // BUG-03: singular counts read naturally ("1 minute", not "1 minutes").
+  assert.equal(shareFreshness({ positionStatus: "live", position: { ageSeconds: 1 } }).label, "Live · updated 1 second ago");
+  assert.equal(shareFreshness({ positionStatus: "last_known", position: { ageSeconds: 3600 } }).label, "Last known · 1 hour ago");
 });
 
 test("Decision 9D command statuses never present acknowledgement as execution", () => {

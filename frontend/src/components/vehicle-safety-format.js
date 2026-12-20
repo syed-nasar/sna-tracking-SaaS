@@ -1,3 +1,5 @@
+import { formatCount } from "./design-system-format.js";
+
 // Presentation helpers for PO Decisions 5 (location sharing) and 9 (vehicle security commands).
 
 // The token is in the URL fragment, so it is never sent to a server in a request line or Referer.
@@ -8,7 +10,7 @@ export function shareUrl(token, origin = window.location.origin) {
 export function shareFreshness(data) {
   if (!data || data.positionStatus === "unavailable" || !data.position) return { label: "Location unavailable", tone: "neutral" };
   const age = Math.max(0, Number(data.position.ageSeconds) || 0);
-  const ago = age < 60 ? `${age} seconds ago` : age < 3600 ? `${Math.floor(age / 60)} minutes ago` : `${Math.floor(age / 3600)} hours ago`;
+  const ago = `${age < 60 ? formatCount(age, "second") : age < 3600 ? formatCount(Math.floor(age / 60), "minute") : formatCount(Math.floor(age / 3600), "hour")} ago`;
   return data.positionStatus === "live" ? { label: `Live · updated ${ago}`, tone: "positive" } : { label: `Last known · ${ago}`, tone: "caution" };
 }
 

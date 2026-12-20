@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
-import { formatTimestamp } from "./design-system-format";
+import { formatCount, formatTimestamp } from "./design-system-format";
 
 // GPS-TRACE-01: bounded, audited diagnostic captures of the installed tracker for Platform and Reseller
 // administrators. Only the mock provider exists, so every trace shown here is synthetic and labelled as such.
@@ -134,7 +134,7 @@ export default function OperatorVehicleDiagnostics({ client, base, vehicleId }) 
       <h2 className="text-lg font-semibold">GPS Diagnostics</h2>
       {data?.provider.simulated && <StatusBadge tone="caution">Simulated — synthetic data</StatusBadge>}
     </div>
-    <p className="text-sm text-muted">Capture the tracker's communication for a limited time: packets in HEX and ASCII, decoded values, connection events and decoding errors. Every capture is attributed to you and audited, identifiers are masked, and traces are deleted after {data?.limits.retentionDays ?? 7} days.</p>
+    <p className="text-sm text-muted">Capture the tracker's communication for a limited time: packets in HEX and ASCII, decoded values, connection events and decoding errors. Every capture is attributed to you and audited, identifiers are masked, and traces are deleted after {formatCount(data?.limits.retentionDays ?? 7, "day")}.</p>
     {!state && <StateNotice loading>Loading diagnostics</StateNotice>}
     {state?.error && <StateNotice error>{state.error}</StateNotice>}
     {data && <>

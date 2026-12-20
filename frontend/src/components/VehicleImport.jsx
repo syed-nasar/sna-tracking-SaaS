@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
-import { formatTimestamp } from "./design-system-format";
+import { formatCount, formatTimestamp } from "./design-system-format";
 
 // MIG-01 / MIG-02 / MIG-04 (PO Decision 6): vehicle import for one customer, used by Platform and Reseller
 // administrators. Preview writes nothing; Import runs the previewed file as one all-or-nothing transaction.
@@ -64,7 +64,7 @@ export default function VehicleImport({ client, base, customerId, active = true,
     try {
       const { data } = await client.post(`${base}/vehicles`, { tenantId: customerId, csv, idempotencyKey: key, fingerprint: preview.fingerprint });
       setResult(data); setPreview(null); setCsv(""); setFileName("");
-      setNotice({ text: `${data.summary.created} vehicles imported${data.summary.trackersInstalled ? `, ${data.summary.trackersInstalled} with trackers installed` : ""}.` });
+      setNotice({ text: `${formatCount(data.summary.created, "vehicle")} imported${data.summary.trackersInstalled ? `, ${data.summary.trackersInstalled} with trackers installed` : ""}.` });
       loadHistory();
     } catch (error) {
       const again = error.response?.data?.preview;
@@ -86,9 +86,9 @@ export default function VehicleImport({ client, base, customerId, active = true,
     </div>
     <p className="text-sm text-muted">Import up to 500 vehicles from a CSV file. An optional GPS identifier installs a verified tracker already allocated to this customer. Preview first: nothing is saved until you import, and the import saves every row or none.</p>
     {!active && <StateNotice>Imports need an active customer.</StateNotice>}
-    {active && <div className="grid gap-2">
+    {active && <div className="grid min-w-0 grid-cols-1 gap-2">
       <label className="grid gap-1 text-sm">CSV file
-        <input className="control" type="file" accept=".csv,text/csv" onChange={event => void chooseFile(event)} />
+        <input className="control w-full min-w-0" type="file" accept=".csv,text/csv" onChange={event => void chooseFile(event)} />
       </label>
       <label className="grid gap-1 text-sm">Or paste CSV
         <textarea className="control min-h-24 font-mono text-xs" value={csv} spellCheck={false}
@@ -103,7 +103,7 @@ export default function VehicleImport({ client, base, customerId, active = true,
     </div>}
     {notice && <p role={notice.error ? "alert" : "status"} className={`text-sm ${notice.error ? "text-negative" : "text-positive"}`}>{notice.text}</p>}
     {preview && <div className="grid gap-2" aria-label="Import preview" role="region">
-      <p className="text-sm" role="status">{preview.summary.total} rows: {preview.summary.ready} ready, {preview.summary.errors} with errors{preview.summary.trackers ? `, ${preview.summary.trackers} with trackers` : ""}.</p>
+      <p className="text-sm" role="status">{formatCount(preview.summary.total, "row")}: {preview.summary.ready} ready, {preview.summary.errors} with errors{preview.summary.trackers ? `, ${preview.summary.trackers} with trackers` : ""}.</p>
       {preview.problems?.map(problem => <p key={problem} className="text-sm text-negative">{problem}</p>)}
       <div className="relative max-h-96 overflow-auto"><table className="w-full min-w-[42rem] text-left text-sm">
         <caption className="sr-only">Import preview rows</caption>
@@ -117,14 +117,14 @@ export default function VehicleImport({ client, base, customerId, active = true,
       </table></div>
     </div>}
     {result && <div className="grid gap-1 text-sm" role="region" aria-label="Import report">
-      <p>Import {result.id}: {result.summary.created} of {result.summary.total} vehicles created, {result.summary.trackersInstalled} trackers installed.</p>
+      <p>Import {result.id}: {result.summary.created} of {formatCount(result.summary.total, "vehicle")} created, {formatCount(result.summary.trackersInstalled, "tracker")} installed.</p>
       <div><Button type="button" onClick={() => void showStatus(result.id)}>View Status</Button></div>
     </div>}
     <div className="grid gap-2">
       <h3 className="font-semibold">Recent Imports</h3>
       {history === null ? <StateNotice loading>Loading imports</StateNotice> : !history.length ? <p className="text-sm text-muted">No imports for this customer.</p>
         : <ul className="grid gap-1 text-sm" aria-label="Recent imports">{history.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2">
-          <span>{formatTimestamp(item.createdAt)}: {item.created} vehicles, {item.trackersInstalled} trackers ({item.importedBy === "platform" ? "SNA Platform" : "Reseller"})</span>
+          <span>{formatTimestamp(item.createdAt)}: {formatCount(item.created, "vehicle")}, {formatCount(item.trackersInstalled, "tracker")} ({item.importedBy === "platform" ? "SNA Platform" : "Reseller"})</span>
           <Button type="button" onClick={() => void showStatus(item.id)} aria-label={`View status of import ${item.id}`}>View Status</Button></li>)}</ul>}
     </div>
     {status && <div className="grid gap-2" role="region" aria-label="Import status">

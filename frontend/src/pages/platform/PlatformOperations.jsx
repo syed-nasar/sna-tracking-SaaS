@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { RefreshButton, PageHeader, StateNotice } from "../../components/WorkspaceUi";
 import { Filter, Paging, ReadState, Table } from "./PlatformOperationsUi";
 import { date, field, label, panel, usePlatformRead } from "./platform-operations-data";
-import { formatElapsedMinutes } from "../../components/design-system-format";
+import { formatCount, formatElapsedMinutes } from "../../components/design-system-format";
 
 function Duration(seconds) {
   if (!Number.isSafeInteger(seconds) || seconds < 0) return "Unavailable";
@@ -75,7 +75,7 @@ export default function PlatformOperations() {
           {data.alerts.data?`${data.alerts.data.pending} pending, ${data.alerts.data.retrying} retrying, ${data.alerts.data.failed} failed;
             ${data.alerts.data.geofences.failed??0} geofence sync failures and ${data.alerts.data.alert_email.failed??0} email failures`:"Unavailable"}</li>
         <li><Link className="text-accent" to="/platform/billing">Billing</Link>{" "}
-          {data.billing.data?`${data.billing.data.upcoming} subscriptions with upcoming billing`:"Unavailable"}</li>
+          {data.billing.data?`${formatCount(data.billing.data.upcoming, "subscription")} with upcoming billing`:"Unavailable"}</li>
       </ul>}</ReadState>
       {mail&&<StateNotice>Uncertain deliveries require review from the invitation’s existing recovery controls.</StateNotice>}
     </section>
