@@ -73,7 +73,7 @@ Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value ena
 
 ## Migrations 028–035 (Batch C continuation)
 
-**Status: NOT applied to the office development database.** They are applied and tested only on disposable PostgreSQL 16 clusters (upgrade path 024 → 025–035 with preflight before and after). The autonomous directive of 20 December 2026 (§8) authorizes non-destructive application to the office development database through the full procedure below; the outcome is recorded in its own section. Never apply them to AWS from this procedure.
+**Status: applied to the office development database on 20 December 2026** (see "Office application of 028–035" below). They were first applied and tested on disposable PostgreSQL 16 clusters (upgrade path 024 → 025–035 with preflight before and after). The autonomous directive of 20 December 2026 (§8) authorizes non-destructive application to the office development database through the full procedure below; the outcome is recorded in its own section. Never apply them to AWS from this procedure.
 
 | File | Adds or changes | Rewrites existing rows |
 |---|---|---|
@@ -119,6 +119,41 @@ foreach ($m in '028_operator_actions','029_tracking_subscriptions','030_customer
 
 An application-only rollback can retain all eight migrations. Dropping them discards operator attribution, subscription history, SIM customer details, the diagnostic audit trail, the image catalog with its audit, and import records.
 
+## Office application of 028–035 on 20 December 2026
+
+Authorized by the autonomous directive of 20 December 2026 (§8) for non-destructive migrations on the office development database only. AWS was not contacted.
+
+- **Target verified before any write:** database `sna_fleet`, role `sna_fleet_app`, 127.0.0.1:5433, PostgreSQL 16.1, size 12 MB. The 025–027 objects were present; `tracking_subscriptions` and the other 028–035 objects were absent.
+- **Backup:** `D:\Excluded\CRM\sna-fleet\SNA-Database-Backups\sna_fleet_before_028-035_20261220-215506.backup`, kept outside the repository.
+  - 276,631 bytes, SHA-256 `A4B80D74A53338B5F21A90587020AFA1D07A2E998A4B2EDCCA7E5357116854C2`.
+  - 563 archive entries, 66 of them table data.
+- **Restore verification:** restored into a scratch PostgreSQL 16 cluster on port 55497. All 66 tables matched the office counts (0 differences).
+- **Rehearsal on the restored copy:** 028–035 applied in order with `ON_ERROR_STOP`. Row counts in all 66 existing tables were unchanged, and the preflight passed. The scratch cluster was then stopped and deleted.
+- **Financial side effects:** none. The office data has no billing invoices, invoice lines or billing events (0/0/0) before or after. No tracking subscription was created, activated or backfilled.
+- **Applied once each, in order, with `ON_ERROR_STOP`.** First 16 hex characters of each SHA-256:
+
+| Migration | SHA-256 prefix |
+|---|---|
+| 028_operator_actions | `21ABA26D6CE370D5` |
+| 029_tracking_subscriptions | `A7A69B76A12810FB` |
+| 030_customer_sim_details | `1123992BF3616758` |
+| 031_reseller_gps_registration | `D6F501E406C23BD5` |
+| 032_gps_diagnostics | `8FA18ECEEC0ADEF1` |
+| 033_vehicle_image_catalog | `3C29AE5CB42BE242` |
+| 034_import_batches | `5844BB2327C413BD` |
+| 035_subscription_lifecycle | `FFDFEAFC03811A95` |
+
+- **After applying:**
+  - Row counts in all 66 existing tables were unchanged.
+  - The new tables are empty, except for the 10 seeded category illustrations in `vehicle_image_catalog`.
+  - `npm run db:check` (the preflight) passes.
+- **Backend:** the office backend (port 3000, nodemon, not started by this work) was not restarted.
+  - `/api/health` returns 200.
+  - The new protected routes return 401 without a session.
+  - Read-only service calls against the office database succeed: tracking subscriptions, transitions, the active image catalog (10 entries) and import batches.
+  - Authenticated UI checks on the office instance need the owner's own login.
+- **Evidence:** `D:\Excluded\CRM\sna-fleet\Development-Workspace\verification-evidence\office-rehearsal-20261220-220545.txt` and `office-apply-20261220-220643.txt`.
+- **Rollback:** restore the backup above into a fresh database after stopping the backend. Do not drop objects by hand.
 ## Office application of 025–027 on 19 December 2026
 
 Authorized by the Product Owner for the office development database only. Further persistent migrations need separate authorization.
