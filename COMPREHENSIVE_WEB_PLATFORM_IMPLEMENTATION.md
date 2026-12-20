@@ -1156,3 +1156,49 @@ Preparation only: no AWS, DNS, Cloudflare, Brevo or tracker action was taken, an
 | `deployment/scripts/smoke-check.cjs` | Read-only post-deployment check: liveness, readiness, security headers, 401 on protected routes, JSON 404, SPA fallback, HTTPS redirect. 8/8 against the office backend (`--api-only`) |
 
 External deployment, provider and email verification remain pending (readiness gates in §15 of the readiness document).
+
+## Autonomous directive, Batch G: consolidated verification (21 December 2026)
+
+All suites were run against commit `6b53d8a`. The browser bundle verified by the 21 scenarios is unchanged since Batch D; only the ESLint lockfile changed afterwards, and lint was rerun.
+
+| Suite | Result |
+|---|---|
+| Backend unit (71) and frontend unit (48) | All passed |
+| ESLint (`src`, `test`) and Vite production build | Clean; built |
+| Disposable PostgreSQL 16, Batch C HTTP integration (upgrade 024 → 038, preflight before and after, records preserved) | 16/16 |
+| Disposable PostgreSQL 16, Platform operations | 20/20 |
+| Chrome default plus 21 scenarios | All passed (two load-related timeouts passed when rerun alone) |
+| Synthetic performance (Batch E) and smoke check against the office backend (Batch F) | Within limits; 8/8 |
+
+### Six-role coverage
+
+| Role | Automated evidence (direct URL and API negatives included) |
+|---|---|
+| Platform Administrator | Platform operations suite (customers, resellers, GPS and SIM inventory, subscriptions and billing, imports, audit); SNA_BATCH_C (vehicle workspace, Data Import, retry); SNA_RESPONSIVE_A11Y (320–1920 px, Light and Dark, contrast, keyboard) |
+| Reseller Administrator | Batch C HTTP suite (on-behalf operations, onboarding, imports limited to own customers, suspended-customer refusal); branded sign-in in STEP435_AUTH_VISUAL and SNA_AUTH_BRANDING |
+| Business Tenant Administrator | Batch C HTTP suite (onboarding, GPS registration, sharing, simulated commands, diagnostics refusal, search); SNA_UVW, SNA_BATCH_C, SNA_INCIDENTS, SNA_FUEL, SNA_UTILIZATION, SNA_DRIVER_ACTIVITY, SNA_TRIP_CLASSIFICATION |
+| Business Tenant Manager | Role-limited search and command tests (HTTP); branded manager shell and notifications (SNA_RESPONSIVE_A11Y) |
+| Business Tenant Viewer | 403 on writes, command resolution and sharing (HTTP); no edit actions (SNA_RESPONSIVE_A11Y) |
+| Personal Customer | 404 for business-only routes (HTTP); My Vehicles and tracking at 320 px in Dark (SNA_RESPONSIVE_A11Y); playback and sharing (SNA_UVW, SNA_BATCH_C) |
+
+Cross-tenant access is tested in both suites: another tenant's vehicle, device, share, command, import job and search results return 404 or are absent.
+
+### Register classification (144 rows)
+
+| Classification | Rows | References |
+|---|---|---|
+| Implemented, awaiting owner acceptance | 46 | BUG-01, BUG-02, BUG-03, UI-IMP-05, UX12, UX13, FLT-02, FLT-04, FLT-05, FLT-07, FLT-10, FLT-11, FLT-14, FLT-15, FLT-16, FLT-23, FLT-24, FLT-26, FLT-27, FLT-28, FLT-29, FLT-30, FLT-31, FLT-32, FLT-33, FLT-34, UVW-01, UVW-02, UVW-03, UVW-04, UVW-05, UVW-06, UVW-07, UVW-08, UVW-09, UVW-10, MIG-01, MIG-02, UI-IMP-11, GPS-MOTION-01, VEH-ON-BEHALF-01, TZ-01, LOCAL-MIG-01, UVW-13, VEH-ICON-01, UVW-14 |
+| Partially implemented | 34 | UI-IMP-01, UI-IMP-02, UI-IMP-03, UI-IMP-06, UI-IMP-07, UI-IMP-08, UX01, UX02, UX03, UX04, UX05, UX06, UX07, UX08, UX09, UX10, UX11, UX15, UX16, UX19, AUTH-R12, AUTH-V02-12, IMG-CATALOG-01, FLT-01, FLT-03, FLT-06, FLT-13, FLT-17, FLT-20, FLT-22, AWS-DEP-14, MIG-04, GPS-TRACE-01, VEH-IMMOB-01 |
+| Implemented and automatically verified (accepted or closed) | 21 | BUG-05, UI-IMP-10, UX14, GS01, GS02, GS03, GS04, GS05, GS06, GS07, GS08, GS09, GS10, GS11, GS12, CV06, AU-F01, AU-F02, AU-F03, UI-REG-01, AU-F04 |
+| Externally blocked / open dependency | 16 | ORACLE-DEMO-01, AWS-DEP-05, AWS-DEP-06, AWS-DEP-12, AWS-DEP-15, AWS-DEP-16, AWS-PUB-04, AWS-PUB-05, AWS-PUB-06, AWS-ACCEPT-01, AWS-ACCEPT-02, AWS-ACCEPT-03, MIG-03, MIG-05, MIG-06, MIG-07 |
+| Not reproducible with available evidence (requires reconciliation) | 10 | UI-IMP-04, UI-IMP-09, FLT-08, FLT-09, FLT-25, AWS-DEP-07, AWS-DEP-08, AWS-DEP-09, AWS-DEP-10, AWS-DEP-11 |
+| Explicitly deferred | 8 | UX17, UX18, ENH-AUTH-01, ADM-09, AWS-PUB-03, UVW-11, UVW-12, MOB-01 |
+| Not implemented (missing; no approved scope) | 5 | FLT-12, FLT-18, FLT-19, FLT-21, FLT-35 |
+| Not applicable / closed without change | 2 | BUG-04, AWS-DEP-13 |
+| Approved, pending external implementation | 2 | SMTP-DEMO-01, DEMO-READY-01 |
+
+No open defect remains. Every defect found during C–F (the Data Import overflow at 320 px, singular and plural labels, the GPS detail separators, the icon label assertion) was fixed and verified. Rows "requiring reconciliation" need original reproductions or criteria from the owner. "Missing" rows (multilingual UI, GSM signal, battery, altitude, terrain layers) have no approved scope and depend on telemetry. Product Owner acceptance is not claimed for any row.
+
+### DEMO-READY-01
+
+Engineering for Batches C–G is complete locally. DEMO-READY-01 (product familiarization and client demo readiness) can begin as the next owner-led milestone on the local environment. A demo on AWS, with real email or with physical trackers depends on the pending gates in `deployment/DEPLOYMENT_READINESS.md` §15.
