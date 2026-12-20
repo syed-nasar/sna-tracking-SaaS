@@ -849,14 +849,14 @@ Local and uncommitted. Starting checkpoint: HEAD and origin/main `d7c7ba1`, regi
 | Decision 1 billing (UVW-10) | Reconciled only. Invoices bill a tenant plan base plus installed GPS devices beyond the included count. Per-device tracking subscriptions with explicit activation, suspension and cancellation are not implemented, and installation and archival still change billing implicitly. The change needs a migration to the billing ledger and its own verification (Step 43.5.4.11). |
 | Decision 3 SIM write for tenant administrators; reseller SIM scope | Not implemented. Editable fields need definition. |
 | Decision 4 reseller authority (VEH-ON-BEHALF-01) | Not implemented. Includes Platform and Reseller sharing and commands. |
-| Decision 6 import (MIG-01/02/04) | Not implemented. |
+| Decision 6 import (MIG-01/02/04) | Not implemented at the time. Vehicle import partially implemented in the continuation (20 December 2026). |
 | Decision 7 global search for Tenant and Reseller (FLT-11) | Not implemented. Existing Platform search unchanged. |
-| Decision 8 image provenance records (IMG-CATALOG-01) | Not implemented. |
-| VEH-ICON-01 in playback and lists | Not implemented. |
+| Decision 8 image provenance records (IMG-CATALOG-01) | Not implemented at the time. Partially implemented in the continuation (20 December 2026). |
+| VEH-ICON-01 in playback and lists | Not implemented at the time. Implemented in the continuation (20 December 2026). |
 | VEH-IMMOB-01 customer notification, recovery procedures, Traccar transmission, hardware verification | Not implemented. Delivery and real commands are restricted. |
 | FLT-24 Live Tracking shortcut; FLT-32 trip-based expiry | Not implemented. |
-| UVW-13 guided onboarding; UVW-14 SIM and diagnostics panels; GPS-TRACE-01 mock diagnostics | Not implemented. |
-| GPS-MOTION-01, geocoding caching review | Not started. No defect was reproduced or invented. |
+| UVW-13 guided onboarding; UVW-14 SIM and diagnostics panels; GPS-TRACE-01 mock diagnostics | Not implemented at the time. Partially implemented in the continuation (20 December 2026). |
+| GPS-MOTION-01, geocoding caching review | Not started at the time. No defect was reproduced or invented. Both were assessed in the continuation (20 December 2026). |
 
 ### Verification
 
@@ -877,3 +877,131 @@ A browser defect was found and fixed during verification. A wrong password durin
 ### Database
 
 Migrations 025, 026 and 027 were verified on disposable PostgreSQL. Under the Product Owner's separate authorization they were then applied once each to the office development database, after a verified backup. Counts were preserved, the preflight passed, the backend was restarted and the new endpoints answered. See [Local database upgrade](LOCAL_DATABASE_UPGRADE.md#office-application-of-025027-on-19-december-2026). No other environment was changed.
+
+## Batch C continuation (20 December 2026)
+
+Local and uncommitted, on top of the published checkpoint `abd36ad`. Migrations 028–034 are verified on disposable PostgreSQL only. They are **not** applied to the office database, which stays at 027 until separately authorized. See [Local database upgrade](LOCAL_DATABASE_UPGRADE.md).
+
+### Delivered since abd36ad
+
+- **Decision 1, billing on active tracking subscriptions (UVW-10, UVW-05, Step 43.5.4.11).**
+  - Migration 029 and the `tracking-subscriptions` service.
+  - Explicit activate, suspend, resume, cancel, device replacement and move to another vehicle, each with immutable history and audit.
+  - Invoices bill only subscriptions active in the period. Installation never starts billing and archival never stops it.
+  - Screens: a Platform Billing tab; read-only customer and reseller views.
+  - **Open Product Owner decision:** existing installed trackers are not backfilled into subscriptions. How to transition them is a decision for the Product Owner.
+- **Decision 2, reseller GPS registration.**
+  - Migration 031 and `POST /api/reseller/inventory`.
+  - The provisioning worker revalidates the reseller administrator before and after the provider call. It never claims an existing provider device, and a suspended reseller fails closed.
+- **Decision 3, SIM write.**
+  - Migration 030.
+  - Business Tenant Admins edit only the customer label and notes; Managers have read-only access.
+  - Resellers read and edit SIMs of assigned customers and their own stock.
+  - Identifiers, lifecycle, plan and billing fields cannot be edited on these paths, and every edit is attributed.
+- **Decision 4, reseller authority (VEH-ON-BEHALF-01).** Everything below runs under the reseller's own identity and is audited in `reseller_audit`:
+  - Vehicle create and edit, with the customer's field rules and tracking-capacity limit.
+  - Audited current-location view.
+  - Tracker install, replace, transfer between the customer's vehicles, and removal.
+  - Customer user invitation and administration. Passwords are never seen or set, and the last active administrator is protected.
+  - Alerts and geofences.
+  - Read-only tracking subscriptions.
+  - Location sharing and simulated commands (migration 028).
+  - Drivers, vehicle groups, vehicle fleet details (group, fleet number, driver) and vehicle archival for Business customers (continuation, 20 December 2026). These run through the customer's own fleet and archival code; the reseller session is revalidated in the same transaction, and every change is audited.
+- **Decision 5 completion.**
+  - Operator sharing.
+  - Trip-bound expiry (FLT-32): only a live fix stopped for 5 minutes ends a link, and the absolute expiry always applies.
+  - Live Tracking entry point (FLT-24).
+- **Decision 9.**
+  - Platform and Reseller simulated commands, only after the customer administrator's consent.
+  - Simulated customer notification outbox; nothing is delivered.
+  - Manual resolution of failed or unknown commands, with evidence.
+  - Real transmission remains disabled by directive.
+- **Decision 7, global search for customer and reseller workspaces (FLT-11).**
+  - `POST /api/search` (tenant) and `POST /api/reseller/search`.
+  - The tenant and reseller scope always comes from the session. Every category query is parameterized and filtered by that scope, returns at most 5 rows, and runs with a 1.5 s statement timeout.
+  - Categories are role-aware:
+    - Vehicles, archived vehicles, geofences and GPS devices: all roles.
+    - Drivers and groups: Business only.
+    - SIMs: Business Tenant Admin and Manager, with masked ICCIDs.
+    - Users: Business Tenant Admin.
+    - Tracking subscriptions: Tenant Admin.
+    - Reseller workspace: customers, customer vehicles (archived marked), subscriptions, GPS devices and SIMs, limited to the reseller's own customers and stock.
+  - Ctrl+K opens the shared search dialog, extracted from Platform search into `GlobalSearch`. The dialog is labelled "Workspace Search" or "Reseller Search", so neither can be mistaken for Platform search.
+
+- **UVW-14, connectivity in the vehicle workspace.**
+  - A new Connectivity section shows GPS connectivity to every role.
+  - For Business administrators and managers it also shows the installed tracker's SIM, through `GET /api/connectivity/vehicles/:vehicleId`. The server resolves the device in the caller's tenant, values stay masked, and only administrators edit the descriptive fields.
+  - The SIM panel is one shared component (`SimConnectivityPanel`) used on Fleet GPS Devices and in the workspace.
+- **VEH-ICON-01 completion (except the vehicle-type list).**
+  - Playback: the vehicle's icon is drawn inside the playback marker. It rotates only with a valid recorded course on a moving fix outside known GPS gaps, and is hidden where the marker overlaps the start or end marker. Report route points now carry `course`.
+  - Lists: the icon appears in the Fleet Vehicles table, the Personal vehicle cards and the Live Tracking roster.
+  - Operators: Platform and Reseller administrators read and override it from the vehicle page (`GET /:id/map-icon`).
+- **GPS-TRACE-01, diagnostics foundations with a mock provider (migration 032).**
+  - Bounded, audited captures for Platform and Reseller administrators on the vehicle page.
+  - HEX, ASCII, decoded, event and error views, plus stop and JSON/CSV export.
+  - Masking happens before storage, traces are purged after 7 days, and the audit trail is append-only.
+  - Unrecognized identifiers are a Platform-only view on GPS Device Inventory.
+  - All traces are synthetic. A real provider integration and physical tracker verification remain outstanding dependencies.
+- **GPS-MOTION-01, assessment and a bounded change.**
+  - Live Tracking already glided the selected marker between two consecutive fresh, plausible fixes. The glide never crosses stale, degraded, gap or installation boundaries, and reduced motion disables it.
+  - Every marker now glides on fleets of up to 100 located vehicles; larger fleets glide only the selected marker, to bound rendering cost.
+  - Dead reckoning between fixes is deliberately not used, because it would show positions that were never reported. Real reporting cadence still needs physical trackers.
+- **Step 43.5.4.11, billing mutation verification.** A disposable PostgreSQL matrix exercises every Platform billing write route:
+  - Forbidden callers: no token, customer, reseller and tenant-audience tokens are refused with 401, and a disabled administrator with 403. Customer billing routes accept no writes. Refused requests leave no audit rows.
+  - Permitted mutations with their resulting states: manual invoice creation with idempotent replay and fingerprint conflict, line edits, finalization (no future dates; numbering stable on replay; no line edits afterwards), payments (overpayment, wrong currency and zero refused; idempotent replay; conflicting keys refused), reversal, void (refused while paid; repeatable), and correction invoices (currency must match).
+  - Customer visibility of void invoices and invisibility of unissued corrections, and the billing event trail in order with the acting administrator.
+- **Geocoding and caching review (AWS-DEP-15).** The SNA backend and frontend make no geocoding requests and show no geocoded addresses. The reported HTTP 429 therefore comes from outside this codebase, most likely the Traccar server's own geocoder on AWS. Confirming it needs AWS or Traccar access, which is not authorized; no geocoding feature was added, and no defect was reproduced or invented.
+- **UVW-13, guided vehicle setup.**
+  - After a vehicle is created, and from the overview while no tracker is installed, the vehicle workspace offers a setup checklist: vehicle details, GPS tracker (install an allocated tracker or register one; pending registrations are shown), SIM details for Business administrators and managers, and the optional map icon.
+  - Each step opens the existing section, so no permission changes and every record stays separate.
+  - A single-submission flow, customer SIM capture and reseller-assisted onboarding remain open.
+- **IMG-CATALOG-01, image provenance catalog (Decision 8, migration 033).**
+  - ehicle_image_catalog records source, author, licence, licence link, references and acquisition date. The database requires a cost of PKR 0, a source for licensed material, generic category illustrations and one active illustration per category. Every change is kept in an append-only audit with the record before and after.
+  - The ten original SNA category illustrations are seeded.
+  - Platform administrators manage the records under Vehicle Directory → Vehicle Image Catalog. Resellers and customers have no access.
+  - Vehicle images now resolve as authorized upload, then the vehicle's category illustration where its map icon is known, then the generic symbol.
+  - No licensed or make/model photographs exist; adding them needs an approved asset store at PKR 0. Customer upload security remains Step 33.9.8, deferred and untouched.
+- **Decision 6, vehicle import (MIG-01, MIG-02, MIG-04; migration 034).**
+  - Who can import: Platform administrators from Customer Details, and Resellers for their own customers under their own identity (audited). Customers cannot import.
+  - Template and checks: a CSV template with name, registration, make, model and an optional GPS identifier, at most 500 rows. Preview writes nothing and reports row-level errors: duplicates in the file, existing registrations, trackers not allocated, unverified or already installed, and tracking capacity.
+  - Execution: every check runs again inside one transaction, and either every row is saved or none is. Trackers install through the shared installation path with its history. An idempotency key makes retries return the original report, and a fingerprint refuses a file changed after preview.
+  - Status view: each import shows imported, awaiting first connection, valid fix, tracker removed or replaced, or archived. Connection is reported as unknown while the provider is unavailable.
+  - Outstanding: Excel input and the other Decision 6 entities (customers, GPS/SIM inventory, associations, subscriptions, drivers, geofences, alert configurations, users with invitations), staged rollout and retry (MIG-04), and provider redirection (MIG-03). No actual customer migration was performed.
+
+### Defects found and fixed during verification
+
+- **Live Tracking playback link resized the map.** The UVW "Open Vehicle Playback" link (Batch B) sat below the map grid and appeared only on selection, which shrank the map by 40 px. The link now sits inside the selected vehicle's card. This was the real cause of the `STEP435_TRACKING_VISUAL` failure.
+- **Empty popup shell after filtering.** Filtering out a vehicle whose popup was open left an empty popup on the map. react-leaflet unbinds the popup without closing it; the marker now closes its own popup when it unmounts. A regression assertion was added.
+- **Location map painted over the sticky header.** On the reseller and platform vehicle pages, the location map scrolled over the sticky header. The map container is now isolated, and an assertion checks it.
+
+### Browser fixture repairs (assertions unchanged or stricter)
+
+- `STEP435_CUSTOMER_VISUAL` and `STEP435_MAP_VISUAL`: Refresh is disabled until the debounced vehicle list has loaded. The fixtures clicked it too early, so they now wait until it is enabled.
+- The empty-state copy expectation was updated to the type-specific wording introduced in `2b3ae85`.
+- `STEP435_TRACKING_VISUAL`:
+  - Leaflet toggles an already-open popup closed when its marker is clicked again. The fixture now starts from a map without popups.
+  - The fixture waits for a closed popup's fade-out to finish.
+  - Popup bounds are measured only after auto-pan settles; the 1 px tolerance is unchanged.
+- The reseller customer-vehicle step had a race: the fixture waited for text instead of the loaded list. It now waits for the list itself.
+- Decision 7 requires search in the customer and reseller workspaces. The shell assertions that expected no search trigger there were therefore out of date. They now require the trigger and the correctly scoped dialog label ("Workspace Search" or "Reseller Search").
+
+### Defects found and fixed in the continuation
+
+- Migration 033 used a PostgreSQL regular-expression repetition count above the 255 limit. The licence link check now uses an open repetition plus a length check.
+- A screen-reader-only table header in the image catalog was absolutely positioned. It escaped its scroll container and widened the 390 px Platform page. The table scrollers are now positioned containers.
+- CSV row numbers skipped blank lines, so they no longer matched the spreadsheet. They now keep the original row number.
+- Two new components had their non-ASCII characters double-encoded by a script edit. They were repaired, and a scan of the source and documents found no other occurrences.
+
+### Continuation verification
+
+| Suite | Result |
+|---|---|
+| Disposable PostgreSQL 16, Batch C HTTP integration (001–024 with seeded records, preflight failing, then 025–034 applied, preflight passing, records preserved) | 16 passed, 0 failed |
+| Disposable PostgreSQL 16, Platform operations including the Step 43.5.4.11 billing matrix (all migrations) | 18 passed, 0 failed |
+| Backend unit (including the CSV parser) | 52 passed, 0 failed |
+| Frontend unit | 43 passed, 0 failed |
+| ESLint and Vite production build | Clean |
+| Chrome default scenario and Batch C scenario (Light/Dark; 1440, 768 and 390 px) | Passed |
+| Chrome scenario sweep, 21 environment-gated scenarios | Default and all 21 passed on the final build. Two load-related timeouts in an earlier sweep passed on rerun. |
+
+All data is synthetic. There is no hardware, provider, production, AWS or real-delivery verification, and no actual customer migration. Migrations 028–034 are not applied to the office database.
