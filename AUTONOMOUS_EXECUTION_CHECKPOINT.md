@@ -6,10 +6,10 @@ Recovery point for the autonomous web-platform directive (Batches C → G). To r
 
 | Item | Value |
 |---|---|
-| Current batch | D — Enterprise UI |
-| Current workstream | Batch D |
+| Current batch | G — Consolidated verification |
+| Current workstream | Batch G |
 | Last completed task | Batch C engineering closure: C7–C11 (migration 038) committed and pushed; office database upgraded to 038 (20 December 2026) |
-| Exact next action | Batch D: Enterprise UI review and refinements across the six roles; then Batches E, F and G. |
+| Exact next action | Batch G: consolidated verification across the six roles (full suites on one commit), classification of every register item, then the §17 final report. |
 
 ## Environment
 
@@ -52,3 +52,5 @@ Physical GPS trackers and reporting cadence; a real diagnostics provider; AWS an
 - 20 December 2026: C3 reconciled against the code and tests; no change needed.
 - 20 December 2026: C4 (onboarding, migration 036, workspace links), C5 (sharing verified, suspension test) and C6 (staged CSV/Excel imports of nine entity types, migration 037) implemented; PG 16/16 and 20/20, unit 57 and 43, lint, build, browser default and 21 scenarios green (two load-related flakes passed on rerun). Office database upgraded to 037. AWS hashes 21/21.
 - 20 December 2026: C7 verified; C8 icon catalog (migration 038), C9 diagnostics provider registry, C10 command negatives and C11 irregular-motion tests implemented. PG 16/16 and 20/20, unit 60 and 48, lint, build, browser default and 21 scenarios green (SNA_BATCH_C assertion updated for the renamed "Truck (general)" label). Batch C engineering closed.
+- 21 December 2026: Batch D implemented: plural count labels (BUG-03, UX15), GPS detail separators (BUG-01/02), Data Import 320 px overflow fixed and covered by SNA_RESPONSIVE_A11Y with an accessible-name check, register reconciled. Frontend 48, lint, build, browser default, SNA_BATCH_C and SNA_RESPONSIVE_A11Y green.
+- 21 December 2026: Batch E (frontend dependency fixes, secret and error-handling review, TRUST_PROXY, synthetic performance: platform search p95 143 ms at 45,257 vehicles, 500-row import 1.1 s) and Batch F (deployment readiness document, .env.example, production configuration validator, readiness endpoint, smoke check 8/8 on the office backend) implemented. Backend unit 71, frontend 48, all 21 browser scenarios green (two load flakes passed alone).

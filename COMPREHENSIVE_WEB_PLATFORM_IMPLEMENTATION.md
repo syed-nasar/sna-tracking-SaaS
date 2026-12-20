@@ -1091,3 +1091,68 @@ Batch C engineering is complete. Product Owner acceptance has not been given and
 | ESLint (`src`, `test`) and Vite build | Clean; built |
 | Chrome default flow against the new build | Passed |
 | Chrome scenarios (21, including SNA_BATCH_C with the renamed truck label) | All passed |
+
+## Autonomous directive, Batch D: Enterprise UI (21 December 2026)
+
+Batch D's scope comes from the register. Most open UI rows (UI-IMP-01–04, UI-IMP-08–09, UX01–UX11, UX16–UX19, AUTH-R12, FLT-17) depend on original acceptance criteria or owner decisions this initiative does not hold. Their status is unchanged, and the dependency is restated in Batch G. The independently achievable work:
+
+| Item | Outcome |
+|---|---|
+| BUG-03, UX15 count language | The shared `formatCount` helper (Intl plural rules) now formats the remaining count labels: Data Import, Vehicle Import, diagnostics retention, location-sharing freshness ("1 minute ago"), billing interval (was "month(s)"), SIM validity and upcoming billing. The GPS attempt label already read "1 Run". Unit tests cover the singular freshness labels. |
+| BUG-01, BUG-02 GPS detail separators | The Platform GPS provisioning section has the same top separator as the neighbouring cadence and immobilizer sections. Attempt-history rows are divided and padded, in a named list. |
+| UI-IMP-06 responsive and accessibility coverage | SNA_RESPONSIVE_A11Y now covers Data Import at 320, 390, 768 and 1366 px in Light and Dark, and asserts that every visible control has an accessible name. It found a real defect: at 320 px the page was 376 px wide because implicit grid tracks grew to the file input's intrinsic width. Explicit `minmax(0,1fr)` tracks and shrinkable controls fix it; Vehicle Import's file input got the same guard. The import fixtures moved out of the Batch C-only block so both scenarios use them. |
+| UI-IMP-07 active navigation | The Batch C routes resolve to their sidebar module (screenshot `platform-data-import-dark-1366.png`). |
+| UX12, UI-IMP-05 System Health | Verified in code with no change: every probe shows its own check time and duration, and current provisioning states and outstanding work are separate from historical attempts. |
+
+No dependency was added, and the design system and accepted artwork are unchanged.
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Frontend unit, ESLint (`src`, `test`), Vite build | 48 passed; clean; built |
+| Chrome default, SNA_BATCH_C, SNA_RESPONSIVE_A11Y (with the Data Import matrix) | Passed |
+| All 21 Chrome scenarios | Passed (STEP435_AUTH_VISUAL and STEP435_MAP_VISUAL timed out under concurrent load and passed when rerun alone) |
+
+## Autonomous directive, Batch E: security, connectivity and performance (21 December 2026)
+
+| Area | Outcome |
+|---|---|
+| Dependency review | `npm audit`. Frontend: `cross-spawn` (critical, Windows command injection) and `minimatch` (low), both dev-only through ESLint, fixed by in-range lockfile updates (`cross-spawn` 7.1.2, `minimatch` 11.0.19, `balanced-match` 1.1.9); now 0 vulnerabilities. Backend: two moderate findings in the dev-only `nodemon`/`minimatch` chain, whose suggested fix is a semver-major change; recorded, not applied. No production dependency is affected. |
+| Secrets | Tracked files scanned for cloud keys, private keys, provider tokens and assigned secrets: none (one false positive in a test that restores a variable). `.env`, `.env.*`, backups and dumps are ignored; `backend/.env.example` holds placeholders only. |
+| Error handling | The central handler returns generic 400, 413 and 500 bodies and logs only an error code or name; helmet is on and `X-Powered-By` is disabled. The smoke check confirms the JSON 404 carries no internals. |
+| Trusted proxy (AWS-PUB-03) | New opt-in `TRUST_PROXY` (`backend/src/config/trust-proxy.js`), off by default. Only explicit addresses, bounded subnets or Express's named ranges are accepted; `true`, hop counts and catch-all subnets stop startup. Four unit tests, including X-Forwarded-For honoured only when the peer is trusted. Authenticated rate limits already key on identity, not IP. |
+| Batch C paths | Authorization and tenant isolation of onboarding, imports, diagnostics, commands, search and icons are covered by the disposable-database HTTP suites (16/16 and 20/20), including cross-tenant, suspended-tenant, wrong-role and direct-URL negatives. Import bodies are parsed only after authentication (1 MB cap); XLSX parsing refuses encryption, macros, path traversal and ZIP64, and bounds inflation. |
+| Connectivity | Traccar client: 10 s default timeout; health probes 1.2 s with abort signals. Provisioning retries are bounded through the existing worker. The new readiness endpoint excludes Traccar and email on purpose: their outage degrades features, not the API. Irregular and missing reports are covered by the C11 unit tests, which keep missing evidence distinct from confirmed inactivity. |
+| Performance | See the measurement below. |
+
+### Performance measurement (synthetic, local)
+
+The disposable PostgreSQL 16 cluster used every migration through 038. The synthetic dataset had 22 tenants (11 under one reseller), 45,257 vehicles (largest tenant 5,000) and 4,400 drivers. The actual service functions were timed in 30 runs each on an Intel i5-1135G7 laptop with 8 logical CPUs.
+
+| Operation | p50 | p95 | Notes |
+|---|---|---|---|
+| Tenant search, 5,000-vehicle tenant (common term / registration fragment / no match) | 16 / 10 / 9 ms | 17 / 12 / 10 ms | 5 results per category |
+| Reseller search, 11 tenants (same terms) | 60 / 31 / 29 ms | 62 / 35 / 31 ms | |
+| Platform search, all 45,257 vehicles (same terms) | 137 / 92 / 90 ms | 143 / 100 / 95 ms | Linear scan; about 10% of the 1.5 s statement limit |
+| Import preview, 500 drivers | 9 ms | n/a | Single run |
+| Import execute, 500 drivers (one transaction per row, with audit) | 1,122 ms | n/a | About 446 rows/s; 500 succeeded |
+| Node process after the run | n/a | n/a | RSS 68 MB, heap 14 MB |
+
+No index change is needed at this scale. If platform search approaches the statement limit at larger scale, a `pg_trgm` index on the searched columns is the next step; it needs the extension on the host.
+
+These figures come from one local machine, loopback connections and default PostgreSQL settings, with synthetic data. They do not establish Traccar provider capacity or production hosting capacity. Provider-load measurement and capacity tests on the target host remain external requirements.
+
+## Autonomous directive, Batch F: deployment readiness (21 December 2026)
+
+Preparation only: no AWS, DNS, Cloudflare, Brevo or tracker action was taken, and the original AWS artifacts are unchanged.
+
+| Deliverable | Content |
+|---|---|
+| `deployment/DEPLOYMENT_READINESS.md` | Components, environment separation, configuration, secret management, build verification, migrations (own-transaction files, never `psql -1`), backup and recovery, deployment and rollback, service start and stop, health and readiness, logging and monitoring, troubleshooting, reverse proxy, trusted proxy and TLS (aligned with the reviewed tunnel template), checklist, readiness gates, white-label, email (separate Brevo account, PKR 0, corporate email unchanged), disaster recovery |
+| `backend/.env.example` | Every variable the backend reads, with placeholders |
+| `backend/src/scripts/check-production-config.js` | Validates a production environment file without printing values: errors stop deployment, warnings flag demonstration modes. Four unit tests, including a check that no message contains a configured value |
+| `GET /api/health/ready` | Database readiness within 2 s; 503 without detail; no-store. Liveness `GET /api/health` unchanged. Three unit tests |
+| `deployment/scripts/smoke-check.cjs` | Read-only post-deployment check: liveness, readiness, security headers, 401 on protected routes, JSON 404, SPA fallback, HTTPS redirect. 8/8 against the office backend (`--api-only`) |
+
+External deployment, provider and email verification remain pending (readiness gates in §15 of the readiness document).
