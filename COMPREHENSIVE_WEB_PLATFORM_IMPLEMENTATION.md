@@ -1068,3 +1068,26 @@ Expiry, revocation, PIN lockout, history and the minimal public projection were 
 | Chrome default and 21 scenarios (Batch C adds Platform vehicle details and Data Import report and retry) | Passed. Two failures under concurrent load (logout timing, branded activation) passed on rerun and do not involve changed code |
 
 Synthetic data only. No email sent, no AWS access, no customer data imported.
+## Autonomous directive, C7–C11 and Batch C engineering closure (20 December 2026)
+
+| Item | Outcome |
+|---|---|
+| C7 search (Decision 7) | Verified with no discrepancy. Each search category mirrors the read permission of the page it links to: GPS devices `vehicles:read`; subscriptions `billing:read`; SIMs for Business administrators and managers; users for Business administrators. Fixed projections, bound values, 5 results per category, 1.5 s statement limit. |
+| C8 icon catalog (migration 038) | 20 category keys: the 19 directive categories plus the general truck. Ten new original top-down icons (PKR 0), legible in Light and Dark. One shared server list (`vehicle-categories.js`) with keyword suggestions. Ten new category illustrations in the image catalog. The preflight detects the widened constraint. |
+| C9 diagnostics providers | `gps-diagnostics-providers.js` defines and validates the provider contract and resolves the configured provider. Captures keep their provider, and records come only from that provider. Only the simulated provider exists. |
+| C10 simulated commands | Additional HTTP tests: provider refusal, stale replay without resend, late device result, simultaneous requests (exactly one is accepted), and every manual-resolution negative (401, 400, 403, 404, 409). |
+| C11 | GPS-MOTION-01 irregular-reporting unit tests (late, duplicate, burst, silence, jitter, teleport, clock skew, invalid and antimeridian) passed without code changes. The geocoder finding was re-confirmed from local evidence only. Register rows reconciled: MIG-02 and VEH-ICON-01 implemented, acceptance pending; MIG-04, GPS-TRACE-01, VEH-IMMOB-01 and IMG-CATALOG-01 partial, with their external dependencies stated. |
+
+Batch C engineering is complete. Product Owner acceptance has not been given and is not claimed. Items that depend on physical trackers, a real diagnostics or command provider, licensed imagery or AWS access remain open, with the reason recorded in the register.
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Disposable PostgreSQL 16, Batch C HTTP integration (upgrade 024 → 038; C10 command cases; 20 seeded illustrations) | 16 passed, 0 failed |
+| Disposable PostgreSQL 16, Platform operations | 20 passed, 0 failed |
+| Backend unit (adds the diagnostics provider registry) | 60 passed |
+| Frontend unit (adds the icon catalog check and the irregular-motion cases) | 48 passed |
+| ESLint (`src`, `test`) and Vite build | Clean; built |
+| Chrome default flow against the new build | Passed |
+| Chrome scenarios (21, including SNA_BATCH_C with the renamed truck label) | All passed |
