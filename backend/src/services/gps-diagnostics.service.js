@@ -1,9 +1,11 @@
 // GPS-TRACE-01: authorized, bounded GPS diagnostic captures for Platform and Reseller administrators.
 // Scope comes from the operator actor (operator-actor.js): a capture is always for the tracker currently
-// installed on one vehicle of the actor's tenant. Only the mock provider exists; it is enabled outside
-// production, or explicitly with GPS_DIAGNOSTICS_PROVIDER=mock. No real packet capture is performed.
+// installed on one vehicle of the actor's tenant. Providers come from gps-diagnostics-providers.js (C9); only the
+// mock provider exists. It is used outside production, or explicitly with GPS_DIAGNOSTICS_PROVIDER=mock; "none"
+// disables diagnostics. No real packet capture is performed.
 const pool = require("../config/db");
-const mock = require("./gps-diagnostics-mock");
+// C9: providers are resolved through the registry; this service never depends on a specific provider.
+const { registry } = require("./gps-diagnostics-providers");
 
 const LIMITS = Object.freeze({ maxDurationMinutes: 30, minRecords: 10, maxRecords: 500, retentionDays: 7,
   recordIntervalSeconds: 5, maxActivePerOperator: 3, maxActiveTotal: 20, pageSize: 200 });
@@ -17,9 +19,8 @@ class DiagnosticsError extends Error { constructor(status, message) { super(mess
 const fail = (status, message) => { throw new DiagnosticsError(status, message); };
 
 function provider() {
-  const configured = process.env.GPS_DIAGNOSTICS_PROVIDER;
-  const enabled = configured === "mock" || (configured === undefined && process.env.NODE_ENV !== "production");
-  return enabled ? { name: "mock", simulated: true, available: true, label: "Simulated provider — synthetic data only" }
+  const active = registry.resolve();
+  return active ? { name: active.name, simulated: active.simulated, available: true, label: active.label }
     : { name: null, simulated: false, available: false, label: "No diagnostic provider is configured" };
 }
 
@@ -49,7 +50,7 @@ async function installedDevice(db, actor, vehicleId) {
 const captureFields = `c.id,c.vehicle_id,c.device_id,c.provider,c.protocol,c.reason,c.status,c.started_at,c.ends_at,c.max_records,
   c.record_count,c.finished_at,COALESCE(sp.full_name || ' (SNA Platform)', sr.full_name || ' (Service provider)') AS started_by`;
 const captureJoins = `LEFT JOIN platform_admins sp ON sp.id=c.started_by_platform LEFT JOIN reseller_admins sr ON sr.id=c.started_by_reseller`;
-const shape = row => ({ id: String(row.id), provider: row.provider, simulated: row.provider === "mock", protocol: row.protocol,
+const shape = row => ({ id: String(row.id), provider: row.provider, simulated: registry.get(row.provider)?.simulated ?? false, protocol: row.protocol,
   reason: row.reason, status: row.status, startedAt: row.started_at, endsAt: row.ends_at, finishedAt: row.finished_at,
   maxRecords: row.max_records, recordCount: row.record_count, startedBy: row.started_by });
 
@@ -60,7 +61,7 @@ async function overview(actor, vehicleId) {
     WHERE c.vehicle_id=$1 AND c.tenant_id=$2 ORDER BY c.started_at DESC LIMIT 20`, [vehicleId, actor.tenantId]);
   return { provider: provider(), dependencies: DEPENDENCIES, limits: LIMITS,
     device: vehicle.device_id && !vehicle.archived_at ? { id: String(vehicle.device_id), name: vehicle.device_name,
-      identifier: masked(vehicle.unique_identifier), protocol: mock.protocol } : null,
+      identifier: masked(vehicle.unique_identifier), protocol: registry.resolve()?.protocol ?? null } : null,
     captures: rows.map(shape) };
 }
 
@@ -69,7 +70,8 @@ function integer(value, min, max) {
 }
 
 async function start(actor, vehicleId, body) {
-  if (!provider().available) fail(503, "No diagnostic provider is configured.");
+  const active = registry.resolve();
+  if (!active) fail(503, "No diagnostic provider is configured.");
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).some(key => !["durationMinutes", "maxRecords", "reason"].includes(key))) fail(400, "Invalid capture request.");
   const duration = integer(body.durationMinutes, 1, LIMITS.maxDurationMinutes);
@@ -97,8 +99,8 @@ async function start(actor, vehicleId, body) {
     if (counts.total >= LIMITS.maxActiveTotal) fail(429, "The diagnostic capture limit has been reached. Try again later.");
     const { rows: [row] } = await client.query(`INSERT INTO gps_diagnostic_captures(tenant_id,vehicle_id,device_id,provider,protocol,reason,
         ends_at,max_records,started_by_platform,started_by_reseller)
-      VALUES($1,$2,$3,'mock',$4,$5,clock_timestamp()+make_interval(mins => $6),$7,$8,$9) RETURNING id`,
-    [actor.tenantId, vehicleId, vehicle.device_id, mock.protocol, reason, duration, maxRecords, platformId, resellerId]);
+      VALUES($1,$2,$3,$10,$4,$5,clock_timestamp()+make_interval(mins => $6),$7,$8,$9) RETURNING id`,
+    [actor.tenantId, vehicleId, vehicle.device_id, active.protocol, reason, duration, maxRecords, platformId, resellerId, active.name]);
     await audit(client, actor, "capture_started", row.id, { vehicleId: String(vehicleId), durationMinutes: duration, maxRecords, reason });
     await client.query("COMMIT");
     return await getCapture(actor, vehicleId, row.id);
@@ -135,18 +137,21 @@ async function materialize(captureId) {
     const { rows: [capture] } = await client.query(`SELECT c.*,d.unique_identifier FROM gps_diagnostic_captures c
       JOIN gps_devices d ON d.id=c.device_id WHERE c.id=$1 FOR UPDATE OF c`, [captureId]);
     const until = Math.min(Date.now(), new Date(capture.finished_at ?? capture.ends_at).getTime());
-    const due = Math.min(capture.max_records,
-      Math.max(0, Math.floor((until - new Date(capture.started_at).getTime()) / (LIMITS.recordIntervalSeconds * 1000)) + 1));
+    // Records always come from the provider that started the capture; if it is gone, nothing new is produced
+    // and the capture keeps the records it already has.
+    const source = registry.get(capture.provider);
+    const due = source ? Math.min(capture.max_records,
+      Math.max(0, Math.floor((until - new Date(capture.started_at).getTime()) / (LIMITS.recordIntervalSeconds * 1000)) + 1)) : capture.record_count;
     for (let seq = capture.record_count + 1; seq <= due; seq++) {
       const occurredAt = new Date(new Date(capture.started_at).getTime() + (seq - 1) * LIMITS.recordIntervalSeconds * 1000).toISOString();
-      const item = mock.record(capture, seq, occurredAt);
+      const item = source.record(capture, seq, occurredAt);
       const decoded = item.decoded ? JSON.parse(scrub(JSON.stringify(item.decoded), capture.unique_identifier)) : null;
       await client.query(`INSERT INTO gps_diagnostic_records(capture_id,seq,occurred_at,direction,kind,summary,payload_hex,payload_ascii,decoded,error)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10) ON CONFLICT DO NOTHING`,
       [captureId, seq, item.occurredAt, item.direction, item.kind, scrub(item.summary, capture.unique_identifier), item.payloadHex,
         scrub(item.payloadAscii, capture.unique_identifier), decoded && JSON.stringify(decoded), item.error]);
     }
-    const complete = capture.status === "active" && (due >= capture.max_records || Date.now() >= new Date(capture.ends_at).getTime());
+    const complete = capture.status === "active" && (due >= capture.max_records || Date.now() >= new Date(capture.ends_at).getTime() || !source);
     await client.query(`UPDATE gps_diagnostic_captures SET record_count=GREATEST(record_count,$2),
         status=CASE WHEN $3 THEN 'completed' ELSE status END,
         finished_at=CASE WHEN $3 THEN LEAST(ends_at,clock_timestamp()) ELSE finished_at END WHERE id=$1`, [captureId, due, complete]);
@@ -197,19 +202,21 @@ async function exportCapture(actor, vehicleId, captureId, format) {
   await audit(pool, actor, "capture_exported", capture.id, { format, records: rows.length });
   const data = rows.map(recordShape);
   const current = await getCapture(actor, vehicleId, captureId);
+  const notice = registry.get(current.provider)?.simulated === false ? "Diagnostic data. Identifiers are masked."
+    : `Synthetic diagnostic data from the ${current.provider} provider. Identifiers are masked.`;
   if (format === "json") {
-    return { type: "application/json", body: JSON.stringify({ notice: "Synthetic diagnostic data from the mock provider. Identifiers are masked.",
+    return { type: "application/json", body: JSON.stringify({ notice,
       capture: current, records: data }, null, 2) };
   }
   const header = ["seq", "occurredAt", "direction", "kind", "summary", "payloadHex", "payloadAscii", "decoded", "error"];
-  return { type: "text/csv", body: [`# Synthetic diagnostic data from the mock provider. Identifiers are masked. Capture ${current.id}.`,
+  return { type: "text/csv", body: [`# ${notice} Capture ${current.id}.`,
     header.join(","), ...data.map(row => header.map(key => csvCell(row[key])).join(","))].join("\r\n") };
 }
 
 async function unknownDevices(platformAuth) {
   if (!provider().available) return { provider: provider(), devices: [] };
   await audit(pool, { actor: "platform", adminId: platformAuth.adminId, tenantId: null }, "unknown_devices_viewed", null);
-  return { provider: provider(), dependencies: DEPENDENCIES, devices: mock.unknownDevices() };
+  return { provider: provider(), dependencies: DEPENDENCIES, devices: registry.resolve().unknownDevices() };
 }
 
 module.exports = { DiagnosticsError, LIMITS, provider, overview, start, records, stop, exportCapture, unknownDevices, purge, scrub };
