@@ -30,6 +30,10 @@ const app = express();
 
 app.disable("x-powered-by");
 
+// AWS-PUB-03: trust X-Forwarded-For only from the configured reverse proxies (off by default).
+const trustProxy = require("./config/trust-proxy").parseTrustProxy(process.env.TRUST_PROXY);
+if (trustProxy) app.set("trust proxy", trustProxy);
+
 // Security headers.
 app.use(helmet());
 
