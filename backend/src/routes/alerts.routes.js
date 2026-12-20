@@ -37,11 +37,18 @@ async function transaction(work) {
     db.release();
   }
 }
-const audit = (db, auth, action, target) => db.query(
-  "INSERT INTO alert_config_audit(tenant_id,actor_id,action,target_id) VALUES($1,$2,$3,$4)",
-  [auth.tenantId,auth.userId,action,target]);
+// PO Decision 4: a reseller acting for a customer has no customer user id. The customer's own audit keeps
+// the change (actor NULL) and reseller_audit attributes it to the reseller administrator.
+async function audit(db, auth, action, target) {
+  await db.query("INSERT INTO alert_config_audit(tenant_id,actor_id,action,target_id) VALUES($1,$2,$3,$4)",
+    [auth.tenantId,auth.userId??null,action,target]);
+  if (auth.reseller) await db.query(`INSERT INTO reseller_audit(reseller_id,reseller_admin_id,action,target_id,lifecycle_details)
+    VALUES($1,$2,$3,$4,$5::jsonb)`,[auth.reseller.resellerId,auth.reseller.id,"customer_alerts."+action,target,
+    JSON.stringify({tenantId:String(auth.tenantId)})]);
+}
 
-tenant.get("/settings", async (req,res) => {
+tenant.get("/settings", settings);
+async function settings(req,res) {
   const {tenantId,userId} = req.auth;
   const [fences,rules,vehicles,groups,pref] = await Promise.all([
     pool.query(`SELECT g.id,g.name,g.description,g.geometry,g.enabled,
@@ -53,12 +60,12 @@ tenant.get("/settings", async (req,res) => {
     pool.query("SELECT id,name,description,type,severity,enabled,in_app,email,cooldown,threshold,vehicle_id,group_id FROM alert_rules WHERE tenant_id=$1 ORDER BY id DESC LIMIT 500",[tenantId]),
     pool.query("SELECT id,name FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL ORDER BY name,id",[tenantId]),
     pool.query("SELECT id,name FROM vehicle_groups WHERE tenant_id=$1 ORDER BY name,id",[tenantId]),
-    pool.query("SELECT in_app,email FROM alert_preferences WHERE user_id=$1",[userId]),
+    userId ? pool.query("SELECT in_app,email FROM alert_preferences WHERE user_id=$1",[userId]) : {rows:[]},
   ]);
   res.json({fences:fences.rows,rules:rules.rows,vehicles:vehicles.rows,groups:groups.rows,
     inApp:pref.rows[0]?.in_app ?? true,email:pref.rows[0]?.email ?? false,
     smtpEnabled:smtpEnabled(),nativeGeofences:nativeEnabled()});
-});
+}
 tenant.put("/preferences",async (req,res) => {
   if (typeof req.body?.inApp !== "boolean" || typeof req.body?.email !== "boolean") return invalid(res);
   await transaction(async db => {
@@ -131,8 +138,9 @@ async function saveRule(req,res) {
 }
 tenant.post("/rules",write,saveRule);
 tenant.put("/rules/:id",write,saveRule);
+const removers={};
 for(const [path,table] of [["geofences","alert_geofences"],["rules","alert_rules"]]){
-  tenant.delete(`/${path}/:id`,write,async(req,res)=>{
+  removers[path]=async(req,res)=>{
     if(!id(req.params.id)) return invalid(res);
     const removed=await transaction(async db=>{
       const out=await db.query(`DELETE FROM ${table} WHERE tenant_id=$1 AND id=$2`,[req.auth.tenantId,req.params.id]);
@@ -141,7 +149,8 @@ for(const [path,table] of [["geofences","alert_geofences"],["rules","alert_rules
     });
     if(!removed) return missing(res);
     res.sendStatus(204);
-  });
+  };
+  tenant.delete(`/${path}/:id`,write,removers[path]);
 }
 function history(notifications){
   return async(req,res)=>{
@@ -230,7 +239,8 @@ async function openIncidents(tenantId, vehicleId) {
     .map(row=>presentIncident(row,incidents.currentCondition(row,now,workerAt))).sort(incidents.compareIncidents);
   return {items,limited:result.rows.length>OPEN_INCIDENT_LIMIT};
 }
-tenant.get("/incidents",async(req,res)=>{
+tenant.get("/incidents",listIncidents);
+async function listIncidents(req,res){
   const {state="open",vehicle,before}=req.query;
   if(!["open","resolved"].includes(state) || (vehicle!=null&&!id(vehicle)) || (before!=null&&(state!=="resolved"||!id(before)))) return invalid(res);
   res.set("Cache-Control","private, no-store");
@@ -243,14 +253,15 @@ tenant.get("/incidents",async(req,res)=>{
     ORDER BY i.id DESC LIMIT 31`,params);
   const items=rows.slice(0,30).map(row=>presentIncident(row));
   res.json({items,next:rows.length>30?items.at(-1).id:null});
-});
+}
 tenant.get("/incidents/attention",async(req,res)=>{
   if(Object.keys(req.query).length) return invalid(res);
   res.set("Cache-Control","private, no-store");
   const {items,limited}=await openIncidents(req.auth.tenantId);
   res.json({vehicles:incidents.attention(items),limited});
 });
-tenant.get("/incidents/:id/history",async(req,res)=>{
+tenant.get("/incidents/:id/history",incidentHistory);
+async function incidentHistory(req,res){
   if(!id(req.params.id)) return invalid(res);
   const found=await pool.query("SELECT 1 FROM alert_incidents WHERE tenant_id=$1 AND id=$2",[req.auth.tenantId,req.params.id]);
   if(!found.rowCount) return missing(res);
@@ -259,7 +270,7 @@ tenant.get("/incidents/:id/history",async(req,res)=>{
     WHERE a.tenant_id=$1 AND a.incident_id=$2 ORDER BY a.id`,[req.auth.tenantId,req.params.id]);
   res.json({rows:rows.map(row=>({id:String(row.id),action:row.action,evidenceAt:row.evidence_at,resolution:row.resolution,
     recordedAt:row.recorded_at,actor:row.actor_id==null?null:row.actor ?? "Former user"}))});
-});
+}
 // Acknowledgement records awareness only; the condition stays open until evidence clears it.
 tenant.post("/incidents/:id/acknowledge",write,async(req,res)=>{
   const revision=req.body?.revision;
@@ -320,4 +331,29 @@ platform.get("/",async(_req,res)=>{
     smtpEnabled:smtpEnabled(),workerEnabled:Boolean(process.env.ALERT_FORWARD_TOKEN?.length>=32)});
 });
 source.post("/",ingest);
-module.exports={tenant,platform,source};
+
+// PO Decision 4: a reseller reviews and maintains alerts and geofences of an assigned customer under its own
+// identity, mounted behind requireReseller at /api/reseller/customers/:tenantId/alerts. Validation, tenant-scoped
+// SQL and geofence sync are the customer's own; personal notification preferences are never touched.
+const operator = express.Router({mergeParams:true});
+operator.use(async (req,res,next) => {
+  if (!id(req.params.tenantId)) return invalid(res,"Invalid customer ID");
+  const {rows:[customer]} = await pool.query("SELECT id,status FROM tenants WHERE id=$1 AND reseller_id=$2",
+    [req.params.tenantId,req.resellerAuth.resellerId]);
+  if (!customer) return res.status(404).json({message:"Customer not found."});
+  if (req.method!=="GET" && customer.status!=="active") return res.status(409).json({message:"The customer account must be active."});
+  res.set("Cache-Control","private, no-store");
+  req.auth = {tenantId:String(customer.id),reseller:req.resellerAuth};
+  next();
+});
+operator.get("/settings",settings);
+operator.post("/geofences",saveFence);
+operator.put("/geofences/:id",saveFence);
+operator.post("/rules",saveRule);
+operator.put("/rules/:id",saveRule);
+operator.delete("/geofences/:id",removers.geofences);
+operator.delete("/rules/:id",removers.rules);
+operator.get("/history",history(false));
+operator.get("/incidents",listIncidents);
+operator.get("/incidents/:id/history",incidentHistory);
+module.exports={tenant,platform,source,operator};

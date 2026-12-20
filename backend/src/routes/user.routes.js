@@ -470,6 +470,22 @@ router.patch("/:id", authorize("users:write"), async (req, res) => {
       ]
     );
 
+    // A deactivated user cannot activate the account through an invitation that is still open.
+    if (nextIsActive === false) {
+      const { rows: open } = await client.query(
+        `UPDATE user_invitations SET used_at = NOW()
+         WHERE tenant_id = $1 AND user_id = $2 AND used_at IS NULL RETURNING id`,
+        [req.auth.tenantId, userId]
+      );
+      if (open.length) {
+        await client.query(
+          `UPDATE company_invitation_email SET status = 'cancelled', payload = NULL, updated_at = clock_timestamp()
+           WHERE invitation_id = ANY($1::bigint[]) AND status = 'pending'`,
+          [open.map((row) => row.id)]
+        );
+      }
+    }
+
     await client.query("COMMIT");
 
     return res.json(result.rows[0]);

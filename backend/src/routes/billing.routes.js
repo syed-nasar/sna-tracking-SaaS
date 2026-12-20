@@ -7,6 +7,7 @@ const catalog = require("../services/billing-catalog.service");
 const subs = require("../services/billing-subscriptions.service");
 const invoices = require("../services/billing-invoices.service");
 const reports = require("../services/billing-report.service");
+const tracking = require("../services/tracking-subscriptions.service");
 
 const platform = express.Router();
 platform.use(requirePlatformAuth);
@@ -21,7 +22,7 @@ const idempotent = (operation) => handle(async (req, res) => {
 platform.get("/tenants",reply((req) => reports.tenants(req.query)));
 platform.get("/report",reply((req) => reports.report(req.query)));
 platform.get("/history/:resource/:id",reply((req) => reports.history(
-  v.choice(["plan","subscription","invoice","license"])(req.params.resource),id(req),req.query
+  v.choice(["plan","subscription","invoice","license","tracking"])(req.params.resource),id(req),req.query
 )));
 platform.get("/plans",reply((req) => catalog.plans(req.query)));
 platform.post("/plans",reply((req) => catalog.savePlan(null,req.body,actor(req)),201));
@@ -41,6 +42,16 @@ platform.patch("/subscriptions/:id/schedule",reply((req) => subs.schedule(id(req
 platform.post("/subscriptions/:id/terms",reply((req) => subs.changeTerms(id(req),req.body,actor(req)),201));
 platform.post("/subscriptions/:id/invoices",idempotent((req) => invoices.generate(id(req),req.body,actor(req))));
 
+// PO Decision 1: explicit per-device GPS tracking subscriptions.
+platform.get("/tracking-subscriptions",reply((req) => tracking.list(req.query)));
+platform.post("/tracking-subscriptions",reply((req) => tracking.activate(req.body,actor(req)),201));
+platform.get("/tracking-subscriptions/eligible-devices",reply((req) => tracking.eligibleDevices(req.query)));
+platform.get("/tracking-subscriptions/vehicles",reply((req) => tracking.vehicles(req.query)));
+platform.get("/tracking-subscriptions/:id",reply((req) => tracking.detail(id(req))));
+platform.patch("/tracking-subscriptions/:id/status",reply((req) => tracking.changeStatus(id(req),req.body,actor(req))));
+platform.post("/tracking-subscriptions/:id/replacement",reply((req) => tracking.replaceDevice(id(req),req.body,actor(req))));
+platform.post("/tracking-subscriptions/:id/transfer",reply((req) => tracking.transferVehicle(id(req),req.body,actor(req))));
+
 platform.get("/invoices",reply((req) => invoices.invoiceList(req.query)));
 platform.post("/invoices",idempotent((req) => invoices.manualInvoice(req.body,actor(req))));
 platform.get("/invoices/:id",reply((req) => invoices.invoiceDetail(id(req))));
@@ -55,6 +66,8 @@ platform.post("/invoices/:id/payments/:paymentId/reverse",idempotent((req) =>
 const tenant = express.Router();
 tenant.use(requireAuth,authorize("billing:read"));
 tenant.get("/subscriptions",reply((req) => subs.subscriptionList(req.query,req.auth.tenantId)));
+tenant.get("/tracking-subscriptions",reply((req) => tracking.list(req.query,req.auth.tenantId)));
+tenant.get("/tracking-subscriptions/:id",reply((req) => tracking.detail(id(req),req.auth.tenantId)));
 tenant.get("/invoices",reply((req) => invoices.invoiceList(req.query,req.auth.tenantId)));
 tenant.get("/invoices/:id",reply((req) => invoices.invoiceDetail(id(req),req.auth.tenantId)));
 tenant.get("/invoices/:id/payments",reply((req) => invoices.paymentList(id(req),req.query,req.auth.tenantId)));

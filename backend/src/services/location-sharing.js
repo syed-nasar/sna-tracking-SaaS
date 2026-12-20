@@ -6,6 +6,7 @@ const { promisify } = require("node:util");
 const pool = require("../config/db");
 const traccarService = require("./traccar.service");
 const { scopedLatestPositions } = require("./vehicle-telemetry");
+const { kindOf, actorIds, actorName } = require("./operator-actor");
 
 const scryptAsync = promisify(scrypt);
 const MIN_MINUTES = 5;
@@ -15,6 +16,9 @@ const MAX_ACTIVE_PER_TENANT = 200;
 const PIN_ATTEMPTS = 5;
 const PIN_LOCK_MS = 15 * 60000;
 const ACCESS_MS = 30 * 60000;
+// FLT-32: a trip-bound link ends once live telemetry has shown the vehicle stopped for this long.
+const TRIP_END_MS = 5 * 60000;
+const STOPPED_KMH = 1;
 // Same freshness window as Live Tracking.
 const LIVE_MS = 120000;
 
@@ -55,8 +59,11 @@ function accessValid(share, access, now) {
   return id === String(share.id) && revision === String(share.revision) && Number(expires) > now;
 }
 
-// Tenant-side permission. Viewers never share. Managers share only under tenant policy.
+// Viewers never share; managers only under tenant policy. Tenant administrators (including Personal
+// customers for their own vehicles) and Platform or assigned Reseller administrators may. Operator scope
+// is resolved before the call by operatorForVehicle.
 async function canShare(db, auth) {
+  if (kindOf(auth) !== "tenant") return true;
   if (auth.role === "tenant_admin") return true;
   if (auth.role !== "manager") return false;
   const { rows: [tenant] } = await db.query("SELECT location_sharing_managers FROM tenants WHERE id=$1", [auth.tenantId]);
@@ -70,12 +77,13 @@ const present = (row, now = Date.now()) => ({
   id: String(row.id), vehicleId: String(row.vehicle_id), label: row.label, pinProtected: row.pin_hash != null,
   showSpeed: row.show_speed, showHeading: row.show_heading, createdAt: row.created_at, createdBy: row.created_by_name ?? null,
   expiresAt: row.expires_at, revokedAt: row.revoked_at, revokedBy: row.revoked_by_name ?? null,
-  status: row.revoked_at ? "revoked" : new Date(row.expires_at).getTime() <= now ? "expired" : "active",
+  endsWithTrip: row.ends_with_trip === true, tripEndedAt: row.trip_ended_at ?? null,
+  status: row.revoked_at ? "revoked" : row.trip_ended_at ? "ended" : new Date(row.expires_at).getTime() <= now ? "expired" : "active",
   viewCount: row.view_count, lastViewedAt: row.last_viewed_at, revision: row.revision,
 });
 
 function parseCreate(body) {
-  const keys = ["label", "durationMinutes", "pin", "showSpeed", "showHeading"];
+  const keys = ["label", "durationMinutes", "pin", "showSpeed", "showHeading", "endsWithTrip"];
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !keys.includes(key))) fail(400, "Invalid sharing details.");
   const label = typeof body.label === "string" ? body.label.trim() : "";
   if (label.length < 1 || label.length > 80) fail(400, "Enter a recipient-visible name of up to 80 characters.");
@@ -83,13 +91,17 @@ function parseCreate(body) {
     fail(400, "Choose a duration between 5 minutes and 7 days.");
   }
   if (body.pin != null && (typeof body.pin !== "string" || !/^\d{4,8}$/.test(body.pin))) fail(400, "A PIN must be 4 to 8 digits.");
-  for (const key of ["showSpeed", "showHeading"]) if (body[key] != null && typeof body[key] !== "boolean") fail(400, "Invalid sharing details.");
-  return { label, minutes: body.durationMinutes, pin: body.pin ?? null, showSpeed: body.showSpeed === true, showHeading: body.showHeading === true };
+  for (const key of ["showSpeed", "showHeading", "endsWithTrip"]) if (body[key] != null && typeof body[key] !== "boolean") fail(400, "Invalid sharing details.");
+  return { label, minutes: body.durationMinutes, pin: body.pin ?? null, showSpeed: body.showSpeed === true, showHeading: body.showHeading === true,
+    endsWithTrip: body.endsWithTrip === true };
 }
 
-const SHARE_COLUMNS = `s.*,c.full_name AS created_by_name,r.full_name AS revoked_by_name`;
-const SHARE_JOINS = `FROM location_shares s JOIN users c ON c.id=s.created_by
-  LEFT JOIN users r ON r.id=s.revoked_by`;
+const creator = actorName("c", "s", "created_by");
+const revoker = actorName("r", "s", "revoked_by");
+const SHARE_COLUMNS = `s.*,${creator.name} AS created_by_name,${revoker.name} AS revoked_by_name`;
+const SHARE_JOINS = `FROM location_shares s ${creator.joins} ${revoker.joins}`;
+const audit = (db, auth, shareId, action, detail = null) => db.query(`INSERT INTO location_share_audit(tenant_id,share_id,action,
+  actor_id,actor_platform,actor_reseller,detail) VALUES($1,$2,$3,$4,$5,$6,$7)`, [auth.tenantId, shareId, action, ...actorIds(auth), detail]);
 
 async function list(auth, vehicleId) {
   const { rows: [vehicle] } = await pool.query("SELECT id FROM vehicles WHERE id=$1 AND tenant_id=$2", [vehicleId, auth.tenantId]);
@@ -113,16 +125,17 @@ async function create(auth, vehicleId, body) {
     if (vehicle.archived_at) fail(409, "Archived vehicles cannot be shared.");
     const { rows: [counts] } = await client.query(`SELECT
         count(*) FILTER (WHERE vehicle_id=$2)::integer AS vehicle, count(*)::integer AS tenant
-      FROM location_shares WHERE tenant_id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp()`, [auth.tenantId, vehicleId]);
+      FROM location_shares WHERE tenant_id=$1 AND revoked_at IS NULL AND trip_ended_at IS NULL AND expires_at>clock_timestamp()`,
+    [auth.tenantId, vehicleId]);
     if (counts.vehicle >= MAX_ACTIVE_PER_VEHICLE) fail(409, "This vehicle already has the maximum of 10 active links. Revoke one first.");
     if (counts.tenant >= MAX_ACTIVE_PER_TENANT) fail(409, "Your account has reached its limit of active location links.");
     const token = randomBytes(32).toString("base64url");
     const { rows: [row] } = await client.query(`INSERT INTO location_shares(tenant_id,vehicle_id,token_hash,label,pin_hash,
-        show_speed,show_heading,created_by,expires_at)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp()+make_interval(mins=>$9)) RETURNING id`,
-    [auth.tenantId, vehicleId, digest(token), input.label, pinHash, input.showSpeed, input.showHeading, auth.userId, input.minutes]);
-    await client.query("INSERT INTO location_share_audit(tenant_id,share_id,action,actor_id) VALUES($1,$2,'created',$3)",
-      [auth.tenantId, row.id, auth.userId]);
+        show_speed,show_heading,created_by,created_by_platform,created_by_reseller,ends_with_trip,expires_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,clock_timestamp()+make_interval(mins=>$12)) RETURNING id`,
+    [auth.tenantId, vehicleId, digest(token), input.label, pinHash, input.showSpeed, input.showHeading, ...actorIds(auth),
+      input.endsWithTrip, input.minutes]);
+    await audit(client, auth, row.id, "created", input.endsWithTrip ? "ends with trip" : null);
     const { rows: [created] } = await client.query(`SELECT ${SHARE_COLUMNS} ${SHARE_JOINS} WHERE s.id=$1`, [row.id]);
     await client.query("COMMIT");
     // The token is returned once and is never stored or retrievable again.
@@ -138,14 +151,16 @@ async function revoke(auth, vehicleId, shareId) {
   try {
     await client.query("BEGIN");
     await requireShare(client, auth);
-    const { rows: [row] } = await client.query(`UPDATE location_shares SET revoked_at=clock_timestamp(),revoked_by=$4,revision=revision+1
-      WHERE id=$1 AND tenant_id=$2 AND vehicle_id=$3 AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING id`,
-    [shareId, auth.tenantId, vehicleId, auth.userId]);
+    const { rows: [row] } = await client.query(`UPDATE location_shares SET revoked_at=clock_timestamp(),revoked_by=$4,
+        revoked_by_platform=$5,revoked_by_reseller=$6,revision=revision+1
+      WHERE id=$1 AND tenant_id=$2 AND vehicle_id=$3 AND revoked_at IS NULL AND trip_ended_at IS NULL
+        AND expires_at>clock_timestamp() RETURNING id`,
+    [shareId, auth.tenantId, vehicleId, ...actorIds(auth)]);
     if (!row) {
       const { rowCount } = await client.query("SELECT 1 FROM location_shares WHERE id=$1 AND tenant_id=$2 AND vehicle_id=$3", [shareId, auth.tenantId, vehicleId]);
       fail(rowCount ? 409 : 404, rowCount ? "This link is no longer active." : "Location link not found.");
     }
-    await client.query("INSERT INTO location_share_audit(tenant_id,share_id,action,actor_id) VALUES($1,$2,'revoked',$3)", [auth.tenantId, shareId, auth.userId]);
+    await audit(client, auth, shareId, "revoked");
     const { rows: [updated] } = await client.query(`SELECT ${SHARE_COLUMNS} ${SHARE_JOINS} WHERE s.id=$1`, [shareId]);
     await client.query("COMMIT");
     return present(updated);
@@ -183,7 +198,7 @@ async function activeShare(token) {
     FROM location_shares s JOIN vehicles v ON (v.id,v.tenant_id)=(s.vehicle_id,s.tenant_id) JOIN tenants t ON t.id=s.tenant_id
     WHERE s.token_hash=$1`, [digest(token)]);
   if (!row) fail(404, "This location link is not valid.");
-  if (row.revoked_at || new Date(row.expires_at).getTime() <= Date.now() || row.archived_at || row.tenant_status !== "active") {
+  if (row.revoked_at || row.trip_ended_at || new Date(row.expires_at).getTime() <= Date.now() || row.archived_at || row.tenant_status !== "active") {
     fail(410, "This location link has expired or was revoked.");
   }
   return row;
@@ -213,7 +228,8 @@ async function unlock(body) {
 
 // The only recipient-visible projection. Never add identifiers, SIM, driver, history or controls.
 function project(share, position, now) {
-  const base = { label: share.label, expiresAt: share.expires_at, serverTime: new Date(now).toISOString() };
+  const base = { label: share.label, expiresAt: share.expires_at, serverTime: new Date(now).toISOString(),
+    ...(share.ends_with_trip && { endsWithTrip: true }) };
   if (!position) return { ...base, positionStatus: "unavailable", position: null };
   const fix = Date.parse(position.fixTime);
   const live = now - fix <= LIVE_MS;
@@ -243,8 +259,33 @@ async function view(body) {
   // Recheck after provider I/O so a revocation during the read is honoured.
   const current = await activeShare(body.token);
   if (current.revision !== share.revision) fail(410, "This location link has expired or was revoked.");
+  if (share.ends_with_trip) await evaluateTripEnd(share, position, now);
   await pool.query("UPDATE location_shares SET view_count=view_count+1,last_viewed_at=clock_timestamp() WHERE id=$1", [share.id]);
   return project(share, position, now);
 }
 
-module.exports = { SharingError, MAX_MINUTES, list, create, revoke, policy, setPolicy, unlock, view, project, canShare };
+// FLT-32. Only a live fix can move a trip-bound link toward ending: stale or missing telemetry never ends
+// it early, and the absolute expiry always applies. A stop is measured from the first observed stopped fix,
+// so the link may end later than the actual stop, never earlier.
+function tripState(position, now) {
+  if (!position || !(now - Date.parse(position.fixTime) <= LIVE_MS) || !Number.isFinite(position.speed)) return "unknown";
+  return position.speed * 1.852 > STOPPED_KMH || position.attributes?.motion === true ? "moving" : "stopped";
+}
+async function evaluateTripEnd(share, position, now) {
+  const state = tripState(position, now);
+  if (state === "moving") {
+    await pool.query("UPDATE location_shares SET trip_stopped_since=NULL WHERE id=$1 AND trip_stopped_since IS NOT NULL", [share.id]);
+  } else if (state === "stopped") {
+    const { rows: [row] } = await pool.query(`UPDATE location_shares SET trip_stopped_since=COALESCE(trip_stopped_since,$2)
+      WHERE id=$1 RETURNING trip_stopped_since`, [share.id, new Date(Date.parse(position.fixTime)).toISOString()]);
+    if (now - new Date(row.trip_stopped_since).getTime() >= TRIP_END_MS) {
+      const { rowCount } = await pool.query(`UPDATE location_shares SET trip_ended_at=clock_timestamp(),revision=revision+1
+        WHERE id=$1 AND trip_ended_at IS NULL`, [share.id]);
+      if (rowCount) await pool.query("INSERT INTO location_share_audit(tenant_id,share_id,action,detail) VALUES($1,$2,'trip_ended',$3)",
+        [share.tenant_id, share.id, "Vehicle stopped for 5 minutes on live telemetry"]);
+      fail(410, "The shared trip has ended, so this location link has expired.");
+    }
+  }
+}
+
+module.exports = { SharingError, MAX_MINUTES, TRIP_END_MS, list, create, revoke, policy, setPolicy, unlock, view, project, canShare, tripState };

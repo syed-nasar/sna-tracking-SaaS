@@ -1,6 +1,7 @@
 const b = require("./billing-common");
 const { createHash } = require("node:crypto");
 const subscriptions = require("./billing-subscriptions.service");
+const tracking = require("./tracking-subscriptions.service");
 const { pool, v, fail, transaction, audit } = b;
 
 const kinds = ["hardware_sale","hardware_rental","connectivity","discount","tax","adjustment"];
@@ -155,29 +156,28 @@ async function generate(id, body, admin, source = "manual") {
         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,currency`,
       [tenant.id,id,periodStart,periodEnd,snapshot,terms.currency,admin]
     );
-    const { rows: installed } = await client.query(
-      `SELECT d.id FROM gps_devices d JOIN vehicles v
-       ON (v.traccar_device_id,v.tenant_id)=(d.traccar_device_id,d.tenant_id)
-       WHERE d.tenant_id=$1 AND d.lifecycle_status='installed' ORDER BY d.id FOR SHARE OF d`, [tenant.id]
-    );
+    // PO Decision 1: only explicit, active GPS tracking subscriptions are billable. Installation, spare
+    // inventory and vehicle archival do not change this. A device already billed for an overlapping period
+    // (for example after a cross-customer move) is not billed twice.
+    const active = await tracking.billable(client, tenant.id, periodStart, periodEnd);
     const claims = await client.query(
-      `INSERT INTO billing_device_snapshots (invoice_id,device_id,starts_on,ends_on)
-       SELECT $1,id,$2,$3 FROM unnest($4::bigint[]) AS devices(id) ORDER BY id
+      `INSERT INTO billing_device_snapshots (invoice_id,device_id,starts_on,ends_on,tracking_subscription_id)
+       SELECT $1,device_id,$2,$3,subscription_id FROM unnest($4::bigint[],$5::bigint[]) AS s(device_id,subscription_id) ORDER BY device_id
        ON CONFLICT DO NOTHING RETURNING device_id`,
-      [invoice.id,periodStart,periodEnd,installed.map((row) => row.id)]
+      [invoice.id,periodStart,periodEnd,active.map((row) => row.device_id),active.map((row) => row.id)]
     );
     const excess = Math.max(0,claims.rowCount - terms.included_devices);
     await addLines(client, invoice, [
       { kind:"saas_base",description:`${terms.plan_name.slice(0,150)} subscription`,quantity:1,unitPrice:terms.effective_base },
-      ...(excess ? [{ kind:"saas_excess",description:"Additional installed GPS devices",quantity:excess,unitPrice:terms.effective_excess }] : []),
+      ...(excess ? [{ kind:"saas_excess",description:"Additional active GPS tracking subscriptions",quantity:excess,unitPrice:terms.effective_excess }] : []),
     ]);
     await client.query(
       "UPDATE billing_subscriptions SET next_bill_on=$2,status=CASE WHEN status='trialing' THEN 'active' ELSE status END WHERE id=$1",
       [id,periodEnd]
     );
     await audit(client, admin,tenant.id,"invoice",invoice.id,"subscription_draft_generated",{
-      subscriptionId:id,periodStart,periodEnd,planVersionId:terms.id,source,installed:installed.length,
-      billedDevices:claims.rowCount,excessDevices:excess,alreadyClaimed:installed.length-claims.rowCount,
+      subscriptionId:id,periodStart,periodEnd,planVersionId:terms.id,source,activeTrackingSubscriptions:active.length,
+      billedDevices:claims.rowCount,excessDevices:excess,alreadyClaimed:active.length-claims.rowCount,
     });
     return { id:invoice.id,replayed:false };
   });

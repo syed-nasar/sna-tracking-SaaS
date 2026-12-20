@@ -91,8 +91,11 @@ const historyQueries = {
     a.notes, a.created_at AS "createdAt", a.recorded_by AS "actorId", p.full_name AS "actorName"
     FROM sim_plan_periods a JOIN platform_admins p ON p.id=a.recorded_by`,
   audit: `SELECT a.id, a.action, a.details, a.reason, a.created_at AS "createdAt",
-    a.platform_admin_id AS "actorId", p.full_name AS "actorName"
-    FROM sim_audit_events a JOIN platform_admins p ON p.id=a.platform_admin_id`,
+    COALESCE(a.platform_admin_id, a.reseller_admin_id, a.tenant_user_id) AS "actorId",
+    CASE WHEN a.platform_admin_id IS NOT NULL THEN 'platform' WHEN a.reseller_admin_id IS NOT NULL THEN 'reseller' ELSE 'tenant' END AS "actorType",
+    COALESCE(p.full_name, r.full_name || ' (Service provider)', u.full_name || ' (Customer)') AS "actorName"
+    FROM sim_audit_events a LEFT JOIN platform_admins p ON p.id=a.platform_admin_id
+    LEFT JOIN reseller_admins r ON r.id=a.reseller_admin_id LEFT JOIN users u ON u.id=a.tenant_user_id`,
 };
 
 async function history(simId, kind, query) {

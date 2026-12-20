@@ -252,8 +252,10 @@ async function setInstallation(options) {
   return transaction(client => setInstallationInTransaction(client,options));
 }
 
-async function archiveVehicle(tenantId,vehicleId,actor) {
+async function archiveVehicle(tenantId,vehicleId,actor,before) {
   return transaction(async client => {
+    // An operator revalidates its own session and scope first, in the same transaction.
+    if (before) await before(client);
     await lockTrackingCapacity(client,tenantId);
     await setInstallationInTransaction(client,{tenantId,vehicleId,traccarDeviceId:null,actor,completionReason:"vehicle_archived"});
     await client.query("UPDATE vehicles SET archived_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",[tenantId,vehicleId]);

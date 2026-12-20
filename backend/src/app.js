@@ -65,6 +65,9 @@ app.use("/api/platform/tenants", platformTenantRoutes);
 app.use("/api/platform/devices", platformDeviceRoutes);
 app.use("/api/platform/ops", platformOperationsRoutes);
 app.use("/api/platform/connectivity", connectivityRoutes.platform);
+app.use("/api/platform/diagnostics", require("./routes/gps-diagnostics.routes"));
+app.use("/api/platform/image-catalog", require("./routes/image-catalog.routes"));
+app.use("/api/platform/imports", require("./routes/vehicle-import.routes").platform);
 app.use("/api/platform/billing", billingRoutes.platform);
 
 // Vehicle image routes are mounted before
@@ -79,6 +82,19 @@ app.use("/api/vehicle-security", vehicleCommandRoutes.security);
 app.use("/api/vehicles", vehicleRoutes);
 app.use("/api/reports", vehicleReports);
 app.use("/api/platform/resellers", resellerRoutes.platform);
+// Decision 4: operator vehicle actions under the operator's own identity (before the general reseller router).
+const operatorVehicleRoutes = require("./routes/operator-vehicles.routes");
+app.use("/api/platform/vehicles", operatorVehicleRoutes.platform);
+app.use("/api/reseller/vehicles", operatorVehicleRoutes.reseller);
+app.use("/api/reseller/sims", connectivityRoutes.reseller);
+// Decision 7: role-based global search for reseller and customer workspaces.
+const workspaceSearchRoutes = require("./routes/workspace-search.routes");
+app.use("/api/reseller/search", workspaceSearchRoutes.reseller);
+// Decision 4: drivers, groups and vehicle fleet details for the reseller's Business customers.
+app.use("/api/reseller/customers/:tenantId/fleet", require("./routes/fleet.routes").reseller);
+// Decision 6: vehicle import for the reseller's own customers.
+app.use("/api/reseller/imports", require("./routes/vehicle-import.routes").reseller);
+app.use("/api/search", workspaceSearchRoutes.tenant);
 app.use("/api/reseller", resellerRoutes.reseller);
 app.use("/api/brands", resellerRoutes.publicApi);
 app.use("/api/tenant-brand", resellerRoutes.tenant);

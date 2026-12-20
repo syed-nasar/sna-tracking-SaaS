@@ -7,6 +7,7 @@ const catalog = require("../services/connectivity-catalog.service");
 const sims = require("../services/sim-inventory.service");
 const assignments = require("../services/sim-assignment.service");
 const periods = require("../services/sim-period.service");
+const R = require("../services/resellers");
 
 const platform = express.Router();
 platform.use(requirePlatformAuth);
@@ -46,7 +47,27 @@ for (const kind of ["assignments", "periods", "audit"]) {
 const tenant = express.Router();
 tenant.use(requireAuth, requireSimRead);
 tenant.get("/", v.handle(async (req, res) => res.json(await sims.tenantConnectivity(req.auth.tenantId))));
+tenant.get("/vehicles/:vehicleId", v.handle(async (req, res) =>
+  res.json(await sims.vehicleConnectivity(req.auth.tenantId, v.id(req.params.vehicleId)))));
 tenant.get("/:deviceId", v.handle(async (req, res) =>
   res.json(await sims.tenantConnectivity(req.auth.tenantId, v.id(req.params.deviceId)))));
 
-module.exports = { platform, tenant };
+// PO Decision 3: Business administrators edit descriptive SIM details of their own devices; managers stay read-only.
+const tenantScope = (req) => ({ kind: "tenant", tenantId: req.auth.tenantId, userId: req.auth.userId });
+tenant.patch("/sims/:simId", v.handle(async (req, res) => {
+  if (req.auth.role !== "tenant_admin" || req.auth.customerType !== "business") {
+    return res.status(403).json({ message: "Only a company administrator can edit SIM details." });
+  }
+  res.json(await sims.updateCustomerDetails(tenantScope(req), v.id(req.params.simId), req.body));
+}));
+
+// Resellers: SIMs on devices of assigned customers and in the reseller's own stock, under their own identity.
+const reseller = express.Router();
+reseller.use(R.requireReseller);
+const resellerScope = (req) => ({ kind: "reseller", resellerId: req.resellerAuth.resellerId, adminId: req.resellerAuth.id });
+reseller.get("/", v.handle(async (req, res) => res.json(await sims.scopedSims(resellerScope(req), req.query))));
+reseller.get("/:id", v.handle(async (req, res) => res.json(await sims.scopedSim(resellerScope(req), v.id(req.params.id)))));
+reseller.patch("/:id", v.handle(async (req, res) =>
+  res.json(await sims.updateCustomerDetails(resellerScope(req), v.id(req.params.id), req.body))));
+
+module.exports = { platform, tenant, reseller };

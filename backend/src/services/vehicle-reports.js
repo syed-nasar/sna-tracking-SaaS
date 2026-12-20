@@ -80,6 +80,7 @@ function point(raw, window, deviceId) {
       !validProviderFix(raw)) return null;
   return {id:String(raw.id),at,latitude:raw.latitude,longitude:raw.longitude,
     speed:numeric(raw.speed)?raw.speed*1.852:null,
+    course:Number.isFinite(raw.course)&&raw.course>=0&&raw.course<360?raw.course:null,
     ignition:typeof raw.attributes?.ignition==="boolean"?raw.attributes.ignition:null};
 }
 
@@ -92,7 +93,7 @@ function distance(a,b) {
 function routeSample(points) {
   const max=1000;
   const sampled=points.length<=max?points:Array.from({length:max},(_,i)=>points[Math.floor(i*(points.length-1)/(max-1))]);
-  return {points:sampled.map(p=>({latitude:p.latitude,longitude:p.longitude,time:iso(p.at),speed:p.speed,segment:p.segment})),
+  return {points:sampled.map(p=>({latitude:p.latitude,longitude:p.longitude,time:iso(p.at),speed:p.speed,course:p.course??null,segment:p.segment})),
     sampled:sampled.length<points.length,pointCount:points.length};
 }
 function lowerBound(points,target) {

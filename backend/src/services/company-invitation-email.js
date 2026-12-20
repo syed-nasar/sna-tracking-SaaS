@@ -105,12 +105,12 @@ async function runInvitationDelivery(mail) {
       SELECT invitation_id FROM company_invitation_email WHERE status='pending' AND available_at<=clock_timestamp()
       ORDER BY available_at,invitation_id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING d.*`);
   if (!job) return;
-  const {rows:[recipient]} = await pool.query(`SELECT u.email,u.full_name,t.name,i.expires_at,i.token_hash,
+  const {rows:[recipient]} = await pool.query(`SELECT u.email,u.full_name,u.role,t.name,i.expires_at,i.token_hash,
     r.id AS reseller_id,r.slug AS brand_slug,r.display_name AS brand_name,r.support_email
     FROM user_invitations i JOIN tenants t ON t.id=i.tenant_id JOIN users u ON u.id=i.user_id AND u.tenant_id=t.id
     LEFT JOIN resellers r ON r.id=t.reseller_id
     WHERE i.id=$1 AND i.used_at IS NULL AND i.expires_at>clock_timestamp() AND NOT u.is_active
-      AND u.role='tenant_admin' AND t.status='active' AND (t.customer_type='business' OR r.id IS NOT NULL)`,[job.invitation_id]);
+      AND u.role IN ('tenant_admin','manager','viewer') AND t.status='active' AND (t.customer_type='business' OR r.id IS NOT NULL)`,[job.invitation_id]);
   let status = "cancelled";
   if (recipient && /^[^\s,@<>]+@[^\s,@<>]+$/.test(recipient.email)) {
     try {
@@ -121,7 +121,7 @@ async function runInvitationDelivery(mail) {
         to:recipient.email,
         messageId:`<company-invitation-${job.invitation_id}@sna-fleet.local>`,
         subject:`Activate your ${recipient.brand_name||"SNA Fleet Management"} account`,
-        text:`Hello ${recipient.full_name},\n\nYou have been invited to administer ${recipient.name} in ${recipient.brand_name||"SNA Fleet Management"}. Open the link and choose a password to activate your account.\n\n${activationLink(token,recipient.brand_slug)}\n\nThis one-time invitation expires at ${recipient.expires_at.toISOString()} (UTC).\n${recipient.support_email?`Support: ${recipient.support_email}\\n`:""}`,
+        text:`Hello ${recipient.full_name},\n\nYou have been invited to ${recipient.role==="tenant_admin"?"administer":"access"} ${recipient.name} in ${recipient.brand_name||"SNA Fleet Management"}. Open the link and choose a password to activate your account.\n\n${activationLink(token,recipient.brand_slug)}\n\nThis one-time invitation expires at ${recipient.expires_at.toISOString()} (UTC).\n${recipient.support_email?`Support: ${recipient.support_email}\\n`:""}`,
       },activationLink(token,recipient.brand_slug));
       status = "sent";
     } catch(error) {

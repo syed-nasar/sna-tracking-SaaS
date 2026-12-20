@@ -6,11 +6,16 @@
 //
 // Lifecycle: requested -> rejected | sent -> acknowledged -> confirmed | failed | unknown.
 // Submission or provider acknowledgement is never reported as confirmed physical execution.
+// A manual resolution records a physical state verified outside the system; it never rewrites the status.
+//
+// Actors: tenant users, and (Decision 4) SNA Platform or assigned Reseller administrators acting under
+// their own identity, only while the customer has given provider consent.
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const bcrypt = require("bcryptjs");
 const pool = require("../config/db");
 const traccarService = require("./traccar.service");
 const { scopedLatestPositions, providerTime } = require("./vehicle-telemetry");
+const { kindOf, actorIds, actorName } = require("./operator-actor");
 
 const FRESH_MS = 120000;
 const STATIONARY_KMH = 1;
@@ -19,6 +24,10 @@ const REAUTH_MS = 5 * 60000;
 const OUTCOME_TIMEOUT_MS = 120000;
 const COMMANDS = ["immobilize", "mobilize"];
 const IN_PROGRESS = ["requested", "sent", "acknowledged"];
+const RESOLUTIONS = ["verified_immobilized", "verified_mobile"];
+// Customer administrators are told about every command outcome. Delivery is simulated only.
+const NOTIFY = ["requested", "rejected", "acknowledged", "confirmed", "failed", "unknown", "manually_resolved"];
+const CHANNELS = ["in_app", "email"];
 
 class CommandError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; }
@@ -36,32 +45,56 @@ function key(label) {
   return createHmac("sha256", secret).update(label).digest();
 }
 
-// Recent secure reauthentication: a five-minute proof bound to the user and token version.
+// The reauthentication subject distinguishes tenant users (u), platform admins (p) and reseller admins (r).
+const subject = auth => ({ tenant: `u${auth.userId}`, platform: `p${auth.adminId}`, reseller: `r${auth.adminId}` })[kindOf(auth)];
+const version = auth => Number.isSafeInteger(auth.tokenVersion) ? auth.tokenVersion : 0;
+
+async function credentials(auth) {
+  const kind = kindOf(auth);
+  if (kind === "platform") {
+    const { rows: [admin] } = await pool.query("SELECT password_hash,is_active AS active FROM platform_admins WHERE id=$1", [auth.adminId]);
+    return admin;
+  }
+  if (kind === "reseller") {
+    const { rows: [admin] } = await pool.query(`SELECT a.password_hash,a.token_version,a.enabled AND r.status='active' AS active
+      FROM reseller_admins a JOIN resellers r ON r.id=a.reseller_id WHERE a.id=$1 AND a.reseller_id=$2`, [auth.adminId, auth.resellerId]);
+    return admin && { ...admin, active: admin.active && admin.token_version === auth.tokenVersion };
+  }
+  const { rows: [user] } = await pool.query("SELECT password_hash,token_version,is_active FROM users WHERE id=$1 AND tenant_id=$2",
+    [auth.userId, auth.tenantId]);
+  return user && { ...user, active: user.is_active && user.token_version === auth.tokenVersion };
+}
+
+// Recent secure reauthentication: a five-minute proof bound to the person and session version.
 async function reauthenticate(auth, body) {
   if (!body || typeof body !== "object" || Object.keys(body).length !== 1 || typeof body.password !== "string" ||
       body.password.length < 1 || body.password.length > 200) fail(400, "Enter your password.");
-  const { rows: [user] } = await pool.query("SELECT password_hash,token_version,is_active FROM users WHERE id=$1 AND tenant_id=$2",
-    [auth.userId, auth.tenantId]);
-  const valid = user?.is_active && user.token_version === auth.tokenVersion && await bcrypt.compare(body.password, user.password_hash);
+  const person = await credentials(auth);
+  const valid = person?.active && typeof person.password_hash === "string" && await bcrypt.compare(body.password, person.password_hash);
   if (!valid) fail(401, "The password is incorrect.");
   const expires = Date.now() + REAUTH_MS;
-  const payload = `${auth.userId}.${auth.tokenVersion}.${expires}`;
-  return { proof: `${Buffer.from(payload).toString("base64url")}.${createHmac("sha256", key("sna-reauth-v1")).update(payload).digest("base64url")}`,
+  const payload = `${subject(auth)}.${version(auth)}.${expires}`;
+  return { proof: `${Buffer.from(payload).toString("base64url")}.${createHmac("sha256", key("sna-reauth-v2")).update(payload).digest("base64url")}`,
     expiresAt: new Date(expires).toISOString() };
 }
 function reauthenticated(auth, proof, now = Date.now()) {
   if (typeof proof !== "string" || proof.length > 300 || !/^[\w-]+\.[\w-]+$/.test(proof)) return false;
   const [encoded, signature] = proof.split(".");
   const payload = Buffer.from(encoded, "base64url").toString("utf8");
-  const expected = createHmac("sha256", key("sna-reauth-v1")).update(payload).digest();
+  const expected = createHmac("sha256", key("sna-reauth-v2")).update(payload).digest();
   const given = Buffer.from(signature, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return false;
-  const [user, version, expires] = payload.split(".");
-  return user === String(auth.userId) && Number(version) === auth.tokenVersion && Number(expires) > now;
+  const [who, issued, expires] = payload.split(".");
+  return who === subject(auth) && Number(issued) === version(auth) && Number(expires) > now;
 }
 
 // 9A permissions. Viewers never; managers only with an explicit grant; administrators of their own tenant.
+// Operators only while the customer has consented to provider commands.
 async function permission(db, auth) {
+  if (kindOf(auth) !== "tenant") {
+    const { rows: [tenant] } = await db.query("SELECT provider_vehicle_commands FROM tenants WHERE id=$1", [auth.tenantId]);
+    return tenant?.provider_vehicle_commands ? { allowed: true, reason: null } : { allowed: false, reason: "customer_consent_required" };
+  }
   if (auth.role === "tenant_admin") return { allowed: true, reason: null };
   if (auth.role !== "manager") return { allowed: false, reason: "role_prohibited" };
   const { rows: [user] } = await db.query("SELECT vehicle_command_permission FROM users WHERE id=$1 AND tenant_id=$2", [auth.userId, auth.tenantId]);
@@ -85,18 +118,42 @@ function safetyCheck(command, { compatible, device, position, now }) {
   return null;
 }
 
+const requester = actorName("q", "c", "requested_by");
+const resolver = actorName("z", "c", "resolved_by");
+const COMMAND_SELECT = `SELECT c.*,${requester.name} AS requested_by_name,${resolver.name} AS resolved_by_name
+  FROM vehicle_commands c ${requester.joins} ${resolver.joins}`;
+
 const present = (row, now = Date.now()) => {
   // Explicit uncertainty: an unconfirmed command past its window is shown as unknown, not as in progress.
   const expired = IN_PROGRESS.includes(row.status) && now - new Date(row.requested_at).getTime() > OUTCOME_TIMEOUT_MS;
-  return { id: String(row.id), vehicleId: String(row.vehicle_id), command: row.command, status: expired ? "unknown" : row.status,
+  const status = expired ? "unknown" : row.status;
+  return { id: String(row.id), vehicleId: String(row.vehicle_id), command: row.command, status,
     rejectionReason: row.rejection_reason, provider: row.provider, requestedBy: row.requested_by_name ?? null,
+    requestedByProvider: row.requested_by == null,
     requestedAt: row.requested_at, sentAt: row.sent_at, acknowledgedAt: row.acknowledged_at, completedAt: row.completed_at,
-    detail: row.detail, physicalExecutionConfirmed: row.status === "confirmed", simulated: row.provider === "simulated" };
+    detail: row.detail, physicalExecutionConfirmed: row.status === "confirmed", simulated: row.provider === "simulated",
+    resolution: row.resolution ? { state: row.resolution, evidence: row.resolution_evidence, resolvedAt: row.resolved_at,
+      resolvedBy: row.resolved_by_name ?? null } : null,
+    resolvable: !row.resolution && ["failed", "unknown"].includes(status) };
 };
 
-async function event(db, row, name, actorId, detail = null) {
-  await db.query(`INSERT INTO vehicle_command_events(tenant_id,command_id,event,actor_id,detail) VALUES($1,$2,$3,$4,$5)`,
-    [row.tenant_id, row.id, name, actorId, detail]);
+async function event(db, row, name, auth, detail = null) {
+  await db.query(`INSERT INTO vehicle_command_events(tenant_id,command_id,event,actor_id,actor_platform,actor_reseller,detail)
+    VALUES($1,$2,$3,$4,$5,$6,$7)`, [row.tenant_id, row.id, name, ...(auth ? actorIds(auth) : [null, null, null]), detail]);
+  if (NOTIFY.includes(name)) await notify(db, row, name);
+}
+
+// Simulated notification outbox: one in-app and one email record per active customer administrator.
+// Nothing is sent; a real channel requires separate authorization.
+async function notify(db, row, name) {
+  const { rowCount } = await db.query(`INSERT INTO vehicle_command_notifications(tenant_id,command_id,recipient_user_id,event,channel)
+    SELECT $1,$2,u.id,$3,ch FROM users u CROSS JOIN unnest($4::text[]) ch
+    WHERE u.tenant_id=$1 AND u.role='tenant_admin' AND u.is_active
+    ON CONFLICT DO NOTHING`, [row.tenant_id, row.id, name, CHANNELS]);
+  if (rowCount) {
+    await db.query(`INSERT INTO vehicle_command_events(tenant_id,command_id,event,detail) VALUES($1,$2,'notification_recorded',$3)`,
+      [row.tenant_id, row.id, `${name}: ${rowCount} simulated notification(s)`]);
+  }
 }
 
 // Marks unconfirmed commands past their window as unknown, so later requests are not blocked indefinitely.
@@ -122,11 +179,10 @@ async function vehicleContext(db, auth, vehicleId, lock = false) {
 async function list(auth, vehicleId) {
   await expireUnconfirmed(pool, auth.tenantId, vehicleId);
   const vehicle = await vehicleContext(pool, auth, vehicleId);
-  const { rows } = await pool.query(`SELECT c.*,u.full_name AS requested_by_name FROM vehicle_commands c
-    JOIN users u ON u.id=c.requested_by WHERE c.tenant_id=$1 AND c.vehicle_id=$2 ORDER BY c.requested_at DESC,c.id DESC LIMIT 30`,
-  [auth.tenantId, vehicleId]);
+  const { rows } = await pool.query(`${COMMAND_SELECT} WHERE c.tenant_id=$1 AND c.vehicle_id=$2
+    ORDER BY c.requested_at DESC,c.id DESC LIMIT 30`, [auth.tenantId, vehicleId]);
   const now = Date.now();
-  return { mode: mode(), permission: await permission(pool, auth),
+  return { mode: mode(), permission: await permission(pool, auth), actor: kindOf(auth),
     compatibility: { verified: Boolean(vehicle.traccar_device_id && vehicle.gps_installed_at && vehicle.immobilizer_verified_at) },
     items: rows.map(row => present(row, now)) };
 }
@@ -138,6 +194,12 @@ async function simulatedSend() {
   return { accepted: simulator.nextOutcome !== "rejected", reference: `sim-${Date.now().toString(36)}` };
 }
 
+const sameActor = (row, auth) => {
+  const [user, platform, reseller] = actorIds(auth);
+  return String(row.requested_by ?? "") === String(user ?? "") && String(row.requested_by_platform ?? "") === String(platform ?? "") &&
+    String(row.requested_by_reseller ?? "") === String(reseller ?? "");
+};
+
 async function request(auth, vehicleId, body, headers) {
   if (mode() === "disabled") fail(503, "Remote vehicle commands are not enabled.");
   if (!body || typeof body !== "object" || Object.keys(body).some(k => !["command", "confirmed"].includes(k)) ||
@@ -148,15 +210,18 @@ async function request(auth, vehicleId, body, headers) {
   }
   if (!reauthenticated(auth, headers.reauth)) fail(401, "Confirm your password again to send this command.", { reauthenticationRequired: true });
   // A repeated request with the same identifier returns the original command and never resends.
-  const existing = await pool.query(`SELECT c.*,u.full_name AS requested_by_name FROM vehicle_commands c JOIN users u ON u.id=c.requested_by
-    WHERE c.tenant_id=$1 AND c.idempotency_key=$2`, [auth.tenantId, idempotency]);
+  const existing = await pool.query(`${COMMAND_SELECT} WHERE c.tenant_id=$1 AND c.idempotency_key=$2`, [auth.tenantId, idempotency]);
   if (existing.rows[0]) {
     if (String(existing.rows[0].vehicle_id) !== String(vehicleId) || existing.rows[0].command !== body.command ||
-        String(existing.rows[0].requested_by) !== String(auth.userId)) fail(409, "This request identifier was already used.");
+        !sameActor(existing.rows[0], auth)) fail(409, "This request identifier was already used.");
     return { command: present(existing.rows[0]), replayed: true };
   }
   const access = await permission(pool, auth);
-  if (!access.allowed) fail(403, "You do not have permission to send vehicle security commands.");
+  if (!access.allowed) {
+    fail(403, access.reason === "customer_consent_required"
+      ? "The customer has not allowed its service provider to send vehicle security commands."
+      : "You do not have permission to send vehicle security commands.");
+  }
 
   // Telemetry is read before the transaction; the decision uses only this evidence.
   const now = Date.now();
@@ -175,6 +240,8 @@ async function request(auth, vehicleId, body, headers) {
   let row;
   try {
     await client.query("BEGIN");
+    // Consent or a manager grant may have been withdrawn while telemetry was read.
+    if (!(await permission(client, auth)).allowed) fail(403, "You do not have permission to send vehicle security commands.");
     await expireUnconfirmed(client, auth.tenantId, vehicleId);
     const vehicle = await vehicleContext(client, auth, vehicleId, true);
     // The installation must not have changed while telemetry was read.
@@ -190,12 +257,13 @@ async function request(auth, vehicleId, body, headers) {
       if (busy.rowCount) fail(409, "Another command for this vehicle is still in progress.");
     }
     ({ rows: [row] } = await client.query(`INSERT INTO vehicle_commands(tenant_id,vehicle_id,installed_at,device_id,command,status,
-        rejection_reason,provider,idempotency_key,requested_by,safety_evidence,completed_at,detail)
-      VALUES($1,$2,$3,$4,$5,$6::varchar,$7,'simulated',$8,$9,$10,CASE WHEN $6::varchar='rejected' THEN clock_timestamp() END,$11) RETURNING *`,
+        rejection_reason,provider,idempotency_key,requested_by,requested_by_platform,requested_by_reseller,safety_evidence,completed_at,detail)
+      VALUES($1,$2,$3,$4,$5,$6::varchar,$7,'simulated',$8,$9,$10,$11,$12,CASE WHEN $6::varchar='rejected' THEN clock_timestamp() END,$13)
+      RETURNING *`,
     [auth.tenantId, vehicleId, vehicle.gps_installed_at, vehicle.traccar_device_id, body.command, reason ? "rejected" : "requested",
-      reason, idempotency, auth.userId, evidence, reason ? "Rejected before submission by the safety checks." : null]));
-    await event(client, row, "requested", auth.userId);
-    if (reason) await event(client, row, "rejected", auth.userId, reason);
+      reason, idempotency, ...actorIds(auth), evidence, reason ? "Rejected before submission by the safety checks." : null]));
+    await event(client, row, "requested", auth);
+    if (reason) await event(client, row, "rejected", auth, reason);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
@@ -217,9 +285,40 @@ async function request(auth, vehicleId, body, headers) {
     await event(pool, row, "sent", null);
     await event(pool, row, next[0], null, next[1]);
   }
-  const { rows: [full] } = await pool.query(`SELECT c.*,u.full_name AS requested_by_name FROM vehicle_commands c
-    JOIN users u ON u.id=c.requested_by WHERE c.id=$1`, [row.id]);
+  const { rows: [full] } = await pool.query(`${COMMAND_SELECT} WHERE c.id=$1`, [row.id]);
   return { command: present(full), replayed: false };
+}
+
+// Recovery foundation: after a failed or unknown outcome, an authorized person records the physical state
+// they verified outside the system (for example on site), with evidence. Requires recent reauthentication.
+async function resolve(auth, vehicleId, commandId, body, headers) {
+  if (!body || typeof body !== "object" || Object.keys(body).some(k => !["resolution", "evidence"].includes(k)) ||
+      !RESOLUTIONS.includes(body.resolution) || typeof body.evidence !== "string") fail(400, "Choose the verified state and describe the evidence.");
+  const evidence = body.evidence.trim();
+  if (evidence.length < 10 || evidence.length > 500) fail(400, "Describe the evidence in 10 to 500 characters.");
+  if (!reauthenticated(auth, headers.reauth)) fail(401, "Confirm your password again to record this resolution.", { reauthenticationRequired: true });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (!(await permission(client, auth)).allowed) fail(403, "You do not have permission to resolve vehicle security commands.");
+    await expireUnconfirmed(client, auth.tenantId, vehicleId);
+    const { rows: [row] } = await client.query(`UPDATE vehicle_commands SET resolution=$4,resolution_evidence=$5,resolved_at=clock_timestamp(),
+        resolved_by=$6,resolved_by_platform=$7,resolved_by_reseller=$8,revision=revision+1
+      WHERE id=$1 AND tenant_id=$2 AND vehicle_id=$3 AND resolution IS NULL AND status IN ('failed','unknown') RETURNING *`,
+    [commandId, auth.tenantId, vehicleId, body.resolution, evidence, ...actorIds(auth)]);
+    if (!row) {
+      const { rowCount } = await client.query("SELECT 1 FROM vehicle_commands WHERE id=$1 AND tenant_id=$2 AND vehicle_id=$3",
+        [commandId, auth.tenantId, vehicleId]);
+      fail(rowCount ? 409 : 404, rowCount ? "Only a failed or unknown command without a resolution can be resolved." : "Command not found.");
+    }
+    await event(client, row, "manually_resolved", auth, body.resolution);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+  const { rows: [full] } = await pool.query(`${COMMAND_SELECT} WHERE c.id=$1`, [commandId]);
+  return { command: present(full) };
 }
 
 // Test and simulation hook: records an independent device result for an acknowledged command.
@@ -233,8 +332,12 @@ async function simulateDeviceResult(commandId, result) {
   return Boolean(row);
 }
 
+const requireCustomerAdmin = (auth, message) => {
+  if (kindOf(auth) !== "tenant" || auth.role !== "tenant_admin") fail(403, message);
+};
+
 async function setPermission(auth, userId, body) {
-  if (auth.role !== "tenant_admin" || auth.customerType !== "business") fail(403, "Only a company administrator can grant this permission.");
+  if (kindOf(auth) !== "tenant" || auth.role !== "tenant_admin" || auth.customerType !== "business") fail(403, "Only a company administrator can grant this permission.");
   if (!body || typeof body !== "object" || Object.keys(body).length !== 1 || typeof body.allowed !== "boolean") fail(400, "Invalid permission.");
   const client = await pool.connect();
   try {
@@ -253,11 +356,46 @@ async function setPermission(auth, userId, body) {
 }
 
 async function managerPermissions(auth) {
-  if (auth.role !== "tenant_admin" || auth.customerType !== "business") fail(403, "Only a company administrator can view this permission.");
+  if (kindOf(auth) !== "tenant" || auth.role !== "tenant_admin" || auth.customerType !== "business") fail(403, "Only a company administrator can view this permission.");
   const { rows } = await pool.query(`SELECT id,full_name,email,vehicle_command_permission FROM users
     WHERE tenant_id=$1 AND role='manager' AND is_active ORDER BY full_name,id LIMIT 200`, [auth.tenantId]);
   return { managers: rows.map(row => ({ userId: String(row.id), name: row.full_name, email: row.email, allowed: row.vehicle_command_permission })) };
 }
 
-module.exports = { CommandError, mode, reauthenticate, reauthenticated, permission, safetyCheck, list, request,
-  simulateDeviceResult, setPermission, managerPermissions, simulator, OUTCOME_TIMEOUT_MS };
+// Customer consent (Business administrators and Personal customers) for provider-initiated commands.
+async function consent(auth) {
+  requireCustomerAdmin(auth, "Only the account administrator can view this setting.");
+  const { rows: [tenant] } = await pool.query("SELECT provider_vehicle_commands FROM tenants WHERE id=$1", [auth.tenantId]);
+  return { providerMaySendCommands: tenant?.provider_vehicle_commands === true };
+}
+async function setConsent(auth, body) {
+  requireCustomerAdmin(auth, "Only the account administrator can change this setting.");
+  if (!body || typeof body !== "object" || Object.keys(body).length !== 1 || typeof body.providerMaySendCommands !== "boolean") fail(400, "Invalid setting.");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("UPDATE tenants SET provider_vehicle_commands=$2 WHERE id=$1", [auth.tenantId, body.providerMaySendCommands]);
+    await client.query(`INSERT INTO vehicle_command_events(tenant_id,command_id,event,actor_id,detail)
+      VALUES($1,NULL,'consent_changed',$2,$3)`, [auth.tenantId, auth.userId, `providerMaySendCommands=${body.providerMaySendCommands}`]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+  return consent(auth);
+}
+
+// The customer administrator's simulated notification inbox (nothing was delivered externally).
+async function notifications(auth) {
+  requireCustomerAdmin(auth, "Only the account administrator can view these notifications.");
+  const { rows } = await pool.query(`SELECT n.id,n.event,n.channel,n.delivery,n.created_at,c.id AS command_id,c.command,c.vehicle_id,v.name AS vehicle_name
+    FROM vehicle_command_notifications n JOIN vehicle_commands c ON (c.id,c.tenant_id)=(n.command_id,n.tenant_id)
+    JOIN vehicles v ON (v.id,v.tenant_id)=(c.vehicle_id,c.tenant_id)
+    WHERE n.tenant_id=$1 AND n.recipient_user_id=$2 AND n.channel='in_app' ORDER BY n.created_at DESC,n.id DESC LIMIT 50`,
+  [auth.tenantId, auth.userId]);
+  return { items: rows.map(row => ({ id: String(row.id), event: row.event, channel: row.channel, delivery: row.delivery, createdAt: row.created_at,
+    commandId: String(row.command_id), command: row.command, vehicleId: String(row.vehicle_id), vehicleName: row.vehicle_name })) };
+}
+
+module.exports = { CommandError, mode, reauthenticate, reauthenticated, permission, safetyCheck, list, request, resolve,
+  simulateDeviceResult, setPermission, managerPermissions, consent, setConsent, notifications, simulator, OUTCOME_TIMEOUT_MS };

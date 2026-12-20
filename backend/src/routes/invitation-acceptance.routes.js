@@ -127,7 +127,8 @@ router.post("/accept", async (req, res) => {
     if (
       userResult.rows.length === 0 ||
       userResult.rows[0].is_active ||
-      userResult.rows[0].role !== "tenant_admin"
+      // Initial administrators and, under PO Decision 4, users invited by the customer's reseller.
+      !["tenant_admin", "manager", "viewer"].includes(userResult.rows[0].role)
     ) {
       await client.query("ROLLBACK");
 

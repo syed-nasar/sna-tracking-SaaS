@@ -4,6 +4,7 @@ const express = require("express");
 const pool = require("../config/db");
 const { requireAuth } = require("../middleware/auth.middleware");
 const { authorize } = require("../middleware/authorize.middleware");
+const { actorIds } = require("../services/operator-actor");
 
 const ICONS = ["car", "suv", "pickup", "van", "truck", "bus", "motorcycle", "rickshaw", "tractor", "trailer"];
 // Keyword suggestions from make and model. A suggestion is labelled as such and never stored.
@@ -37,27 +38,43 @@ router.get("/map-icons", ...auth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.put("/:id/map-icon", ...auth, authorize("vehicles:write"), async (req, res, next) => {
-  const body = req.body;
-  if (!/^[1-9]\d{0,18}$/.test(req.params.id) || !body || typeof body !== "object" || Array.isArray(body) ||
+class IconError extends Error { constructor(status, message) { super(message); this.status = status; } }
+// Shared by tenant sessions and Platform or Reseller operator actors (operator-actor.js).
+async function saveIcon(auth, vehicleId, body) {
+  if (!/^[1-9]\d{0,18}$/.test(String(vehicleId)) || !body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).some(key => !["category", "icon"].includes(key)) ||
       [body.category, body.icon].some(value => value != null && !ICONS.includes(value))) {
-    return res.status(400).json({ message: "Choose a vehicle category and icon from the catalog." });
+    throw new IconError(400, "Choose a vehicle category and icon from the catalog.");
   }
-  try {
-    const { rows: [vehicle] } = await pool.query("SELECT id,make,model FROM vehicles WHERE id=$1 AND tenant_id=$2 AND archived_at IS NULL",
-      [req.params.id, req.auth.tenantId]);
-    if (!vehicle) return res.status(404).json({ message: "Vehicle not found." });
-    if (body.category == null && body.icon == null) {
-      await pool.query("DELETE FROM vehicle_map_icons WHERE vehicle_id=$1 AND tenant_id=$2", [vehicle.id, req.auth.tenantId]);
-    } else {
-      await pool.query(`INSERT INTO vehicle_map_icons(vehicle_id,tenant_id,category,icon,updated_by) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT (vehicle_id) DO UPDATE SET category=excluded.category,icon=excluded.icon,updated_by=excluded.updated_by,
-          updated_at=clock_timestamp()`, [vehicle.id, req.auth.tenantId, body.category ?? null, body.icon ?? null, req.auth.userId]);
-    }
-    const row = { ...vehicle, category: body.category ?? null, icon: body.icon ?? null };
-    res.json({ vehicleId: String(vehicle.id), category: row.category, override: row.icon, suggested: suggest(vehicle.make, vehicle.model), icon: effective(row) });
-  } catch (error) { next(error); }
+  const { rows: [vehicle] } = await pool.query("SELECT id,make,model FROM vehicles WHERE id=$1 AND tenant_id=$2 AND archived_at IS NULL",
+    [vehicleId, auth.tenantId]);
+  if (!vehicle) throw new IconError(404, "Vehicle not found.");
+  if (body.category == null && body.icon == null) {
+    await pool.query("DELETE FROM vehicle_map_icons WHERE vehicle_id=$1 AND tenant_id=$2", [vehicle.id, auth.tenantId]);
+  } else {
+    await pool.query(`INSERT INTO vehicle_map_icons(vehicle_id,tenant_id,category,icon,updated_by,updated_by_platform,updated_by_reseller)
+      VALUES($1,$2,$3,$4,$5,$6,$7)
+      ON CONFLICT (vehicle_id) DO UPDATE SET category=excluded.category,icon=excluded.icon,updated_by=excluded.updated_by,
+        updated_by_platform=excluded.updated_by_platform,updated_by_reseller=excluded.updated_by_reseller,updated_at=clock_timestamp()`,
+    [vehicle.id, auth.tenantId, body.category ?? null, body.icon ?? null, ...actorIds(auth)]);
+  }
+  const row = { ...vehicle, category: body.category ?? null, icon: body.icon ?? null };
+  return { vehicleId: String(vehicle.id), category: row.category, override: row.icon, suggested: suggest(vehicle.make, vehicle.model), icon: effective(row) };
+}
+
+// One active vehicle's icon state within the actor's tenant (Platform and Reseller operator view).
+async function getIcon(auth, vehicleId) {
+  if (!/^[1-9]\d{0,18}$/.test(String(vehicleId))) throw new IconError(400, "Invalid vehicle.");
+  const { rows: [row] } = await pool.query(`SELECT v.id,v.make,v.model,i.category,i.icon FROM vehicles v
+    LEFT JOIN vehicle_map_icons i ON (i.vehicle_id,i.tenant_id)=(v.id,v.tenant_id)
+    WHERE v.id=$1 AND v.tenant_id=$2 AND v.archived_at IS NULL`, [vehicleId, auth.tenantId]);
+  if (!row) throw new IconError(404, "Vehicle not found.");
+  return { vehicleId: String(row.id), category: row.category, override: row.icon, suggested: suggest(row.make, row.model), icon: effective(row) };
+}
+
+router.put("/:id/map-icon", ...auth, authorize("vehicles:write"), async (req, res, next) => {
+  try { res.json(await saveIcon(req.auth, req.params.id, req.body)); }
+  catch (error) { if (error instanceof IconError) return res.status(error.status).json({ message: error.message }); next(error); }
 });
 
-module.exports = { router, suggest, ICONS };
+module.exports = { router, suggest, effective, saveIcon, getIcon, IconError, ICONS };

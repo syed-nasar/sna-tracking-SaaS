@@ -39,7 +39,7 @@ const inventoryFrom = `FROM sim_cards s
   ${currentPlan} ${latestPlan}`;
 const inventoryFields = `s.id, s.label, s.lifecycle, s.operator_id AS "operatorId", o.name AS "operatorName",
   ${masked("s.iccid")} AS "maskedIccid", ${masked("s.imsi")} AS "maskedImsi", ${masked("s.msisdn")} AS "maskedMsisdn",
-  s.form_factor AS "formFactor",
+  s.form_factor AS "formFactor", s.customer_label AS "customerLabel", s.customer_notes AS "customerNotes",
   (s.purchased_at AT TIME ZONE 'UTC')::date::text AS "purchasedAt",
   (s.activated_at AT TIME ZONE 'UTC')::date::text AS "activatedAt",
   s.created_at AS "createdAt", s.updated_at AS "updatedAt",
@@ -173,7 +173,7 @@ async function setWarningDays(body, adminId) {
 
 async function tenantConnectivity(tenantId, deviceId = null) {
   const { rows } = await pool.query(
-    `SELECT d.id AS "deviceId", s.lifecycle, o.name AS "operatorName",
+    `SELECT d.id AS "deviceId", s.id AS "simId", s.customer_label AS "customerLabel", s.customer_notes AS "customerNotes", s.lifecycle, o.name AS "operatorName",
        ${masked("s.iccid")} AS "maskedSimReference",
        CASE WHEN cp.customer_visible AND p.terms->>'customerVisible' = 'true' THEN p.terms->>'name' END AS "planName",
        p.starts_at AS "planStartsAt", ${effectiveEnd} AS "expiresAt", ${daysLeft} AS "daysRemaining",
@@ -189,4 +189,70 @@ async function tenantConnectivity(tenantId, deviceId = null) {
   return deviceId ? rows[0] : rows;
 }
 
-module.exports = { audit, lockedSim, getSim, listSims, saveSim, setLifecycle, summary, setWarningDays, tenantConnectivity };
+// PO Decision 3: scoped SIM access for customers and resellers. A scope is either
+// { kind: "tenant", tenantId, userId } (Business administrators and, read-only, managers) or
+// { kind: "reseller", resellerId, adminId } (assigned customers and the reseller's own stock).
+// Only descriptive customer details can be written; nothing that affects telecom service or billing.
+const customerDetailFields = { customerLabel: v.text(150), customerNotes: v.text(1000) };
+function scopeFilter(scope, first) {
+  return scope.kind === "tenant"
+    ? { sql: `d.tenant_id = $${first}`, params: [scope.tenantId] }
+    : { sql: `(d.reseller_id = $${first} OR d.tenant_id IN (SELECT id FROM tenants WHERE reseller_id = $${first}))`, params: [scope.resellerId] };
+}
+const scopedFields = `s.id AS "simId", s.label AS "simLabel", s.customer_label AS "customerLabel", s.customer_notes AS "customerNotes",
+  s.lifecycle, o.name AS "operatorName", ${masked("s.iccid")} AS "maskedSimReference", ${masked("s.msisdn")} AS "maskedMsisdn",
+  d.id AS "deviceId", COALESCE(d.device_name, d.unique_identifier) AS "deviceName", t.id AS "tenantId", t.name AS "customerName",
+  CASE WHEN cp.customer_visible AND p.terms->>'customerVisible' = 'true' THEN p.terms->>'name' END AS "planName",
+  ${effectiveEnd} AS "expiresAt", ${daysLeft} AS "daysRemaining", s.updated_at AS "updatedAt"`;
+const scopedFrom = `FROM sim_cards s JOIN sim_device_assignments a ON a.sim_id = s.id AND a.ended_at IS NULL
+  JOIN gps_devices d ON d.id = a.device_id LEFT JOIN tenants t ON t.id = d.tenant_id
+  LEFT JOIN mobile_operators o ON o.id = s.operator_id ${currentPlan} LEFT JOIN connectivity_plans cp ON cp.id = p.plan_id`;
+
+async function scopedSims(scope, query = {}) {
+  const paging = v.queryPage(query, ["q"]);
+  const search = (v.text(150)(query.q) || "").toLowerCase();
+  const filter = scopeFilter(scope, 1);
+  const { rows } = await pool.query(`SELECT ${scopedFields} ${scopedFrom}
+    WHERE ${filter.sql} AND ($2 = '' OR strpos(lower(concat_ws(' ', s.label, s.customer_label, o.name, d.device_name, d.unique_identifier, t.name)), $2) > 0)
+    ORDER BY t.name NULLS FIRST, s.id LIMIT $3 OFFSET $4`, [...filter.params, search, paging.limit + 1, paging.offset]);
+  return v.page(rows, paging);
+}
+
+async function scopedSim(scope, simId, client = pool) {
+  const filter = scopeFilter(scope, 2);
+  const { rows: [sim] } = await client.query(`SELECT ${scopedFields} ${scopedFrom} WHERE s.id = $1 AND ${filter.sql}`, [simId, ...filter.params]);
+  // Out-of-scope and missing SIMs are indistinguishable.
+  if (!sim) fail(404, "SIM not found.");
+  return sim;
+}
+
+async function updateCustomerDetails(scope, simId, body) {
+  const values = v.fields(body, customerDetailFields);
+  if (!Object.keys(values).length) fail(400, "Change the SIM label or notes.");
+  return transaction(async (client) => {
+    await scopedSim(scope, simId, client);
+    await client.query("SELECT 1 FROM sim_cards WHERE id = $1 FOR UPDATE", [simId]);
+    const sets = Object.keys(values).map((key, i) => `${key === "customerLabel" ? "customer_label" : "customer_notes"} = $${i + 2}`);
+    await client.query(`UPDATE sim_cards SET ${sets.join(", ")}, updated_at = NOW() WHERE id = $1`, [simId, ...Object.values(values).map(value => value || null)]);
+    await client.query(`INSERT INTO sim_audit_events (sim_id, tenant_user_id, reseller_admin_id, action, details)
+      VALUES ($1, $2, $3, 'customer_details_updated', $4)`,
+    [simId, scope.kind === "tenant" ? scope.userId : null, scope.kind === "reseller" ? scope.adminId : null, { fields: Object.keys(values) }]);
+    return scopedSim(scope, simId, client);
+  });
+}
+
+// UVW-14: the SIM of the tracker currently installed on one of the tenant's own active vehicles.
+async function vehicleConnectivity(tenantId, vehicleId) {
+  const { rows: [vehicle] } = await pool.query(
+    `SELECT v.id, d.id AS device_id, COALESCE(d.device_name, d.unique_identifier) AS device_name
+     FROM vehicles v LEFT JOIN gps_devices d
+       ON v.gps_installed_at IS NOT NULL AND d.tenant_id = v.tenant_id AND d.traccar_device_id = v.traccar_device_id
+     WHERE v.id = $1 AND v.tenant_id = $2 AND v.archived_at IS NULL`, [vehicleId, tenantId]);
+  if (!vehicle) fail(404, "Vehicle not found.");
+  if (!vehicle.device_id) return { vehicleId: String(vehicle.id), device: null, sim: null };
+  const sim = await tenantConnectivity(tenantId, vehicle.device_id);
+  return { vehicleId: String(vehicle.id), device: { id: String(vehicle.device_id), name: vehicle.device_name }, sim };
+}
+
+module.exports = { audit, lockedSim, getSim, listSims, saveSim, setLifecycle, summary, setWarningDays, tenantConnectivity, vehicleConnectivity,
+  scopedSims, scopedSim, updateCustomerDetails };

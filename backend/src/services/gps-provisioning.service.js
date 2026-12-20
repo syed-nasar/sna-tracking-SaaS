@@ -87,6 +87,45 @@ async function requestCustomerDevice(actor, { uniqueId, name, manufacturer, mode
   });
 }
 
+// PO Decisions 2 and 4: a Reseller Administrator registers a new GPS identity into the reseller's
+// own unallocated stock. The worker creates the provider device only for this attempt's reference.
+async function requestResellerDevice(auth, { uniqueId, name, manufacturer, model, serialNumber }) {
+  return transaction(async client => {
+    const org = await client.query("SELECT id FROM resellers WHERE id=$1 AND status='active' FOR SHARE",[auth.resellerId]);
+    const admin = await client.query(`SELECT id FROM reseller_admins WHERE id=$1 AND reseller_id=$2 AND enabled
+      AND password_hash IS NOT NULL AND token_version=$3 FOR SHARE`,[auth.id,auth.resellerId,auth.version]);
+    if (!org.rowCount || !admin.rowCount) fail(401,"Reseller session is unavailable.");
+    const {rows:[device]} = await client.query(
+      `INSERT INTO gps_devices(reseller_id,device_name,unique_identifier,manufacturer,model,serial_number,status,
+          lifecycle_status,provisioning_status)
+        VALUES ($1,$2,$3,$4,$5,$6,'available','available','pending') RETURNING id`,
+      [auth.resellerId,name,uniqueId,manufacturer,model,serialNumber]
+    );
+    await event(client,device.id,"registered",{resellerAdminId:auth.id},{toLifecycle:"available",resellerId:String(auth.resellerId)});
+    const {rows:[attempt]} = await client.query(
+      `INSERT INTO gps_provisioning_attempts(device_id,reseller_admin_id,reseller_actor_version,customer_nonce,mode,status)
+        VALUES ($1,$2,$3,$4,'provision','pending') RETURNING id`,
+      [device.id,auth.id,auth.version,randomUUID()]
+    );
+    await audit(client,attempt.id,"reseller_provisioning_requested");
+    await client.query(`INSERT INTO reseller_audit(reseller_id,reseller_admin_id,action,target_id)
+      VALUES ($1,$2,'inventory.gps_registered',$3)`,[auth.resellerId,auth.id,device.id]);
+    return {id:String(device.id),provisioningStatus:"pending"};
+  });
+}
+
+// The registering reseller administrator must still be valid, and the device must remain in that
+// reseller's unallocated stock, before and after every provider call.
+async function resellerAuthorized(client,current,attempt) {
+  const {rowCount} = await client.query(
+    `SELECT a.id FROM reseller_admins a JOIN resellers r ON r.id=a.reseller_id
+     WHERE a.id=$1 AND a.token_version=$2 AND a.enabled AND a.password_hash IS NOT NULL
+       AND r.status='active' AND a.reseller_id=$3::bigint FOR SHARE OF a,r`,
+    [attempt.reseller_admin_id,attempt.reseller_actor_version,current.reseller_id]
+  );
+  return rowCount>0 && current.tenant_id===null && !current.customer_managed;
+}
+
 async function retryCustomerDevice(actor,id) {
   return transaction(async client => {
     await lockTenant(client,actor.tenantId);
@@ -158,7 +197,9 @@ async function fenced(job, operation) {
     );
     if (!current || !rowCount) return null;
     const eligible = sameInventory(job.device, current) &&
-      !["faulty", "retired"].includes(current.lifecycle_status) && (job.attempt.customer_nonce
+      !["faulty", "retired"].includes(current.lifecycle_status) && (job.attempt.reseller_admin_id
+        ? await resellerAuthorized(client,current,job.attempt)
+        : job.attempt.customer_nonce
         ? await customerAuthorized(client,current,job.attempt) : await authorized(client, job.attempt.platform_admin_id));
     return operation(client, current, eligible);
   });
@@ -221,7 +262,9 @@ async function resolve(job, traccar) {
     return { status: "provisioned", mapping: found.match, action };
   }
   if (device.provider_create_uncertain) return outcome("uncertain_create", "retry");
-  if (attempt.mode !== "provision" || (customer ? device.lifecycle_status !== "reserved" :
+  if (attempt.mode !== "provision" || (attempt.reseller_admin_id
+      ? device.tenant_id || !device.reseller_id || device.lifecycle_status !== "available" :
+      customer ? device.lifecycle_status !== "reserved" :
       device.tenant_id || device.reseller_id || device.lifecycle_status !== "available")) return outcome("missing_device", "conflict");
 
   // Persist intent before POST. A crash or timeout leaves discovery as the only safe next action.
@@ -299,7 +342,7 @@ async function finalize(job, result) {
         await audit(client,attempt.id,"identifier_corrected");
       }
       if (!current.traccar_device_id || !current.unique_identifier) {
-        await event(client, device.id, "linked", { adminId: attempt.platform_admin_id,userId:attempt.tenant_user_id }, { traccarDeviceId: mapping.id });
+        await event(client, device.id, "linked", { adminId: attempt.platform_admin_id,userId:attempt.tenant_user_id,resellerAdminId:attempt.reseller_admin_id }, { traccarDeviceId: mapping.id });
         await audit(client, attempt.id, "provider_mapping_linked");
       }
       await audit(client, attempt.id, action);
@@ -384,4 +427,4 @@ function startProvisioningWorker() {
   };
 }
 
-module.exports = { enqueue, processNext, history, startProvisioningWorker, diagnostics, discover, providerFailure, requestCustomerDevice, retryCustomerDevice };
+module.exports = { enqueue, processNext, history, startProvisioningWorker, diagnostics, discover, providerFailure, requestCustomerDevice, requestResellerDevice, retryCustomerDevice };

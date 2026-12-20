@@ -53,7 +53,9 @@ const projection = `WITH events(source,id,at,domain,action,resource,resource_id,
       'missing_device','identity_mismatch','local_persistence','ineligible') THEN e.outcome_code END
   FROM gps_provisioning_events e JOIN gps_provisioning_attempts a ON a.id=e.attempt_id
   UNION ALL
-  SELECT 'sim',e.id,e.created_at,'sim',e.action,'sim',e.sim_id,NULL,NULL,'platform',e.platform_admin_id,NULL,NULL
+  SELECT 'sim',e.id,e.created_at,'sim',e.action,'sim',e.sim_id,NULL,NULL,
+    CASE WHEN e.platform_admin_id IS NOT NULL THEN 'platform' WHEN e.reseller_admin_id IS NOT NULL THEN 'reseller' ELSE 'tenant' END,
+    COALESCE(e.platform_admin_id,e.reseller_admin_id,e.tenant_user_id),NULL,NULL
   FROM sim_audit_events e
   UNION ALL
   SELECT 'billing',e.id,e.created_at,CASE WHEN e.resource='subscription' THEN 'subscriptions' ELSE 'billing' END,

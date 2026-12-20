@@ -12,6 +12,9 @@ const { requireAuth }=require("../middleware/auth.middleware");
 const { requirePlatformAuth }=require("../middleware/platform-auth.middleware");
 const { fail,parseId,transaction,changeAllocation,requireProvisioned,respondError }=require("../services/gps-inventory.service");
 const R=require("../services/resellers");
+const provisioning=require("../services/gps-provisioning.service");
+const customerUsers=require("../services/reseller-customer-users");
+const tracking=require("../services/tracking-subscriptions.service");
 const { configStatus }=require("../services/company-invitation-email");
 const invitations=require("../services/reseller-invitations");
 const { onboard }=require("./platform-onboarding.routes");
@@ -240,12 +243,46 @@ reseller.get("/inventory",run(async(req,res)=>{
     ORDER BY d.id DESC LIMIT $2 OFFSET $3`,[partner(req),limit+1,offset,search,lifecycle,readiness]);
   res.json(paged(items,limit,offset));
 }));
+// PO Decision 4: subscriptions of an assigned customer, read-only (PO Decision 1 keeps changes with SNA billing).
+reseller.get("/customers/:id/tracking-subscriptions",run(async(req,res)=>{
+  const tid=id(req.params.id);
+  if(!(await q(pool,"SELECT id FROM tenants WHERE id=$1 AND reseller_id=$2",[tid,partner(req)])).length)fail(404,"Customer not found.");
+  res.json(await tracking.list(req.query,tid));
+}));
+// PO Decision 4: alerts and geofences of assigned customers (scope checked by the operator router).
+reseller.use("/customers/:tenantId/alerts",require("./alerts.routes").operator);
+// PO Decision 4: customer user administration under the reseller's own identity (no passwords).
+reseller.get("/customers/:id/users",run(async(req,res)=>res.json(await customerUsers.list(req.resellerAuth,id(req.params.id)))));
+const inviteLimit=rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:"draft-7",legacyHeaders:false,
+  keyGenerator:req=>"reseller-invite:"+String(req.resellerAuth?.resellerId)});
+reseller.post("/customers/:id/users",inviteLimit,run(async(req,res)=>
+  res.status(201).json(await customerUsers.invite(req.resellerAuth,id(req.params.id),req.body))));
+reseller.patch("/customers/:id/users/:userId",run(async(req,res)=>
+  res.json(await customerUsers.update(req.resellerAuth,id(req.params.id),id(req.params.userId),req.body))));
+
+// PO Decisions 2 and 4: reseller administrators register new GPS identities into their own stock.
+const registrationLimit=rateLimit({windowMs:60000,limit:15,standardHeaders:"draft-7",legacyHeaders:false,
+  keyGenerator:req=>"reseller:"+String(req.resellerAuth?.resellerId)});
+reseller.post("/inventory",registrationLimit,run(async(req,res)=>{
+  const body=req.body;
+  const optional=key=>body[key]==null||(typeof body[key]==="string"&&!body[key].includes("\0")&&body[key].trim().length<=100);
+  if(!body||typeof body!=="object"||Array.isArray(body)||
+    Object.keys(body).some(key=>!["uniqueId","name","manufacturer","model","serialNumber"].includes(key))||
+    typeof body.name!=="string"||!body.name.trim()||body.name.trim().length>150||body.name.includes("\0")||
+    typeof body.uniqueId!=="string"||!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(body.uniqueId.trim())||
+    !["manufacturer","model","serialNumber"].every(optional)) fail(400,"Enter valid GPS device details.");
+  res.status(202).json(await provisioning.requestResellerDevice(req.resellerAuth,{
+    uniqueId:body.uniqueId.trim(),name:body.name.trim(),manufacturer:body.manufacturer?.trim()||null,
+    model:body.model?.trim()||null,serialNumber:body.serialNumber?.trim()||null,
+  }));
+}));
 reseller.get("/inventory/:id/history",run(async(req,res)=>{
   const [limit,offset]=page(req.query,25);
   const items=await q(pool,`SELECT e.id,e.action,e.created_at FROM gps_device_events e JOIN gps_devices d ON d.id=e.device_id
     WHERE d.id=$1 AND d.reseller_id=$2 AND (e.details->>'toTenantId' IN (SELECT id::text FROM tenants WHERE reseller_id=$2)
       OR e.details->>'fromTenantId' IN (SELECT id::text FROM tenants WHERE reseller_id=$2)
-      OR e.details->>'tenantId' IN (SELECT id::text FROM tenants WHERE reseller_id=$2))
+      OR e.details->>'tenantId' IN (SELECT id::text FROM tenants WHERE reseller_id=$2)
+      OR e.reseller_admin_id IN (SELECT id FROM reseller_admins WHERE reseller_id=$2))
       ORDER BY e.id DESC LIMIT $3 OFFSET $4`,[id(req.params.id),partner(req),limit+1,offset]);
   res.json(paged(items,limit,offset));
 }));
