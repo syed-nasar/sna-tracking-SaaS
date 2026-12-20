@@ -53,12 +53,24 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
     delete require.cache[require.resolve("../src/routes/auth.routes")];
     const app=express();
     app.use(express.json());
+    app.use("/api/auth/invitations",require("../src/routes/invitation-acceptance.routes"));
     app.use("/api/auth",require("../src/routes/auth.routes"));
     const routes=require("../src/routes/resellers.routes");
+    const operatorRoutes=require("../src/routes/operator-vehicles.routes");
+    app.use("/api/platform/vehicles",operatorRoutes.platform);
+    app.use("/api/reseller/vehicles",operatorRoutes.reseller);
+    app.use("/api/reseller/sims",require("../src/routes/connectivity.routes").reseller);
+    app.use("/api/reseller/search",require("../src/routes/workspace-search.routes").reseller);
+    app.use("/api/search",require("../src/routes/workspace-search.routes").tenant);
+    app.use("/api/reseller/customers/:tenantId/fleet",require("../src/routes/fleet.routes").reseller);
     app.use("/api/reseller",routes.reseller);
     app.use("/api/platform/resellers",routes.platform);
     app.use("/api/platform/auth",require("../src/routes/platform-auth.routes"));
     app.use("/api/platform/devices",require("../src/routes/platform-device.routes"));
+    app.use("/api/platform/diagnostics",require("../src/routes/gps-diagnostics.routes"));
+    app.use("/api/platform/image-catalog",require("../src/routes/image-catalog.routes"));
+    app.use("/api/platform/imports",require("../src/routes/vehicle-import.routes").platform);
+    app.use("/api/reseller/imports",require("../src/routes/vehicle-import.routes").reseller);
     app.use("/api/brands",routes.publicApi);
     app.use("/api/users",require("../src/routes/user.routes"));
     app.use("/api/vehicles",require("../src/routes/vehicle-image.routes"));
@@ -807,10 +819,717 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         assert.equal((await icons()).icon,"van");
         assert.equal((await request("/vehicles/map-icons",personalAuth)).vehicles.some(row=>row.vehicleId===String(customerVehicle.id)),false);
         assert.equal((await request(iconPath,{...tenantAuth,method:"PUT",body:{}})).icon,"pickup");
+
+        // ---- FLT-32: a trip-bound link ends after five minutes stopped on live telemetry only.
+        const tripRow=async id=>db("SELECT trip_stopped_since,trip_ended_at FROM location_shares WHERE id=$1",[id]);
+        const trip=await create(tenantAuth,{...valid,label:"Trip link",endsWithTrip:true});
+        assert.equal(trip.share.endsWithTrip,true);
+        await create(tenantAuth,{...valid,endsWithTrip:"yes"},400);
+        positionFixture=async()=>fresh(10);
+        assert.equal((await view({token:trip.token})).endsWithTrip,true);
+        positionFixture=async()=>fresh(0,600);
+        await view({token:trip.token});
+        assert.equal((await tripRow(trip.share.id)).trip_stopped_since,null);
+        positionFixture=async()=>fresh(0);
+        await view({token:trip.token});
+        assert.ok((await tripRow(trip.share.id)).trip_stopped_since);
+        positionFixture=async()=>fresh(15);
+        await view({token:trip.token});
+        assert.equal((await tripRow(trip.share.id)).trip_stopped_since,null);
+        positionFixture=async()=>fresh(0);
+        await view({token:trip.token});
+        await db("UPDATE location_shares SET trip_stopped_since=now()-interval '6 minutes' WHERE id=$1 RETURNING id",[trip.share.id]);
+        await view({token:trip.token},410);
+        await view({token:trip.token},410);
+        const ended=(await request(sharesPath,tenantAuth)).items.find(item=>item.id===trip.share.id);
+        assert.deepEqual([ended.status,Boolean(ended.tripEndedAt)],["ended",true]);
+        await request(`${sharesPath}/${trip.share.id}/revoke`,{...tenantAuth,body:{},expected:409});
+        assert.equal((await db("SELECT count(*)::integer AS count FROM location_share_audit WHERE share_id=$1 AND action='trip_ended'",[trip.share.id])).count,1);
+
+        // ---- Personal customers share their own vehicles.
+        const personalVehicle=await request("/vehicles",{...personalAuth,body:{name:"Personal sharing fixture"},expected:201});
+        const personalShare=await request(`/vehicles/${personalVehicle.id}/shares`,{...personalAuth,body:{label:"Family",durationMinutes:15},expected:201});
+        assert.equal((await view({token:personalShare.token})).positionStatus,"unavailable");
+        await request(`/vehicles/${personalVehicle.id}/shares`,{...tenantAuth,expected:404});
+        await request(`/vehicles/${personalVehicle.id}/shares/${personalShare.share.id}/revoke`,{...personalAuth,body:{}});
+
+        // ---- PO Decision 4 (VEH-ON-BEHALF-01): Platform and Reseller operators act under their own identity.
+        const resellerAuth={token:(await request("/reseller/auth/login",{body:{slug:a.slug,email:admin,password}})).accessToken};
+        const otherAdmin=`admin-b-${nonce}@example.test`;
+        await db("INSERT INTO reseller_admins(reseller_id,full_name,email,password_hash) VALUES($1,'Other Fixture',$2,$3) RETURNING id",[b.id,otherAdmin,hash]);
+        const otherResellerAuth={token:(await request("/reseller/auth/login",{body:{slug:b.slug,email:otherAdmin,password}})).accessToken};
+        const platformAuth={token:platform};
+        const customerAdminName=(await db("SELECT full_name FROM users WHERE tenant_id=$1 AND email=$2",[business.id,shared])).full_name;
+        const op=(kind,suffix="")=>`/${kind}/vehicles/${customerVehicle.id}${suffix}`;
+        const inScope=await request("/reseller/vehicles?search="+encodeURIComponent(business.slug),resellerAuth);
+        assert.ok(inScope.items.some(item=>item.id===String(customerVehicle.id)&&item.customer.id===String(business.id)));
+        assert.equal(inScope.items.every(item=>item.customer.id===String(business.id)),true);
+        assert.equal(inScope.items.some(item=>item.customer.id===String(otherBusiness.id)),false);
+        assert.equal((await request("/reseller/vehicles",otherResellerAuth)).items.some(item=>item.id===String(customerVehicle.id)),false);
+        assert.ok((await request("/platform/vehicles?tenantId="+business.id,platformAuth)).items.some(item=>item.id===String(customerVehicle.id)));
+        await request("/platform/vehicles?tenantId=x",{...platformAuth,expected:400});
+        await request(op("reseller","/shares"),{...otherResellerAuth,expected:404});
+        await request(op("reseller","/shares"),{...tenantAuth,expected:401});
+        await request(op("platform","/shares"),{...tenantAuth,expected:401});
+        await request(op("platform","/shares"),{...resellerAuth,expected:401});
+        await request("/platform/vehicles/abc/shares",{...platformAuth,expected:400});
+        positionFixture=async()=>fresh(10);
+        const opShare=await request(op("reseller","/shares"),{...resellerAuth,body:{label:"Provider link",durationMinutes:30},expected:201});
+        assert.equal(opShare.share.createdBy,"Fixture (Service provider)");
+        const platformShare=await request(op("platform","/shares"),{...platformAuth,body:{label:"Platform link",durationMinutes:30},expected:201});
+        assert.equal(platformShare.share.createdBy,"Fixture (SNA Platform)");
+        assert.equal((await view({token:opShare.token})).positionStatus,"live");
+        // The customer can revoke a provider link, and the provider sees the customer's links.
+        assert.equal((await request(`${sharesPath}/${opShare.share.id}/revoke`,{...tenantAuth,body:{}})).revokedBy,customerAdminName);
+        assert.ok((await request(op("reseller","/shares"),resellerAuth)).items.some(item=>item.id===trip.share.id));
+        assert.equal((await request(`${op("platform","/shares")}/${platformShare.share.id}/revoke`,{...platformAuth,body:{}})).revokedBy,"Fixture (SNA Platform)");
+        const opRow=await db("SELECT created_by,created_by_reseller FROM location_shares WHERE id=$1",[opShare.share.id]);
+        assert.deepEqual([opRow.created_by,Boolean(opRow.created_by_reseller)],[null,true]);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM location_share_audit WHERE share_id=$1 AND actor_reseller IS NOT NULL",[opShare.share.id])).count,1);
+        // Map icons by an operator, attributed to the operator.
+        assert.equal((await request(op("reseller","/map-icon"),{...resellerAuth,method:"PUT",body:{icon:"bus"}})).icon,"bus");
+        assert.ok((await db("SELECT updated_by_reseller FROM vehicle_map_icons WHERE vehicle_id=$1",[customerVehicle.id])).updated_by_reseller);
+        await request(op("reseller","/map-icon"),{...otherResellerAuth,method:"PUT",body:{icon:"bus"},expected:404});
+        await request(op("platform","/map-icon"),{...platformAuth,method:"PUT",body:{icon:"rocket"},expected:400});
+        // Operators read the same icon state the customer sees, within their scope only.
+        const opIcon=await request(op("reseller","/map-icon"),resellerAuth);
+        assert.deepEqual([opIcon.vehicleId,opIcon.override,opIcon.icon],[String(customerVehicle.id),"bus","bus"]);
+        assert.equal((await request(op("platform","/map-icon"),platformAuth)).override,"bus");
+        assert.equal((await icons(tenantAuth)).icon,"bus");
+        await request(op("reseller","/map-icon"),{...otherResellerAuth,expected:404});
+        await request(op("reseller","/map-icon"),{...tenantAuth,expected:401});
+        await request(iconPath,{...tenantAuth,method:"PUT",body:{}});
+        assert.equal((await request(op("platform","/map-icon"),platformAuth)).override,null);
+
+        // ---- GPS-TRACE-01: bounded, audited diagnostic captures with the mock provider (synthetic data only).
+        const diag=op("reseller","/diagnostics");
+        const identifier=(await db(`SELECT d.unique_identifier FROM vehicles v JOIN gps_devices d
+          ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id WHERE v.id=$1`,[customerVehicle.id])).unique_identifier;
+        const overviewBefore=await request(diag,resellerAuth);
+        assert.deepEqual([overviewBefore.provider.name,overviewBefore.provider.simulated,overviewBefore.limits.maxDurationMinutes],["mock",true,30]);
+        assert.equal(overviewBefore.device.identifier,`••••${identifier.slice(-4)}`);
+        assert.ok(overviewBefore.dependencies.length>=3);
+        await request(diag,{...otherResellerAuth,expected:404});
+        await request(diag,{...tenantAuth,expected:401});
+        const capturePath=diag+"/captures";
+        for (const body of [{durationMinutes:0,maxRecords:10,reason:"Valid reason"},{durationMinutes:31,maxRecords:10,reason:"Valid reason"},
+          {durationMinutes:1,maxRecords:9,reason:"Valid reason"},{durationMinutes:1,maxRecords:10,reason:"bad"},
+          {durationMinutes:1,maxRecords:10,reason:"Valid reason",raw:true},{durationMinutes:"1",maxRecords:10,reason:"Valid reason"}]) {
+          await request(capturePath,{...resellerAuth,body,expected:400});
+        }
+        const capture=await request(capturePath,{...resellerAuth,body:{durationMinutes:1,maxRecords:10,reason:"Intermittent fixes reported"},expected:201});
+        assert.deepEqual([capture.status,capture.simulated,capture.maxRecords,capture.startedBy.endsWith("(Service provider)")],["active",true,10,true]);
+        await request(op("platform","/diagnostics/captures"),{...platformAuth,body:{durationMinutes:5,maxRecords:50,reason:"Second capture"},expected:409});
+        await request(`${capturePath}/${capture.id}/records`,{...otherResellerAuth,expected:404});
+        // Time passes: backdate the capture so the record limit is reached.
+        await db("UPDATE gps_diagnostic_captures SET started_at=started_at-interval '50 seconds',ends_at=ends_at-interval '50 seconds' WHERE id=$1",[capture.id]);
+        const trace=await request(`${capturePath}/${capture.id}/records`,resellerAuth);
+        assert.deepEqual([trace.capture.status,trace.capture.recordCount,trace.records.length],["completed",10,10]);
+        assert.deepEqual(trace.records.map(row=>row.seq),[1,2,3,4,5,6,7,8,9,10]);
+        assert.ok(["connection","packet"].every(kind=>trace.records.some(row=>row.kind===kind)));
+        assert.ok(["inbound","outbound"].every(direction=>trace.records.some(row=>row.direction===direction)));
+        assert.equal(JSON.stringify(trace).includes(identifier),false,"device identifier never appears in a trace");
+        const login=trace.records.find(row=>row.decoded?.type==="login");
+        assert.match(login.payloadHex,/^78 78 0D 01 XX XX XX XX XX XX XX XX /);
+        assert.equal(login.decoded.identifier,"masked");
+        const location=trace.records.find(row=>row.decoded?.type==="location"&&row.kind==="packet");
+        assert.equal(location.decoded.synthetic,true);
+        const bytes=location.payloadHex.split(" ").map(hex=>parseInt(hex,16));
+        const {crcItu}=require("../src/services/gps-diagnostics-mock");
+        assert.equal(crcItu(bytes.slice(2,-4)),bytes.at(-4)*256+bytes.at(-3),"synthetic location packet carries a valid CRC-ITU");
+        assert.deepEqual((await request(`${capturePath}/${capture.id}/records?after=7`,resellerAuth)).records.map(row=>row.seq),[8,9,10]);
+        await request(`${capturePath}/${capture.id}/records?after=-1`,{...resellerAuth,expected:400});
+        await request(`${capturePath}/${capture.id}/stop`,{...resellerAuth,method:"POST",body:{},expected:409});
+        const exported=await request(`${capturePath}/${capture.id}/export?format=json`,resellerAuth);
+        assert.deepEqual([exported.records.length,exported.notice.startsWith("Synthetic")],[10,true]);
+        const csv=String(await request(`${capturePath}/${capture.id}/export?format=csv`,resellerAuth));
+        assert.match(csv,/^# Synthetic diagnostic data/);
+        assert.equal(csv.split("\r\n").length,12);
+        assert.equal(csv.includes(identifier),false);
+        await request(`${capturePath}/${capture.id}/export?format=xml`,{...resellerAuth,expected:400});
+        // A second capture by the Platform, stopped early.
+        const platformCapture=await request(op("platform","/diagnostics/captures"),{...platformAuth,body:{durationMinutes:5,maxRecords:50,reason:"Platform check"},expected:201});
+        const stopped=await request(op("platform",`/diagnostics/captures/${platformCapture.id}/stop`),{...platformAuth,method:"POST",body:{}});
+        assert.equal(stopped.status,"stopped");
+        assert.deepEqual((await request(diag,resellerAuth)).captures.map(row=>[row.id,row.status]),[[platformCapture.id,"stopped"],[capture.id,"completed"]]);
+        // Every action is attributed; the audit trail is append-only.
+        const trail=(await pool.query(`SELECT action,actor_platform IS NOT NULL AS platform,actor_reseller IS NOT NULL AS reseller
+          FROM gps_diagnostic_audit WHERE capture_id=ANY($1::bigint[]) ORDER BY id`,[[capture.id,platformCapture.id]])).rows;
+        assert.deepEqual(trail.map(row=>[row.action,row.platform,row.reseller]),[["capture_started",false,true],["capture_viewed",false,true],
+          ["capture_exported",false,true],["capture_exported",false,true],["capture_started",true,false],["capture_stopped",true,false]]);
+        await assert.rejects(pool.query("UPDATE gps_diagnostic_audit SET action='capture_viewed' WHERE capture_id=$1",[capture.id]),{code:"55000"});
+        await assert.rejects(pool.query("DELETE FROM gps_diagnostic_audit WHERE capture_id=$1",[capture.id]),{code:"55000"});
+        // Retention: captures and records older than seven days are purged; the audit rows remain, detached.
+        await db("UPDATE gps_diagnostic_captures SET started_at=started_at-interval '8 days',ends_at=ends_at-interval '8 days',finished_at=finished_at-interval '8 days' WHERE id=$1",[capture.id]);
+        assert.deepEqual((await request(diag,resellerAuth)).captures.map(row=>row.id),[platformCapture.id]);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM gps_diagnostic_records WHERE capture_id=$1",[capture.id])).count,0);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM gps_diagnostic_audit WHERE capture_id IS NULL AND details->>'reason'='Intermittent fixes reported'")).count,1);
+        // Unknown identifiers are Platform-only and masked.
+        const unknown=await request("/platform/diagnostics/unknown-devices",platformAuth);
+        assert.ok(unknown.devices.length>0 && unknown.devices.every(row=>row.identifier.startsWith("••••")));
+        await request("/platform/diagnostics/unknown-devices",{...resellerAuth,expected:401});
+        // No installed tracker, no capture.
+        const bareVehicle=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Diagnostics bare') RETURNING id",[business.id]);
+        await request(`/platform/vehicles/${bareVehicle.id}/diagnostics/captures`,{...platformAuth,body:{durationMinutes:1,maxRecords:10,reason:"No tracker"},expected:409});
+        assert.equal((await request(`/platform/vehicles/${bareVehicle.id}/diagnostics`,platformAuth)).device,null);
+        await db("UPDATE vehicles SET archived_at=now() WHERE id=$1",[bareVehicle.id]);
+
+        // ---- IMG-CATALOG-01 / Decision 8: Platform-only provenance records, PKR 0 budget, audited changes.
+        const catalog=await request("/platform/image-catalog",platformAuth);
+        assert.equal(catalog.budgetPkr,0);
+        const seeded=catalog.data.filter(row=>row.kind==="category_illustration");
+        assert.equal(seeded.length,10);
+        assert.ok(seeded.every(row=>row.sourceType==="original_sna"&&row.costPkr===0&&row.active&&row.assetReference.startsWith("frontend/src/components/vehicle-icon-catalog.js#")));
+        await request("/platform/image-catalog",{...resellerAuth,expected:401});
+        await request("/platform/image-catalog",{expected:401});
+        const entry={kind:"original_illustration",category:"pickup",make:"Toyota",model:"Hilux",title:"Pickup side view",sourceType:"original_sna",
+          author:"SNA Technologies",licence:"SNA Technologies original work",acquiredOn:"2026-12-20"};
+        for(const body of [{...entry,costPkr:1500},{...entry,category:"spaceship"},{...entry,title:""},{...entry,extra:true},
+          {...entry,sourceType:"licensed",licence:"CC BY 4.0"},{...entry,kind:"category_illustration"},{...entry,licenceUrl:"http://example.com/licence"},
+          {...entry,acquiredOn:"20-12-2026"},{...entry,kind:"licensed_photo"}])
+          await request("/platform/image-catalog",{...platformAuth,body,expected:400});
+        await request("/platform/image-catalog",{...resellerAuth,body:entry,expected:401});
+        const created=await request("/platform/image-catalog",{...platformAuth,body:{...entry,costPkr:0},expected:201});
+        assert.equal(created.make,"Toyota"); assert.equal(created.acquiredOn,"2026-12-20");
+        const licensed=await request("/platform/image-catalog",{...platformAuth,expected:201,body:{...entry,kind:"licensed_photo",sourceType:"licensed",
+          author:"Example photographer",licence:"CC BY 4.0",licenceUrl:"https://creativecommons.org/licenses/by/4.0/",sourceReference:"Synthetic test reference"}});
+        // A second active illustration for a category is refused; a deactivated one can be replaced.
+        await request("/platform/image-catalog",{...platformAuth,expected:409,body:{kind:"category_illustration",category:"car",title:"Another car",
+          sourceType:"original_sna",author:"SNA Technologies",licence:"SNA Technologies original work",acquiredOn:"2026-12-20"}});
+        const car=seeded.find(row=>row.category==="car");
+        await request(`/platform/image-catalog/${car.id}`,{...platformAuth,method:"PATCH",body:{active:false}});
+        await request(`/platform/image-catalog/${car.id}`,{...platformAuth,method:"PATCH",body:{active:true}});
+        await request(`/platform/image-catalog/${created.id}`,{...platformAuth,method:"PATCH",body:{costPkr:500},expected:400});
+        await request(`/platform/image-catalog/${created.id}`,{...platformAuth,method:"PATCH",body:{kind:"category_illustration"},expected:400});
+        await request(`/platform/image-catalog/${licensed.id}`,{...platformAuth,method:"PATCH",body:{sourceType:"original_sna"},expected:400});
+        await request("/platform/image-catalog/999999999",{...platformAuth,method:"PATCH",body:{active:false},expected:404});
+        await request("/platform/image-catalog/abc",{...platformAuth,method:"PATCH",body:{active:false},expected:400});
+        assert.equal((await request(`/platform/image-catalog/${created.id}`,{...platformAuth,method:"PATCH",body:{title:"Pickup three-quarter view"}})).title,"Pickup three-quarter view");
+        await assert.rejects(pool.query("UPDATE vehicle_image_catalog SET cost_pkr=10 WHERE id=$1",[created.id]),{code:"23514"});
+        const catalogAudit=(await pool.query("SELECT entry_id::text AS entry,action,platform_admin_id::text AS admin,before->>'title' AS before,after->>'title' AS after FROM vehicle_image_catalog_audit ORDER BY id")).rows;
+        assert.deepEqual(catalogAudit.map(row=>[row.entry,row.action]),[[created.id,"created"],[licensed.id,"created"],[car.id,"deactivated"],[car.id,"reactivated"],[created.id,"updated"]]);
+        const catalogAdmin=await db("SELECT id::text AS id FROM platform_admins WHERE email=$1",[platformEmail]);
+        assert.ok(catalogAudit.every(row=>row.admin===catalogAdmin.id));
+        assert.deepEqual([catalogAudit[4].before,catalogAudit[4].after],["Pickup side view","Pickup three-quarter view"]);
+        await assert.rejects(pool.query("DELETE FROM vehicle_image_catalog_audit"),{code:"55000"});
+        assert.equal((await request("/platform/image-catalog?kind=licensed_photo",platformAuth)).data.length,1);
+
+        // ---- Decision 6 (MIG-01/02/04): vehicle import with preview, idempotent all-or-nothing execution and status.
+        const importTracker=String(771000+Number(business.id));
+        const importDevice=await db(`INSERT INTO gps_devices(tenant_id,reseller_id,unique_identifier,traccar_device_id,status,lifecycle_status,provisioning_status,provider_verified_at)
+          VALUES ($1,$2,$3,$4,'assigned','reserved','provisioned',now()) RETURNING id`,[business.id,a.id,"IMPORT-"+nonce,importTracker]);
+        assert.equal((await request("/platform/imports/vehicles/template",platformAuth)).toString(),"name,registration_number,make,model,gps_identifier\r\n");
+        const importCsv=["name,registration_number,make,model,gps_identifier",`"Import, van 1",IMP-${nonce}-1,Suzuki,Every,import-${nonce}`,
+          `Import truck 2,IMP-${nonce}-2,Hino,"300 ""Dutro""",`,"",`Import car 3,,Toyota,Corolla,`].join("\r\n");
+        const preview=await request("/platform/imports/vehicles/preview",{...platformAuth,body:{tenantId:business.id,csv:importCsv}});
+        assert.equal(preview.canImport,true);
+        assert.deepEqual(preview.summary,{total:3,ready:3,errors:0,trackers:1});
+        assert.deepEqual(preview.rows.map(row=>[row.rowNumber,row.name,row.model]),[[2,"Import, van 1","Every"],[3,"Import truck 2","300 \"Dutro\""],[5,"Import car 3","Corolla"]]);
+        const vehiclesBefore=(await db("SELECT count(*)::integer AS count FROM vehicles WHERE tenant_id=$1",[business.id])).count;
+        // Validation: duplicates in the file, an existing registration, foreign or unknown trackers, bad columns.
+        const existingRegistration=(await db("INSERT INTO vehicles(tenant_id,name,registration_number) VALUES($1,'Existing import',$2) RETURNING registration_number",[business.id,`EXIST-${nonce}`])).registration_number;
+        const foreignDevice=await db(`INSERT INTO gps_devices(tenant_id,unique_identifier,traccar_device_id,status,lifecycle_status,provisioning_status,provider_verified_at)
+          VALUES ($1,$2,$3,'assigned','reserved','provisioned',now()) RETURNING unique_identifier`,[direct.id,"FOREIGN-"+nonce,String(772000+Number(business.id))]);
+        const bad=await request("/platform/imports/vehicles/preview",{...platformAuth,body:{tenantId:business.id,csv:["name,registration_number,gps_identifier",
+          `A,DUP-${nonce},`,`B,dup-${nonce},`,`C,${existingRegistration.toLowerCase()},`,`D,,${foreignDevice.unique_identifier}`,`E,,missing-${nonce}`,`,,`,"F,x,y,z"].join("\n")}});
+        assert.equal(bad.canImport,false);
+        assert.deepEqual(bad.rows.map(row=>[row.rowNumber,row.errors.length>0]),[[2,false],[3,true],[4,true],[5,true],[6,true],[8,true]]);
+        assert.match(bad.rows[1].errors[0],/repeats row 2/); assert.match(bad.rows[2].errors[0],/already has this registration/);
+        assert.equal(bad.rows[3].errors[0],bad.rows[4].errors[0]);
+        for(const body of [{tenantId:business.id,csv:"vin,name\nx,y"},{tenantId:business.id,csv:"name\n"},{tenantId:business.id,csv:"name\n\"open"},
+          {tenantId:"abc",csv:importCsv},{tenantId:business.id},{tenantId:business.id,csv:importCsv,extra:1}])
+          await request("/platform/imports/vehicles/preview",{...platformAuth,body,expected:400});
+        await request("/platform/imports/vehicles/preview",{...platformAuth,body:{tenantId:business.id,csv:"name\n"+"x\n".repeat(501)},expected:413});
+        await request("/platform/imports/vehicles/preview",{...platformAuth,body:{tenantId:"999999999",csv:importCsv},expected:404});
+        // Scope: customers have no import route; another reseller's customer looks missing.
+        await request("/platform/imports/vehicles/preview",{...resellerAuth,body:{tenantId:business.id,csv:importCsv},expected:401});
+        await request("/reseller/imports/vehicles/preview",{...otherResellerAuth,body:{tenantId:business.id,csv:importCsv},expected:404});
+        await request("/reseller/imports/vehicles/preview",{token:"",body:{tenantId:business.id,csv:importCsv},expected:401});
+        // A failing row aborts the whole import: nothing is written.
+        const failing=await request("/platform/imports/vehicles",{...platformAuth,expected:422,body:{tenantId:business.id,idempotencyKey:"fail-key-"+nonce.slice(0,12).padEnd(12,"x"),
+          csv:importCsv+`\r\nBad,${existingRegistration},,,`}});
+        assert.equal(failing.preview.summary.errors,1);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM vehicles WHERE tenant_id=$1",[business.id])).count,vehiclesBefore+1);
+        // Execution: all rows in one transaction; the tracker installs through the shared path with its history.
+        const importKey="import-key-"+randomUUID().replaceAll("-","");
+        await request("/platform/imports/vehicles",{...platformAuth,expected:409,body:{tenantId:business.id,csv:importCsv,idempotencyKey:importKey,fingerprint:"0".repeat(64)}});
+        const done=await request("/platform/imports/vehicles",{...platformAuth,expected:201,body:{tenantId:business.id,csv:importCsv,idempotencyKey:importKey,fingerprint:preview.fingerprint}});
+        assert.deepEqual([done.replayed,done.summary],[false,{total:3,created:3,trackersInstalled:1}]);
+        const installed=await db("SELECT v.traccar_device_id::text AS device,v.gps_installed_at IS NOT NULL AS installed,d.lifecycle_status FROM vehicles v JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id WHERE v.id=$1",[done.rows[0].vehicleId]);
+        assert.deepEqual(installed,{device:importTracker,installed:true,lifecycle_status:"installed"});
+        assert.equal((await db("SELECT count(*)::integer AS count FROM gps_device_events WHERE device_id=$1 AND action='installed' AND platform_admin_id IS NOT NULL",[importDevice.id])).count,1);
+        // Replays return the original report; the same key with other content is refused.
+        const replay=await request("/platform/imports/vehicles",{...platformAuth,expected:200,body:{tenantId:business.id,csv:importCsv,idempotencyKey:importKey}});
+        assert.deepEqual([replay.replayed,replay.id,replay.rows.map(row=>row.vehicleId)],[true,done.id,done.rows.map(row=>row.vehicleId)]);
+        await request("/platform/imports/vehicles",{...platformAuth,expected:409,body:{tenantId:business.id,csv:importCsv+"\r\nExtra,,,,",idempotencyKey:importKey}});
+        assert.equal((await db("SELECT count(*)::integer AS count FROM vehicles WHERE tenant_id=$1",[business.id])).count,vehiclesBefore+4);
+        // Importing the same file again under a new key is a conflict, not a duplicate.
+        const again=await request("/platform/imports/vehicles/preview",{...platformAuth,body:{tenantId:business.id,csv:importCsv}});
+        assert.equal(again.summary.errors,2);
+        // MIG-04 status: the provider is unreachable in tests, so the tracker's connection is unknown, never assumed.
+        const positionsBefore=positionFixture;
+        positionFixture=async()=>{throw new Error("provider offline");};
+        const state=await request(`/platform/imports/vehicles/${done.id}`,platformAuth);
+        assert.deepEqual(state.rows.map(row=>row.state),["connection_unknown","imported","imported"]);
+        assert.equal(state.provider,"unavailable");
+        positionFixture=async()=>[];
+        assert.deepEqual((await request(`/platform/imports/vehicles/${done.id}`,platformAuth)).rows.map(row=>row.state),["awaiting_connection","imported","imported"]);
+        positionFixture=positionsBefore;
+        assert.equal((await request(`/reseller/imports/vehicles/${done.id}`,resellerAuth)).id,done.id);
+        await request(`/reseller/imports/vehicles/${done.id}`,{...otherResellerAuth,expected:404});
+        assert.deepEqual((await request(`/platform/imports/vehicles?tenantId=${business.id}`,platformAuth)).imports.map(row=>[row.id,row.importedBy]),[[done.id,"platform"]]);
+        await assert.rejects(pool.query("DELETE FROM import_batch_rows WHERE batch_id=$1",[done.id]),{code:"55000"});
+        // A reseller imports for its own customer under its own identity, audited.
+        const resellerCsv=`name,registration_number\nReseller import,RIMP-${nonce}`;
+        const resellerImport=await request("/reseller/imports/vehicles",{...resellerAuth,expected:201,body:{tenantId:business.id,csv:resellerCsv,idempotencyKey:"reseller-key-"+nonce.slice(0,10).padEnd(10,"x")}});
+        const resellerBatch=await db("SELECT platform_admin_id,reseller_admin_id IS NOT NULL AS reseller FROM import_batches WHERE id=$1",[resellerImport.id]);
+        assert.deepEqual(resellerBatch,{platform_admin_id:null,reseller:true});
+        assert.equal((await db("SELECT count(*)::integer AS count FROM reseller_audit WHERE action='vehicles.imported' AND target_id=$1",[resellerImport.id])).count,1);
+        await request("/reseller/imports/vehicles",{...otherResellerAuth,expected:404,body:{tenantId:business.id,csv:resellerCsv,idempotencyKey:"other-key-"+nonce.slice(0,10).padEnd(10,"x")}});
+        await require("../src/services/gps-inventory.service").archiveVehicle(String(business.id),done.rows[0].vehicleId,{adminId:catalogAdmin.id});
+        await db("UPDATE vehicles SET archived_at=now() WHERE id = ANY($1::bigint[]) AND archived_at IS NULL",[[...done.rows.map(row=>row.vehicleId),resellerImport.rows[0].vehicleId]]);
+        assert.equal((await db("SELECT lifecycle_status FROM gps_devices WHERE id=$1",[importDevice.id])).lifecycle_status,"reserved");
+        await db("UPDATE vehicles SET archived_at=now() WHERE tenant_id=$1 AND registration_number=$2",[business.id,existingRegistration]);
+
+        // ---- VEH-ON-BEHALF-01 remainder: drivers, groups, fleet details and archival for a reseller's Business customer.
+        const fleetBase=`/reseller/customers/${business.id}/fleet`;
+        const auditCount=async action=>(await db("SELECT count(*)::integer AS count FROM reseller_audit WHERE action=$1 AND lifecycle_details->>'tenantId'=$2",[action,String(business.id)])).count;
+        const onBehalfGroup=await request(fleetBase+"/groups",{...resellerAuth,body:{name:"Reseller group"},expected:201});
+        const onBehalfDriver=await request(fleetBase+"/drivers",{...resellerAuth,body:{fullName:"Reseller driver",phone:"0300-0000000"},expected:201});
+        assert.equal((await request(fleetBase+"/drivers/"+onBehalfDriver.id,{...resellerAuth,method:"PATCH",body:{fullName:"Reseller driver two"}})).fullName,"Reseller driver two");
+        assert.equal((await request(fleetBase+"/groups/"+onBehalfGroup.id,{...resellerAuth,method:"PATCH",body:{name:"Reseller group two"}})).name,"Reseller group two");
+        const fleetVehicle=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'On behalf fleet vehicle') RETURNING id::text AS id",[business.id]);
+        await request(`${fleetBase}/vehicles/${fleetVehicle.id}/details`,{...resellerAuth,method:"PATCH",body:{groupId:onBehalfGroup.id,fleetNumber:"F-7"},expected:204});
+        await request(`${fleetBase}/vehicles/${fleetVehicle.id}/driver`,{...resellerAuth,method:"PUT",body:{driverId:onBehalfDriver.id},expected:204});
+        // The customer sees the reseller's changes in its own fleet data.
+        assert.ok((await request("/fleet/drivers",tenantAuth)).some(row=>row.id===onBehalfDriver.id&&row.fullName==="Reseller driver two"));
+        assert.equal((await db("SELECT group_id::text AS g,fleet_number FROM vehicles WHERE id=$1",[fleetVehicle.id])).fleet_number,"F-7");
+        assert.equal((await request(`${fleetBase}/drivers/${onBehalfDriver.id}/assignments`,resellerAuth)).assignments[0].vehicleId,fleetVehicle.id);
+        // Scope: another reseller, a Personal customer, a missing customer, customers and Platform tokens.
+        await request(fleetBase+"/drivers",{...otherResellerAuth,expected:404});
+        await request(`${fleetBase}/drivers`,{...otherResellerAuth,body:{fullName:"Intruder"},expected:404});
+        await request(`/reseller/customers/${pa.id}/fleet/drivers`,{...resellerAuth,expected:404});
+        await request("/reseller/customers/999999999/fleet/groups",{...resellerAuth,expected:404});
+        await request("/reseller/customers/abc/fleet/groups",{...resellerAuth,expected:400});
+        await request(fleetBase+"/drivers",{...tenantAuth,expected:401});
+        await request(fleetBase+"/drivers",{...platformAuth,expected:401});
+        await request(fleetBase+"/drivers",{...resellerAuth,body:{fullName:"x",password:"never"},expected:400});
+        // A driver of another customer cannot be assigned through this customer's scope.
+        const foreignDriver=await db("INSERT INTO drivers(tenant_id,full_name) VALUES($1,'Foreign driver') RETURNING id::text AS id",[direct.id]);
+        await request(`${fleetBase}/vehicles/${fleetVehicle.id}/driver`,{...resellerAuth,method:"PUT",body:{driverId:foreignDriver.id},expected:404});
+        await request(`${fleetBase}/drivers/${onBehalfDriver.id}/deactivate`,{...resellerAuth,method:"PATCH"});
+        await request(`${fleetBase}/vehicles/${fleetVehicle.id}/driver`,{...resellerAuth,method:"PUT",body:{driverId:onBehalfDriver.id},expected:409});
+        await request(`${fleetBase}/groups/${onBehalfGroup.id}`,{...resellerAuth,method:"DELETE",expected:204});
+        for(const [action,count] of [["group.created",1],["group.renamed",1],["group.deleted",1],["driver.created",1],["driver.updated",1],
+          ["driver.deactivated",1],["vehicle.fleet_details_updated",1],["vehicle.driver_assigned",1]]) assert.equal(await auditCount(action),count,action);
+        assert.ok((await db("SELECT bool_and(reseller_admin_id IS NOT NULL) AS ok FROM reseller_audit WHERE action LIKE 'driver.%' OR action LIKE 'group.%'")).ok);
+        // Archival on behalf: another reseller cannot; the owning reseller archives once, with audit; repeated archival is 404.
+        // A second administrator of the same reseller acts here, so the first administrator's write limit is not consumed.
+        const archiverEmail=`archiver-${nonce}@example.test`;
+        await db("INSERT INTO reseller_admins(reseller_id,full_name,email,password_hash) VALUES($1,'Archive Fixture',$2,$3)",[a.id,archiverEmail,hash]);
+        const archiverAuth={token:(await request("/reseller/auth/login",{body:{slug:a.slug,email:archiverEmail,password}})).accessToken};
+        await request(`/reseller/vehicles/${fleetVehicle.id}`,{...otherResellerAuth,method:"DELETE",expected:404});
+        await request(`/reseller/vehicles/${fleetVehicle.id}`,{...archiverAuth,method:"DELETE",expected:204});
+        assert.ok((await db("SELECT archived_at FROM vehicles WHERE id=$1",[fleetVehicle.id])).archived_at);
+        assert.equal(await auditCount("vehicle.archived"),1);
+        await request(`/reseller/vehicles/${fleetVehicle.id}`,{...archiverAuth,method:"DELETE",expected:404});
+        assert.equal(await auditCount("vehicle.archived"),1);
+
+        // ---- Decision 9 completion: operator commands need customer consent; recovery and simulated notifications.
+        const previous=process.env.VEHICLE_COMMANDS_MODE;
+        process.env.VEHICLE_COMMANDS_MODE="simulated";
+        try {
+          await db("UPDATE vehicle_commands SET requested_at=now()-interval '5 minutes' WHERE tenant_id=$1 AND status='acknowledged' RETURNING id",[business.id]);
+          const opReauth=async(kind,auth)=>(await request(`/${kind}/vehicles/reauthenticate`,{...auth,body:{password}})).proof;
+          await request("/reseller/vehicles/reauthenticate",{...resellerAuth,body:{password:"wrong-password"},expected:401});
+          const resellerProof=await opReauth("reseller",resellerAuth),platformProof=await opReauth("platform",platformAuth);
+          const opSend=(kind,auth,proof,{key=randomUUID(),expected=201,command="mobilize"}={})=>request(op(kind,"/commands"),{...auth,
+            body:{command,confirmed:true},expected,headers:{"Idempotency-Key":key,"X-Reauthentication":proof}});
+          // Proofs are bound to the person and actor kind.
+          await opSend("reseller",resellerAuth,platformProof,{expected:401});
+          await opSend("platform",platformAuth,resellerProof,{expected:401});
+          await send("mobilize",{proof:resellerProof,expected:401});
+          assert.equal((await request(op("reseller","/commands"),resellerAuth)).permission.reason,"customer_consent_required");
+          await opSend("reseller",resellerAuth,resellerProof,{expected:403});
+          await request("/vehicle-security/provider-consent",{...managerAuth,expected:403});
+          await request("/vehicle-security/provider-consent",{...managerAuth,method:"PUT",body:{providerMaySendCommands:true},expected:403});
+          await request("/vehicle-security/provider-consent",{...tenantAuth,method:"PUT",body:{providerMaySendCommands:"yes"},expected:400});
+          assert.equal((await request("/vehicle-security/provider-consent",tenantAuth)).providerMaySendCommands,false);
+          assert.equal((await request("/vehicle-security/provider-consent",{...tenantAuth,method:"PUT",body:{providerMaySendCommands:true}})).providerMaySendCommands,true);
+          const opKey=randomUUID();
+          const opCommand=await opSend("reseller",resellerAuth,resellerProof,{key:opKey});
+          assert.deepEqual([opCommand.command.status,opCommand.command.requestedBy,opCommand.command.requestedByProvider,opCommand.command.physicalExecutionConfirmed],
+            ["acknowledged","Fixture (Service provider)",true,false]);
+          assert.equal((await opSend("reseller",resellerAuth,resellerProof,{key:opKey,expected:200})).replayed,true);
+          await opSend("platform",platformAuth,platformProof,{key:opKey,expected:409});
+          await opSend("reseller",otherResellerAuth,await opReauth("reseller",otherResellerAuth),{expected:404});
+          assert.equal(await simulateDeviceResult(opCommand.command.id,"confirmed"),true);
+          const platformCommand=await opSend("platform",platformAuth,platformProof);
+          assert.equal(platformCommand.command.requestedBy,"Fixture (SNA Platform)");
+          // Withdrawing consent takes effect immediately.
+          await request("/vehicle-security/provider-consent",{...tenantAuth,method:"PUT",body:{providerMaySendCommands:false}});
+          await opSend("platform",platformAuth,platformProof,{expected:403});
+          // Recovery: an unknown outcome is resolved only with evidence, reauthentication and permission.
+          await db("UPDATE vehicle_commands SET requested_at=now()-interval '5 minutes' WHERE id=$1 RETURNING id",[platformCommand.command.id]);
+          const evidence="Engine started on site by the driver";
+          const resolve=(commandId,body,{auth=tenantAuth,proof,expected=200,base=commandsPath}={})=>request(`${base}/${commandId}/resolution`,
+            {...auth,body,expected,headers:proof?{"X-Reauthentication":proof}:{}});
+          const tenantProof=await reauth();
+          await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence:"short"},{proof:tenantProof,expected:400});
+          await resolve(platformCommand.command.id,{resolution:"started",evidence},{proof:tenantProof,expected:400});
+          assert.equal((await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence},{expected:401})).reauthenticationRequired,true);
+          await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence},{auth:viewerAuth,proof:await reauth(viewerAuth),expected:403});
+          await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence},{auth:resellerAuth,proof:resellerProof,base:op("reseller","/commands"),expected:403});
+          await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence},{auth:personalAuth,proof:await reauth(personalAuth),expected:404});
+          await resolve(opCommand.command.id,{resolution:"verified_mobile",evidence},{proof:tenantProof,expected:409});
+          const resolved=(await resolve(platformCommand.command.id,{resolution:"verified_mobile",evidence},{proof:tenantProof})).command;
+          assert.deepEqual([resolved.status,resolved.resolution.state,resolved.resolution.evidence,resolved.resolution.resolvedBy,resolved.resolvable,resolved.physicalExecutionConfirmed],
+            ["unknown","verified_mobile",evidence,customerAdminName,false,false]);
+          await resolve(platformCommand.command.id,{resolution:"verified_immobilized",evidence},{proof:tenantProof,expected:409});
+          // Simulated notifications for the customer administrator; nothing is delivered externally.
+          const inbox=(await request("/vehicle-security/notifications",tenantAuth)).items;
+          assert.ok(inbox.some(item=>item.commandId===opCommand.command.id&&item.event==="requested"&&item.delivery==="simulated"));
+          assert.ok(inbox.some(item=>item.commandId===opCommand.command.id&&item.event==="confirmed"));
+          assert.ok(inbox.some(item=>item.commandId===platformCommand.command.id&&item.event==="manually_resolved"));
+          assert.equal(inbox.some(item=>item.vehicleId!==String(customerVehicle.id)),false);
+          await request("/vehicle-security/notifications",{...managerAuth,expected:403});
+          await request("/vehicle-security/notifications",{...resellerAuth,expected:401});
+          const outbox=await db(`SELECT count(*) FILTER (WHERE channel='email')::integer AS email,count(*) FILTER (WHERE delivery<>'simulated')::integer AS real
+            FROM vehicle_command_notifications WHERE tenant_id=$1`,[business.id]);
+          assert.ok(outbox.email>0);
+          assert.equal(outbox.real,0);
+          assert.ok((await db("SELECT count(*)::integer AS count FROM vehicle_command_events WHERE command_id=$1 AND actor_reseller IS NOT NULL",[opCommand.command.id])).count>=1);
+          assert.equal((await db("SELECT count(*)::integer AS count FROM vehicle_command_events WHERE tenant_id=$1 AND event='consent_changed'",[business.id])).count,2);
+        } finally {
+          if(previous===undefined) delete process.env.VEHICLE_COMMANDS_MODE; else process.env.VEHICLE_COMMANDS_MODE=previous;
+          deviceFixture=[];
+        }
       } finally {
         positionFixture=async()=>[];
         await request(vehiclePath+"/gps-device",{...tenantAuth,method:"PUT",body:{traccarDeviceId:null,expectedDeviceId:deviceId},expected:204});
       }
+    });
+    await t.test("PO Decision 3: scoped SIM read/write for Business administrators and Resellers",async()=>{
+      const admin0=await db("SELECT id FROM platform_admins WHERE email=$1",[platformEmail]);
+      const simFor=async(tenantId,label,resellerId)=>{
+        const device=await db(`INSERT INTO gps_devices(unique_identifier,tenant_id,reseller_id,status,lifecycle_status) VALUES($1,$2,$3,'assigned','reserved') RETURNING id`,
+          [`sim-device-${label}-${nonce}`,tenantId,resellerId]);
+        const sim=await db("INSERT INTO sim_cards(label,iccid,msisdn,lifecycle) VALUES($1,$2,'+923001234567','active') RETURNING id",
+          [`SNA ${label}`,String(8992000000000000000n+BigInt(Math.floor(Math.random()*1e9)))]);
+        await db(`INSERT INTO sim_device_assignments(sim_id,device_id,started_at,started_by,start_reason) VALUES($1,$2,now(),$3,'Fixture') RETURNING id`,
+          [sim.id,device.id,admin0.id]);
+        return {sim:String(sim.id),device:String(device.id)};
+      };
+      const own=await simFor(business.id,"own",a.id),other=await simFor(otherBusiness.id,"other",b.id);
+      const before=await db("SELECT iccid,msisdn,lifecycle,operator_id,label FROM sim_cards WHERE id=$1",[own.sim]);
+      const listed=(await request("/connectivity",tenantAuth)).find(row=>row.deviceId===own.device);
+      assert.deepEqual([listed.simId,listed.customerLabel,listed.maskedSimReference.startsWith("••••")],[own.sim,null,true]);
+      assert.equal(JSON.stringify(listed).includes(before.iccid),false);
+      const edit=(id,body,auth,expected=200)=>request("/connectivity/sims/"+id,{...auth,method:"PATCH",body,expected});
+      const updated=await edit(own.sim,{customerLabel:"Van 1 SIM",customerNotes:"Spare charger in glovebox"},tenantAuth);
+      assert.deepEqual([updated.customerLabel,updated.customerNotes],["Van 1 SIM","Spare charger in glovebox"]);
+      await edit(own.sim,{customerLabel:"Manager edit"},managerAuth,403);
+      await edit(own.sim,{customerLabel:"Viewer edit"},viewerAuth,403);
+      await edit(own.sim,{customerLabel:"Personal edit"},personalAuth,403);
+      await edit(own.sim,{iccid:"8992000000000000001"},tenantAuth,400);
+      await edit(own.sim,{lifecycle:"retired"},tenantAuth,400);
+      await edit(other.sim,{customerLabel:"Cross tenant"},tenantAuth,404);
+      // Managers keep read access and see the customer details.
+      assert.equal((await request("/connectivity",managerAuth)).find(row=>row.deviceId===own.device).customerLabel,"Van 1 SIM");
+      // Resellers: only assigned customers, under their own identity.
+      const resellerA={token:(await request("/reseller/auth/login",{body:{slug:a.slug,email:admin,password}})).accessToken};
+      const scoped=(await request("/reseller/sims?limit=100",resellerA)).data;
+      assert.ok(scoped.some(row=>row.simId===own.sim&&row.customerName.startsWith("business-")));
+      assert.equal(scoped.some(row=>row.simId===other.sim),false);
+      assert.equal(JSON.stringify(scoped).includes(before.iccid),false);
+      await request("/reseller/sims/"+other.sim,{...resellerA,expected:404});
+      await request("/reseller/sims/"+other.sim,{...resellerA,method:"PATCH",body:{customerNotes:"x"},expected:404});
+      await request("/reseller/sims/"+own.sim,{...resellerA,method:"PATCH",body:{msisdn:"+923000000000"},expected:400});
+      assert.equal((await request("/reseller/sims/"+own.sim,{...resellerA,method:"PATCH",body:{customerNotes:"Checked by dealer"}})).customerNotes,"Checked by dealer");
+      await request("/reseller/sims",{...tenantAuth,expected:401});
+      // Telecom identifiers, lifecycle, operator and the platform label are untouched; every edit is attributed.
+      assert.deepEqual(await db("SELECT iccid,msisdn,lifecycle,operator_id,label FROM sim_cards WHERE id=$1",[own.sim]),before);
+      const audit=(await pool.query(`SELECT tenant_user_id IS NOT NULL AS tenant,reseller_admin_id IS NOT NULL AS reseller,platform_admin_id
+        FROM sim_audit_events WHERE sim_id=$1 AND action='customer_details_updated' ORDER BY id`,[own.sim])).rows;
+      assert.deepEqual(audit.map(row=>[row.tenant,row.reseller,row.platform_admin_id]),[[true,false,null],[false,true,null]]);
+      await assert.rejects(pool.query(`INSERT INTO sim_audit_events(sim_id,tenant_user_id,action) SELECT $1,id,'lifecycle_changed' FROM users LIMIT 1`,[own.sim]),{code:"23514"});
+      // UVW-14: the vehicle workspace resolves the installed tracker's SIM server-side, inside the caller's tenant.
+      const traccarId=900000000+Math.floor(Math.random()*90000000);
+      await db("UPDATE gps_devices SET traccar_device_id=$1 WHERE id=$2",[traccarId,own.device]);
+      const simVehicle=await db("INSERT INTO vehicles(tenant_id,name,traccar_device_id,gps_installed_at) VALUES($1,'SIM workspace van',$2,now()) RETURNING id",[business.id,traccarId]);
+      const bare=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'SIM workspace bare') RETURNING id",[business.id]);
+      const foreignSim=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'SIM workspace foreign') RETURNING id",[otherBusiness.id]);
+      try {
+        const workspace=await request(`/connectivity/vehicles/${simVehicle.id}`,tenantAuth);
+        assert.deepEqual([workspace.vehicleId,workspace.device.id,workspace.sim.simId,workspace.sim.customerLabel],[String(simVehicle.id),own.device,own.sim,"Van 1 SIM"]);
+        assert.equal(JSON.stringify(workspace).includes(before.iccid),false);
+        assert.equal(JSON.stringify(workspace).includes(before.msisdn),false);
+        assert.equal((await request(`/connectivity/vehicles/${simVehicle.id}`,managerAuth)).sim.simId,own.sim);
+        assert.deepEqual(await request(`/connectivity/vehicles/${bare.id}`,tenantAuth),{vehicleId:String(bare.id),device:null,sim:null});
+        await request(`/connectivity/vehicles/${foreignSim.id}`,{...tenantAuth,expected:404});
+        await request(`/connectivity/vehicles/${simVehicle.id}`,{...viewerAuth,expected:403});
+        await request(`/connectivity/vehicles/${simVehicle.id}`,{...personalAuth,expected:403});
+        await request("/connectivity/vehicles/abc",{...tenantAuth,expected:400});
+        await db("UPDATE vehicles SET archived_at=now(),traccar_device_id=NULL,gps_installed_at=NULL WHERE id=$1",[simVehicle.id]);
+        await request(`/connectivity/vehicles/${simVehicle.id}`,{...tenantAuth,expected:404});
+      } finally {
+        await db("UPDATE vehicles SET archived_at=COALESCE(archived_at,now()),traccar_device_id=NULL,gps_installed_at=NULL WHERE id=ANY($1::bigint[])",[[simVehicle.id,bare.id,foreignSim.id]]);
+      }
+    });
+    const dealerSessions={};
+    await t.test("PO Decision 2: Reseller administrators register GPS identities into their own stock only",async()=>{
+      const queue=require("../src/services/gps-provisioning.service");
+      const resellerA={token:(await request("/reseller/auth/login",{body:{slug:a.slug,email:admin,password}})).accessToken};
+      const dealerB=`dealer-b-${nonce}@example.test`;
+      await db("INSERT INTO reseller_admins(reseller_id,full_name,email,password_hash) VALUES($1,'Dealer B',$2,$3) RETURNING id",[b.id,dealerB,hash]);
+      const resellerB={token:(await request("/reseller/auth/login",{body:{slug:b.slug,email:dealerB,password}})).accessToken};
+      Object.assign(dealerSessions,{resellerA,resellerB});
+      const created=[];
+      const traccar={
+        provisioningDevices:async()=>[...created,{id:78999,uniqueId:`dealer-existing-${nonce}`,attributes:{}}],
+        createDevice:async details=>{const row={...details,id:79000+created.length};created.push(row);return row;},
+      };
+      const register=(body,auth=resellerA,expected=202)=>request("/reseller/inventory",{...auth,body,expected});
+      // Tenant users of any role and Personal customers cannot use reseller registration.
+      for(const tenant of [tenantAuth,managerAuth,viewerAuth,personalAuth])
+        await register({name:"Not permitted",uniqueId:`dealer-denied-${nonce}`},tenant,401);
+      await register({name:"Scoped",uniqueId:`dealer-scope-${nonce}`,tenantId:business.id},resellerA,400);
+      await register({name:"Bad",uniqueId:"has spaces"},resellerA,400);
+      const first=await register({name:"Dealer GPS",uniqueId:`dealer-gps-${nonce}`,manufacturer:"Teltonika",model:"FMB920"});
+      assert.equal(first.provisioningStatus,"pending");
+      dealerSessions.firstDevice=first.id;
+      await register({name:"Duplicate",uniqueId:`DEALER-GPS-${nonce}`},resellerB,409);
+      const stored=await db(`SELECT reseller_id,tenant_id,lifecycle_status,provisioning_status,customer_managed FROM gps_devices WHERE id=$1`,[first.id]);
+      assert.deepEqual([String(stored.reseller_id),stored.tenant_id,stored.lifecycle_status,stored.provisioning_status,stored.customer_managed],
+        [String(a.id),null,"available","pending",false]);
+      const attempt=await db(`SELECT platform_admin_id,tenant_user_id,reseller_admin_id IS NOT NULL AS reseller,customer_nonce FROM gps_provisioning_attempts WHERE device_id=$1`,[first.id]);
+      assert.deepEqual([attempt.platform_admin_id,attempt.tenant_user_id,attempt.reseller],[null,null,true]);
+      assert.equal((await db(`SELECT count(*)::int AS n FROM reseller_audit WHERE reseller_id=$1 AND action='inventory.gps_registered' AND target_id=$2`,[a.id,first.id])).n,1);
+      // Another reseller neither lists nor reads its history.
+      assert.equal((await request("/reseller/inventory?q=dealer-gps",resellerB)).items.length,0);
+      assert.deepEqual((await request(`/reseller/inventory/${first.id}/history`,resellerB)).items,[]);
+      await queue.processNext(traccar);
+      assert.equal(created.length,1);
+      assert.equal(created[0].attributes.snaProvisioningReference,attempt.customer_nonce);
+      const listed=(await request("/reseller/inventory?q=dealer-gps",resellerA)).items;
+      assert.deepEqual(listed.map(row=>[row.id,row.provisioning_status,row.allocation_ready]),[[first.id,"provisioned",true]]);
+      assert.deepEqual((await request(`/reseller/inventory/${first.id}/history`,resellerA)).items.map(row=>row.action).sort(),["linked","registered"]);
+      // A provider device that already exists is never claimed by a reseller registration.
+      const existing=await register({name:"Existing",uniqueId:`dealer-existing-${nonce}`});
+      await queue.processNext(traccar);
+      assert.equal((await db("SELECT provisioning_status,traccar_device_id FROM gps_devices WHERE id=$1",[existing.id])).provisioning_status,"conflict");
+      assert.equal(created.length,1);
+      // Authority is rechecked by the worker: a suspended reseller's pending registration fails closed.
+      const pending=await register({name:"Suspended",uniqueId:`dealer-suspended-${nonce}`});
+      await db("UPDATE resellers SET status='suspended' WHERE id=$1",[a.id]);
+      try { await queue.processNext(traccar); } finally { await db("UPDATE resellers SET status='active' WHERE id=$1",[a.id]); }
+      const outcome=await db(`SELECT d.provisioning_status,a.outcome_code FROM gps_devices d JOIN gps_provisioning_attempts a ON a.device_id=d.id WHERE d.id=$1`,[pending.id]);
+      assert.deepEqual([outcome.provisioning_status,outcome.outcome_code],["conflict","ineligible"]);
+      assert.equal(created.length,1);
+      await assert.rejects(pool.query(`INSERT INTO gps_provisioning_attempts(device_id,reseller_admin_id,reseller_actor_version,mode,status)
+        SELECT $1,id,0,'provision','pending' FROM reseller_admins LIMIT 1`,[first.id]),{code:"23514"},"a reseller attempt requires a provisioning reference");
+    });
+    await t.test("PO Decision 4: Reseller customer user administration without passwords or impersonation",async()=>{
+      // Reuses the Decision 2 sessions: the reseller login limiter is shared across the whole suite.
+      const {resellerA,resellerB}=dealerSessions;
+      const users=`/reseller/customers/${business.id}/users`;
+      const listed=(await request(users,resellerA)).items;
+      assert.ok(listed.length>=1);
+      assert.equal(JSON.stringify(listed).includes("password"),false);
+      // Out-of-scope customers and tenant tokens are refused.
+      await request(`/reseller/customers/${otherBusiness.id}/users`,{...resellerA,expected:404});
+      await request(`/reseller/customers/${otherBusiness.id}/users`,{...resellerA,body:{fullName:"X",email:`x-${nonce}@example.test`,role:"viewer"},expected:404});
+      await request(users,{...tenantAuth,expected:401});
+      // A reseller cannot set or learn a password, and only Business customers have user administration.
+      await request(users,{...resellerA,body:{fullName:"Dispatcher",email:`dispatch-${nonce}@example.test`,role:"manager",password:"chosen-by-reseller"},expected:400});
+      await request(users,{...resellerA,body:{fullName:"Dispatcher",email:`dispatch-${nonce}@example.test`,role:"owner"},expected:400});
+      await request(`/reseller/customers/${pa.id}/users`,{...resellerA,body:{fullName:"Family",email:`family-${nonce}@example.test`,role:"viewer"},expected:409});
+      const invited=await request(users,{...resellerA,body:{fullName:"Dispatcher",email:`Dispatch-${nonce}@example.test`,role:"manager"},expected:201});
+      assert.deepEqual([invited.user.role,invited.user.isActive,invited.user.invitationPending],["manager",false,true]);
+      assert.match(invited.invitation.manualToken,/^[a-f0-9]{64}$/);
+      // Activation before acceptance is refused; the invited person activates by choosing a password.
+      await request(`${users}/${invited.user.id}`,{...resellerA,method:"PATCH",body:{isActive:true},expected:409});
+      await request(`${users}/${invited.user.id}`,{...resellerA,method:"PATCH",body:{password:"x".repeat(12)},expected:400});
+      await request("/auth/invitations/accept",{body:{token:invited.invitation.manualToken,password}});
+      const dispatcher=await login({email:`dispatch-${nonce}@example.test`,tenantSlug:business.slug});
+      assert.equal(dispatcher.user.role,"manager");
+      // Role changes and deactivation take effect on the next request; the last administrator is protected.
+      await request(`${users}/${invited.user.id}`,{...resellerA,method:"PATCH",body:{role:"viewer",fullName:"Night Dispatcher"}});
+      assert.equal((await request("/users/me",{token:dispatcher.accessToken})).role,"viewer");
+      await request(`${users}/${invited.user.id}`,{...resellerA,method:"PATCH",body:{isActive:false}});
+      await request("/users/me",{token:dispatcher.accessToken,expected:403});
+      const admins=(await request(users,resellerA)).items.filter(row=>row.role==="tenant_admin"&&row.isActive);
+      if(admins.length===1)await request(`${users}/${admins[0].id}`,{...resellerA,method:"PATCH",body:{role:"viewer"},expected:409});
+      // Deactivating a pending invitee revokes the open invitation.
+      const pending=await request(users,{...resellerA,body:{fullName:"Pending",email:`pending-${nonce}@example.test`,role:"viewer"},expected:201});
+      await request(`${users}/${pending.user.id}`,{...resellerA,method:"PATCH",body:{isActive:false}});
+      await request("/auth/invitations/accept",{body:{token:pending.invitation.manualToken,password},expected:400});
+      // Other resellers cannot touch these users; every change is attributed to the reseller administrator.
+      await request(`${users}/${invited.user.id}`,{...resellerB,method:"PATCH",body:{isActive:true},expected:404});
+      const trail=(await pool.query(`SELECT action,lifecycle_details FROM reseller_audit WHERE reseller_id=$1 AND action LIKE 'customer_user.%'
+        AND target_id=$2 ORDER BY id`,[a.id,invited.user.id])).rows;
+      assert.deepEqual(trail.map(row=>row.action),["customer_user.invited","customer_user.updated","customer_user.updated"]);
+      assert.deepEqual([trail[1].lifecycle_details.before.role,trail[1].lifecycle_details.after.role],["manager","viewer"]);
+      assert.equal(JSON.stringify(trail).includes(invited.invitation.manualToken),false);
+    });
+    await t.test("PO Decision 4: Reseller alerts and geofences for assigned customers under its own identity",async()=>{
+      const {resellerA,resellerB}=dealerSessions;
+      const alerts=`/reseller/customers/${business.id}/alerts`;
+      const fence={name:"Dealer depot",description:"Set by the service provider",enabled:true,vehicles:[customerVehicle.id],
+        geometry:{type:"circle",center:[24.86,67.01],radius:250}};
+      const rule={name:"Dealer overspeed",type:"overspeed",severity:"warning",enabled:true,inApp:true,email:false,cooldown:600,threshold:90,vehicleId:customerVehicle.id};
+      const settings=await request(alerts+"/settings",resellerA);
+      assert.ok(settings.vehicles.some(row=>String(row.id)===String(customerVehicle.id)));
+      // Out-of-scope customers, other resellers and tenant tokens are refused; customer vehicles are validated.
+      await request(`/reseller/customers/${otherBusiness.id}/alerts/settings`,{...resellerA,expected:404});
+      await request(alerts+"/settings",{...resellerB,expected:404});
+      await request(alerts+"/settings",{...tenantAuth,expected:401});
+      const foreign=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Foreign alert vehicle') RETURNING id",[otherBusiness.id]);
+      await request(alerts+"/geofences",{...resellerA,body:{...fence,vehicles:[String(foreign.id)]},expected:400});
+      await request(alerts+"/rules",{...resellerA,body:{...rule,vehicleId:String(foreign.id)},expected:400});
+      const createdFence=await request(alerts+"/geofences",{...resellerA,body:fence,expected:201});
+      const createdRule=await request(alerts+"/rules",{...resellerA,body:rule,expected:201});
+      await request(`${alerts}/rules/${createdRule.id}`,{...resellerA,method:"PUT",body:{...rule,threshold:100}});
+      // The customer sees exactly what the reseller configured.
+      const customerView=await request("/alerts/settings",tenantAuth);
+      assert.ok(customerView.fences.some(row=>String(row.id)===String(createdFence.id)&&row.name==="Dealer depot"));
+      assert.equal(customerView.rules.find(row=>String(row.id)===String(createdRule.id)).threshold,100);
+      await request(`${alerts}/rules/${createdRule.id}`,{...resellerB,method:"DELETE",expected:404});
+      await request(`${alerts}/geofences/${createdFence.id}`,{...resellerA,method:"DELETE",expected:204});
+      assert.ok((await request(alerts+"/incidents",resellerA)).items);
+      assert.ok((await request(alerts+"/history",resellerA)).items);
+      // Attribution: the customer's trail has no user actor; reseller_audit names the reseller administrator.
+      const customerTrail=(await pool.query(`SELECT action,actor_id FROM alert_config_audit WHERE tenant_id=$1 AND target_id=ANY($2::bigint[]) ORDER BY id`,
+        [business.id,[createdFence.id,createdRule.id]])).rows;
+      assert.deepEqual(customerTrail.map(row=>[row.action,row.actor_id]),
+        [["geofence_created",null],["rule_created",null],["rule_updated",null],["geofences_deleted",null]]);
+      const resellerTrail=(await pool.query(`SELECT action FROM reseller_audit WHERE reseller_id=$1 AND action LIKE 'customer_alerts.%' ORDER BY id`,[a.id])).rows;
+      assert.deepEqual(resellerTrail.map(row=>row.action),["customer_alerts.geofence_created","customer_alerts.rule_created",
+        "customer_alerts.rule_updated","customer_alerts.geofences_deleted"]);
+      await request(`${alerts}/rules/${createdRule.id}`,{...resellerA,method:"DELETE",expected:204});
+      // Subscriptions: read-only for the reseller, scoped to assigned customers, without inventory internals.
+      const subscriptions=await request(`/reseller/customers/${business.id}/tracking-subscriptions`,resellerA);
+      assert.ok(Array.isArray(subscriptions.data));
+      assert.equal(subscriptions.data.some(row=>"device_lifecycle" in row),false);
+      await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions`,{...resellerA,expected:404});
+      await request(`/reseller/customers/${business.id}/tracking-subscriptions`,{...resellerA,method:"POST",body:{},expected:404});
+      // Tracking access: read-only, scoped, and every view is attributed to the operator.
+      const position=await request(`/reseller/vehicles/${customerVehicle.id}/position`,resellerA);
+      assert.ok(position.position===null ? ["no_gps","no_fix","provider_unavailable"].includes(position.reason) : Number.isFinite(position.position.latitude));
+      await request(`/reseller/vehicles/${customerVehicle.id}/position`,{...resellerB,expected:404});
+      await request(`/reseller/vehicles/${customerVehicle.id}/position`,{...tenantAuth,expected:401});
+      assert.equal((await db(`SELECT count(*)::int AS n FROM reseller_audit WHERE reseller_id=$1 AND action='vehicle.position_viewed' AND target_id=$2`,
+        [a.id,customerVehicle.id])).n,1);
+      // GPS installation for an assigned customer: only verified trackers allocated to that customer, with history.
+      const gps=`/reseller/vehicles/${customerVehicle.id}/gps-device`;
+      await request(`/reseller/inventory/${dealerSessions.firstDevice}/allocation`,{...resellerA,body:{tenantId:business.id},expected:204});
+      const before=await request(gps,resellerA);
+      const dealerTracker=before.available.find(row=>row.identifier===`dealer-gps-${nonce}`);
+      assert.ok(dealerTracker,"the allocated dealer tracker is offered for installation");
+      const original=before.installed?.traccarDeviceId??null;
+      await request(gps,{...resellerB,expected:404});
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,expectedDeviceId:original,tenantId:otherBusiness.id},expected:400});
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:"999999999",expectedDeviceId:original},expected:404});
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,expectedDeviceId:original==null?"1":null},expected:409});
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,expectedDeviceId:original},expected:204});
+      assert.equal((await request(gps,resellerA)).installed.traccarDeviceId,dealerTracker.traccarDeviceId);
+      assert.equal((await db("SELECT traccar_device_id::text AS id FROM vehicles WHERE id=$1",[customerVehicle.id])).id,dealerTracker.traccarDeviceId);
+      const installEvent=await db(`SELECT reseller_admin_id IS NOT NULL AS reseller,tenant_user_id,platform_admin_id FROM gps_device_events
+        WHERE device_id=$1 AND action IN ('installed','reassigned') ORDER BY id DESC LIMIT 1`,[dealerSessions.firstDevice]);
+      assert.deepEqual([installEvent.reseller,installEvent.tenant_user_id,installEvent.platform_admin_id],[true,null,null]);
+      // Transfer between the customer's own vehicles: offered, attributed, and never across customers.
+      const spare=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Transfer target') RETURNING id::text AS id",[business.id]);
+      const foreignVehicle=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,'Foreign target') RETURNING id::text AS id",[otherBusiness.id]);
+      const spareGps=`/reseller/vehicles/${spare.id}/gps-device`;
+      const offered=(await request(spareGps,resellerA)).installedElsewhere.find(row=>row.vehicleId===String(customerVehicle.id));
+      assert.equal(offered?.traccarDeviceId,dealerTracker.traccarDeviceId);
+      await request(`/reseller/vehicles/${foreignVehicle.id}/gps-device`,{...resellerA,method:"PUT",
+        body:{traccarDeviceId:dealerTracker.traccarDeviceId,fromVehicleId:String(customerVehicle.id),expectedDeviceId:null},expected:404});
+      await request(spareGps,{...resellerA,method:"PUT",body:{traccarDeviceId:"999999999",fromVehicleId:String(customerVehicle.id),expectedDeviceId:null},expected:409});
+      await request(spareGps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,fromVehicleId:spare.id,expectedDeviceId:null},expected:400});
+      await request(spareGps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,fromVehicleId:String(customerVehicle.id),expectedDeviceId:null},expected:204});
+      assert.equal((await request(spareGps,resellerA)).installed.traccarDeviceId,dealerTracker.traccarDeviceId);
+      assert.equal((await request(gps,resellerA)).installed,null);
+      const transferEvent=await db(`SELECT action,reseller_admin_id IS NOT NULL AS reseller,details->>'fromVehicleId' AS source FROM gps_device_events
+        WHERE device_id=$1 ORDER BY id DESC LIMIT 1`,[dealerSessions.firstDevice]);
+      assert.deepEqual([transferEvent.action,transferEvent.reseller,transferEvent.source],["reassigned",true,String(customerVehicle.id)]);
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:dealerTracker.traccarDeviceId,fromVehicleId:spare.id,expectedDeviceId:null},expected:204});
+      await db("UPDATE vehicles SET archived_at=now() WHERE id=ANY($1::bigint[]) RETURNING id",[[spare.id,foreignVehicle.id]]);
+      // Restore the original installation for the rest of the suite.
+      await request(gps,{...resellerA,method:"PUT",body:{traccarDeviceId:original,expectedDeviceId:dealerTracker.traccarDeviceId},expected:204});
+      assert.equal((await request(gps,resellerA)).installed?.traccarDeviceId??null,original);
+      assert.equal((await db(`SELECT count(*)::int AS n FROM reseller_audit WHERE reseller_id=$1 AND action='vehicle.gps_installation_changed' AND target_id=$2`,
+        [a.id,customerVehicle.id])).n,3);
+      // VEH-ON-BEHALF-01: vehicle create and edit for an assigned customer, scoped and attributed.
+      const vehicleBody={tenantId:String(business.id),name:`Dealer added ${nonce}`,registrationNumber:`DLR-${nonce}`.slice(0,50),make:"Suzuki",model:"Bolan"};
+      await request("/reseller/vehicles",{...resellerB,method:"POST",body:vehicleBody,expected:404});
+      await request("/reseller/vehicles",{...resellerA,method:"POST",body:{...vehicleBody,tenantId:String(otherBusiness.id)},expected:404});
+      await request("/reseller/vehicles",{...resellerA,method:"POST",body:{...vehicleBody,traccarDeviceId:"1"},expected:400});
+      await request("/reseller/vehicles",{...resellerA,method:"POST",body:{...vehicleBody,name:"  "},expected:400});
+      await request("/reseller/vehicles",{...tenantAuth,method:"POST",body:vehicleBody,expected:401});
+      const added=await request("/reseller/vehicles",{...resellerA,method:"POST",body:vehicleBody,expected:201});
+      assert.deepEqual([added.name,added.registrationNumber,added.status],[vehicleBody.name,vehicleBody.registrationNumber,"active"]);
+      assert.equal((await db("SELECT tenant_id::text AS t,traccar_device_id,gps_installed_at FROM vehicles WHERE id=$1",[added.id])).t,String(business.id));
+      await request("/reseller/vehicles",{...resellerA,method:"POST",body:vehicleBody,expected:409});
+      const addedPath=`/reseller/vehicles/${added.id}`;
+      await request(addedPath,{...resellerB,method:"PATCH",body:{name:"Taken over"},expected:404});
+      await request(addedPath,{...resellerA,method:"PATCH",body:{tenantId:String(otherBusiness.id)},expected:400});
+      await request(addedPath,{...resellerA,method:"PATCH",body:{status:"archived"},expected:400});
+      const edited=await request(addedPath,{...resellerA,method:"PATCH",body:{name:`Dealer edited ${nonce}`,status:"inactive",make:null}});
+      assert.deepEqual([edited.name,edited.status,edited.make,edited.model],[`Dealer edited ${nonce}`,"inactive",null,"Bolan"]);
+      assert.equal((await request(addedPath,resellerA)).status,"inactive");
+      const vehicleTrail=(await pool.query(`SELECT action,reseller_admin_id IS NOT NULL AS attributed,lifecycle_details FROM reseller_audit
+        WHERE reseller_id=$1 AND target_id=$2 AND action LIKE 'vehicle.%' ORDER BY id`,[a.id,added.id])).rows;
+      assert.deepEqual(vehicleTrail.map(row=>[row.action,row.attributed]),[["vehicle.created",true],["vehicle.updated",true]]);
+      assert.deepEqual([vehicleTrail[1].lifecycle_details.before.status,vehicleTrail[1].lifecycle_details.after.status],["active","inactive"]);
+      await db("UPDATE vehicles SET archived_at=now() WHERE id=$1 RETURNING id",[added.id]);
+      await request(addedPath,{...resellerA,method:"PATCH",body:{name:"Archived edit"},expected:404});
+      // PO Decision 7: role-based search never crosses tenant or reseller scope and hides categories a role cannot open.
+      const term=`findme${nonce}`.toLowerCase();
+      const own=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,$2) RETURNING id::text AS id",[business.id,`${term} own van`]);
+      const foreignVan=await db("INSERT INTO vehicles(tenant_id,name) VALUES($1,$2) RETURNING id::text AS id",[otherBusiness.id,`${term} foreign van`]);
+      const driver=await db("INSERT INTO drivers(tenant_id,full_name) VALUES($1,$2) RETURNING id::text AS id",[business.id,`${term} driver`]);
+      await db("INSERT INTO users(tenant_id,full_name,email,password_hash,role) VALUES($1,$2,$3,$4,'viewer') RETURNING id",
+        [business.id,`${term} person`,`${term}@example.test`,hash]);
+      const found=async(path,auth)=>(await request(path,{...auth,method:"POST",body:{query:term.toUpperCase()}})).data;
+      const ids=(rows,kind)=>rows.filter(row=>row.kind===kind).map(row=>row.id);
+      const adminRows=await found("/search",tenantAuth);
+      assert.deepEqual(ids(adminRows,"vehicle"),[own.id]);
+      assert.deepEqual(ids(adminRows,"driver"),[driver.id]);
+      assert.equal(ids(adminRows,"user").length,1);
+      assert.ok(adminRows.every(row=>["vehicle","archived","subscription","driver","group","geofence","gps","sim","user"].includes(row.kind)));
+      const viewerRows=await found("/search",viewerAuth);
+      assert.deepEqual(ids(viewerRows,"vehicle"),[own.id]);
+      assert.equal(viewerRows.some(row=>["user","sim"].includes(row.kind)),false,"viewers cannot search users or SIMs");
+      assert.equal((await found("/search",managerAuth)).some(row=>row.kind==="user"),false,"managers cannot search users");
+      const personalRows=await found("/search",personalAuth);
+      assert.equal(personalRows.some(row=>row.id===own.id||row.id===foreignVan.id||["driver","user","sim"].includes(row.kind)),false);
+      const dealerA=await found("/reseller/search",resellerA);
+      assert.deepEqual(ids(dealerA,"vehicle"),[own.id]);
+      const dealerB=await found("/reseller/search",resellerB);
+      assert.deepEqual(ids(dealerB,"vehicle"),[foreignVan.id]);
+      assert.equal(dealerB.some(row=>row.kind==="driver"||row.kind==="user"),false);
+      await request("/search",{...tenantAuth,method:"POST",body:{query:"x"},expected:400});
+      await request("/search",{...tenantAuth,method:"POST",body:{query:"ab\u0000c"},expected:400});
+      await request("/search",{method:"POST",body:{query:term},expected:401});
+      await request("/reseller/search",{...tenantAuth,method:"POST",body:{query:term},expected:401});
+      await db("UPDATE vehicles SET archived_at=now() WHERE id=ANY($1::bigint[]) RETURNING id",[[own.id,foreignVan.id]]);
+      // Archived vehicles move to their own authorized category; resellers see them marked as archived.
+      const afterArchive=await found("/search",viewerAuth);
+      assert.deepEqual([ids(afterArchive,"vehicle"),ids(afterArchive,"archived")],[[],[own.id]]);
+      const archivedForDealer=(await found("/reseller/search",resellerA)).find(row=>row.kind==="vehicle"&&row.id===own.id);
+      assert.match(archivedForDealer?.detail??"",/Archived/);
+      assert.equal((await found("/reseller/search",resellerB)).some(row=>row.id===own.id),false);
+      // Subscriptions: billing readers only, and the reseller link names the customer.
+      assert.equal((await found("/search",managerAuth)).some(row=>row.kind==="subscription"),false);
+      const fixtureSubscription=(await pool.query(`INSERT INTO tracking_subscriptions(tenant_id,device_id,status,starts_on)
+        VALUES($1,$2,'active',current_date) ON CONFLICT DO NOTHING RETURNING id::text AS id`,[business.id,dealerSessions.firstDevice])).rows[0];
+      const subscriptionQuery={method:"POST",body:{query:`dealer-gps-${nonce}`}};
+      const dealerSubscriptions=(await request("/reseller/search",{...resellerA,...subscriptionQuery})).data.filter(row=>row.kind==="subscription");
+      assert.ok(dealerSubscriptions.length>=1 && dealerSubscriptions.every(row=>row.parent===String(business.id)),JSON.stringify(dealerSubscriptions));
+      assert.ok((await request("/search",{...tenantAuth,...subscriptionQuery})).data.some(row=>row.kind==="subscription"));
+      assert.equal((await request("/reseller/search",{...resellerB,...subscriptionQuery})).data.some(row=>row.kind==="subscription"),false);
+      if (fixtureSubscription) await db("UPDATE tracking_subscriptions SET status='cancelled',ends_on=current_date WHERE id=$1 RETURNING id",[fixtureSubscription.id]);
     });
     await t.test("active incidents open on fresh evidence, survive acknowledgement and clear on corresponding evidence",async()=>{
       const {runBatch}=require("../src/services/alert-worker");

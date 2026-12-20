@@ -421,6 +421,143 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     const customerInvoice=await json("/billing/invoices/"+draft.id,customer);
     assert.equal(customerInvoice.currency,"USD");
     assert.equal(Number(customerInvoice.balance),7.75);
+    // The installed fixture device of this customer has no tracking subscription, so nothing beyond the base is billed.
+    assert.deepEqual((await json("/billing/invoices/"+draft.id,customer)).lines.map(line=>line.kind),["saas_base"]);
+  });
+
+  await t.test("PO Decision 1: only explicit active GPS tracking subscriptions are billable",async()=>{
+    const root="/platform/billing";
+    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const fleet=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Tracking Fleet','tracking-fleet','business') RETURNING id");
+    const vehicle=async(n,archived=false)=>one(`INSERT INTO vehicles(tenant_id,traccar_device_id,name,gps_installed_at,archived_at)
+      VALUES ($1,$2,$3,now()-interval '1 day',$4) RETURNING id`,[fleet.id,700+n,"Tracked "+n,archived?new Date().toISOString():null]);
+    const device=async(n,installed=true)=>one(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,status,lifecycle_status)
+      VALUES ($1,$2,$3,$4,$5) RETURNING id`,installed?[700+n,"tracking-"+n,fleet.id,"assigned","installed"]:[null,"tracking-"+n,null,"available","available"]);
+    const d1=await device(1),d2=await device(2),spare=await device(3,false),d4=await device(4),d5=await device(5);
+    const v1=await vehicle(1),v2=await vehicle(2),v4=await vehicle(4),v5=await vehicle(5);
+    // Registration and installation alone never make anything billable.
+    assert.equal((await json(root+"/tracking-subscriptions?tenantId="+fleet.id)).data.length,0);
+    const tracking=root+"/tracking-subscriptions";
+    const activate=(deviceId,expected=201,extra={})=>request(tracking,"POST",{tenantId:fleet.id,deviceId,startsOn:day,reason:"Customer ordered tracking",...extra},expected);
+    await activate(spare.id,404);
+    await activate(d1.id,400,{reason:""});
+    await activate(d1.id,400,{startsOn:"2999-01-01"});
+    const s1=await activate(d1.id);
+    assert.deepEqual([s1.status,s1.vehicle_id,s1.events[0].action],["active",v1.id,"activated"]);
+    await activate(d1.id,409);
+    const s2=await activate(d2.id),s4=await activate(d4.id);
+    assert.equal((await call(tracking,sign("sna-fleet-users"))).status,401);
+    // Suspension excludes from billing; cancellation ends it; both are explicit and audited.
+    const status=(id,body,expected=200)=>request(`${tracking}/${id}/status`,"PATCH",body,expected);
+    await status(s4.id,{action:"resume",reason:"Not suspended"},409);
+    assert.equal((await status(s4.id,{action:"suspend",reason:"Customer paused service"})).status,"suspended");
+    await status(s2.id,{action:"cancel",endsOn:"2999-01-01",reason:"Future end"},400);
+    assert.equal((await status(s2.id,{action:"cancel",reason:"Customer cancelled on day one"})).status,"cancelled");
+    await status(s2.id,{action:"cancel",reason:"Repeat"},409);
+    // Archival does not cancel billing.
+    await pool.query("UPDATE vehicles SET archived_at=now() WHERE id=$1",[v1.id]);
+    assert.equal((await json(`${tracking}/${s1.id}`)).status,"active");
+    // Replacement keeps the same subscription on the new device; transfer moves it without duplicating.
+    await request(`${tracking}/${s1.id}/replacement`,"POST",{deviceId:d4.id,reason:"Faulty unit swapped"},409);
+    const replaced=await request(`${tracking}/${s1.id}/replacement`,"POST",{deviceId:d5.id,reason:"Faulty unit swapped"},200);
+    assert.deepEqual([replaced.id,replaced.device_id,replaced.vehicle_id],[s1.id,d5.id,v5.id]);
+    await request(`${tracking}/${s1.id}/transfer`,"POST",{vehicleId:v1.id,reason:"Archived vehicle"},409);
+    const moved=await request(`${tracking}/${s1.id}/transfer`,"POST",{vehicleId:v2.id,reason:"Tracker moved to the second van"},200);
+    assert.equal(moved.vehicle_id,v2.id);
+    assert.deepEqual(moved.events.map(event=>event.action),["vehicle_transferred","device_replaced","activated"]);
+    await request(`${tracking}/${s2.id}/transfer`,"POST",{vehicleId:v4.id,reason:"Cancelled service"},409);
+    // Indicative PKR 3,000 per year is configured in the plan version, not hardcoded.
+    const plan=await request(root+"/plans","POST",{code:"TRACKING-ANNUAL",name:"Annual Tracking",audience:"business"},201);
+    const version=await request(root+"/plans/"+plan.id+"/versions","POST",{
+      effectiveOn:day,intervalMonths:12,currency:"PKR",basePrice:"0.00",excessPrice:"3000.00",includedDevices:0,
+    },201);
+    const sub=await request(root+"/subscriptions","POST",{tenantId:fleet.id,startsOn:day,planVersionId:version.id,renewalMode:"manual"},201);
+    await request(root+"/subscriptions/"+sub.id+"/status","PATCH",{action:"activate",reason:"Tracking fixture"},200);
+    const draft=await request(root+"/subscriptions/"+sub.id+"/invoices","POST",{periodStart:day},201);
+    const invoice=await json(root+"/invoices/"+draft.id);
+    assert.deepEqual(invoice.lines.map(line=>[line.kind,line.quantity,Number(line.unit_price)]),[["saas_base",1,0],["saas_excess",1,3000]]);
+    assert.equal(Number(invoice.total),3000);
+    assert.deepEqual(invoice.snapshots.map(row=>row.device_id),[d5.id]);
+    assert.equal((await one("SELECT tracking_subscription_id FROM billing_device_snapshots WHERE invoice_id=$1",[draft.id])).tracking_subscription_id,s1.id);
+    // Customers read only their own subscriptions, without inventory internals; history is immutable.
+    const customer=(await json("/auth/login",null,"POST",{tenantSlug:"later-business",email:"customer@example.test",password})).accessToken;
+    assert.deepEqual((await json("/billing/tracking-subscriptions",customer)).data,[]);
+    assert.equal((await call(`/billing/tracking-subscriptions/${s1.id}`,customer)).status,404);
+    assert.ok((await json(`${root}/history/tracking/${s1.id}`)).data.some(event=>event.action==="tracking_device_replaced"));
+    await assert.rejects(pool.query("UPDATE tracking_subscription_events SET reason='rewritten' WHERE subscription_id=$1",[s1.id]),{code:"23514"});
+  });
+
+  // Step 43.5.4.11: the original checklist was not recoverable from the repository. This matrix exercises every
+  // billing write route with permitted and forbidden actors and states, and checks resulting state and audit.
+  await t.test("Step 43.5.4.11 billing mutation matrix: actors, states, results and audit",async()=>{
+    const root="/platform/billing";
+    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const customerToken=(await json("/auth/login",null,"POST",{tenantSlug:"later-business",email:"customer@example.test",password})).accessToken;
+    const writes=[["/plans","POST"],["/plans/1","PATCH"],["/plans/1/versions","POST"],["/licenses","POST"],["/licenses/1","PATCH"],
+      ["/subscriptions","POST"],["/subscriptions/generate-due","POST"],["/subscriptions/1/status","PATCH"],["/subscriptions/1/schedule","PATCH"],
+      ["/subscriptions/1/terms","POST"],["/subscriptions/1/invoices","POST"],["/tracking-subscriptions","POST"],["/tracking-subscriptions/1/status","PATCH"],
+      ["/tracking-subscriptions/1/replacement","POST"],["/tracking-subscriptions/1/transfer","POST"],["/invoices","POST"],["/invoices/1/lines","PATCH"],
+      ["/invoices/1/finalize","POST"],["/invoices/1/void","POST"],["/invoices/1/payments","POST"],["/invoices/1/payments/1/reverse","POST"]];
+    const before=(await one("SELECT count(*)::integer AS count FROM billing_events")).count;
+    // Forbidden actors: no token, customer and reseller sessions, a tenant-audience token and a disabled Platform administrator.
+    for (const [route,method] of writes) {
+      for (const token of [null,customerToken,resellerToken,sign("sna-fleet-users")]) {
+        assert.equal((await call(root+route,token,method,{})).status,401,`${method} ${route}`);
+      }
+      assert.equal((await call(root+route,sign("sna-fleet-platform",disabled.id),method,{})).status,403,`${method} ${route} disabled`);
+    }
+    // The customer billing API is read-only: there are no write routes at all.
+    for (const [route,method] of [["/invoices","POST"],["/invoices/1/payments","POST"],["/subscriptions/1/status","PATCH"],["/tracking-subscriptions","POST"]]) {
+      assert.equal((await call("/billing"+route,customerToken,method,{})).status,404,`customer ${method} ${route}`);
+    }
+    assert.equal((await one("SELECT count(*)::integer AS count FROM billing_events")).count,before,"refused requests leave no audit or state");
+    // Permitted Platform mutations, state by state.
+    const lines=[{kind:"hardware_sale",description:"Tracker unit",quantity:2,unitPrice:"4500.00"}];
+    await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"PKR",requestKey:"matrix-key",lines:[]},400);
+    const draft=await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"PKR",requestKey:"matrix-invoice-1",lines},201);
+    assert.deepEqual(await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"PKR",requestKey:"matrix-invoice-1",lines},200),{id:draft.id,replayed:true});
+    await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"PKR",requestKey:"matrix-invoice-1",lines:[{...lines[0],quantity:3}]},409);
+    const invoice=root+"/invoices/"+draft.id;
+    await request(invoice+"/payments","POST",{amount:"1.00",currency:"PKR",paidOn:day,method:"cash",requestKey:"matrix-draft-pay"},409);
+    const edited=await request(invoice+"/lines","PATCH",{lines:[{...lines[0],quantity:1},{kind:"connectivity",description:"Data plan",quantity:1,unitPrice:"500.00"}]},200);
+    assert.equal(Number(edited.total),5000);
+    await request(invoice+"/finalize","POST",{issuedOn:"2999-01-01"},400);
+    const issued=await request(invoice+"/finalize","POST",{issuedOn:day},200);
+    assert.match(issued.invoice_number,/^SNA-\d{10}$/);
+    assert.equal((await request(invoice+"/finalize","POST",{issuedOn:day},200)).invoice_number,issued.invoice_number,"same finalize replays");
+    await request(invoice+"/lines","PATCH",{lines},409);
+    // Payments: bounded by the balance, idempotent by request key, reversible once.
+    await request(invoice+"/payments","POST",{amount:"5000.01",currency:"PKR",paidOn:day,method:"cash",requestKey:"matrix-over"},409);
+    await request(invoice+"/payments","POST",{amount:"10.00",currency:"USD",paidOn:day,method:"cash",requestKey:"matrix-currency"},409);
+    await request(invoice+"/payments","POST",{amount:"0",currency:"PKR",paidOn:day,method:"cash",requestKey:"matrix-zero"},409);
+    const payment=await request(invoice+"/payments","POST",{amount:"2000.00",currency:"PKR",paidOn:day,method:"bank_transfer",requestKey:"matrix-pay-1"},201);
+    assert.equal((await request(invoice+"/payments","POST",{amount:"2000.00",currency:"PKR",paidOn:day,method:"bank_transfer",requestKey:"matrix-pay-1"},200)).replayed,true);
+    await request(invoice+"/payments","POST",{amount:"2500.00",currency:"PKR",paidOn:day,method:"bank_transfer",requestKey:"matrix-pay-1"},409);
+    assert.deepEqual([Number((await json(invoice)).collected),Number((await json(invoice)).balance)],[2000,3000]);
+    await request(invoice+"/void","POST",{reason:"Paid invoice"},409);
+    await request(`${invoice}/payments/${payment.id}/reverse`,"POST",{reason:"Bank returned the transfer"},201);
+    assert.equal((await request(`${invoice}/payments/${payment.id}/reverse`,"POST",{reason:"Bank returned the transfer"},200)).replayed,true);
+    await request(`${invoice}/payments/${payment.id}/reverse`,"POST",{reason:"Different reason"},409);
+    await request(`${invoice}/payments/999999999/reverse`,"POST",{reason:"Missing"},404);
+    assert.equal(Number((await json(invoice)).balance),5000);
+    // Void, then no further issue, payment or edit; a correction must reference a void invoice in the same currency.
+    await request(invoice+"/void","POST",{reason:"Wrong unit price"},200);
+    await request(invoice+"/void","POST",{reason:"Again"},200);
+    await request(invoice+"/payments","POST",{amount:"1.00",currency:"PKR",paidOn:day,method:"cash",requestKey:"matrix-after-void"},409);
+    await request(invoice+"/lines","PATCH",{lines},409);
+    await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"USD",requestKey:"matrix-correction-usd",lines,correctsInvoiceId:draft.id},409);
+    const correction=await request(root+"/invoices","POST",{tenantId:tenant.id,currency:"PKR",requestKey:"matrix-correction",lines,correctsInvoiceId:draft.id},201);
+    // The customer sees the issued (now void) invoice; the correction is still a draft and is not visible to them.
+    const visible=(await json("/billing/invoices",customerToken)).data.map(row=>row.id);
+    assert.deepEqual([visible.includes(draft.id),visible.includes(correction.id)],[true,false]);
+    assert.equal((await json("/billing/invoices/"+draft.id,customerToken)).status,"void");
+    assert.equal((await call("/billing/invoices/"+correction.id,customerToken)).status,404);
+    // Every permitted mutation left exactly one audit event, attributed to the Platform administrator.
+    const events=(await pool.query(`SELECT action,platform_admin_id FROM billing_events WHERE resource='invoice' AND resource_id=ANY($1::bigint[]) ORDER BY id`,
+      [[draft.id,correction.id]])).rows;
+    assert.deepEqual(events.map(row=>row.action),["manual_draft_created","draft_lines_changed","invoice_issued","payment_recorded","payment_reversed",
+      "invoice_voided","manual_draft_created"]);
+    assert.ok(events.every(row=>row.platform_admin_id===admin.id));
   });
 
   await t.test("platform global search bounds results, prioritizes identifiers and preserves privacy", async () => {

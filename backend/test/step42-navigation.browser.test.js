@@ -269,6 +269,38 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     });
   });
   app.get("/api/reseller/customers/8",(_req,res)=>res.json(resellerCustomer));
+  // PO Decision 4: customer users managed by the reseller (no passwords in any payload).
+  const resellerCustomerUsers=[{id:"81",fullName:"Fixture Administrator",email:"admin@fixture.test",role:"tenant_admin",isActive:true,invitationPending:false}];
+  const resellerUserWrites=[];
+  app.get("/api/reseller/customers/8/users",(_req,res)=>res.json({items:resellerCustomerUsers}));
+  app.get("/api/reseller/customers/8/tracking-subscriptions",(_req,res)=>res.json({data:[{id:"4",tenant_id:"8",device_id:"9",
+    device_identifier:"000101",device_name:"Courier GPS",vehicle_id:"1",vehicle_name:"Courier Van",vehicle_archived:false,
+    status:"active",starts_on:"2026-11-01",ends_on:null}],pagination:{limit:50,offset:0,total:1,hasMore:false}}));
+  app.post("/api/reseller/customers/8/users",(req,res)=>{
+    resellerUserWrites.push({method:"POST",body:req.body});
+    const user={id:String(82+resellerCustomerUsers.length),fullName:req.body.fullName,email:req.body.email,role:req.body.role,isActive:false,invitationPending:true};
+    resellerCustomerUsers.push(user);
+    res.status(201).json({user,invitation:{id:"91",deliveryStatus:"manual",expiresAt:"2026-12-01T00:00:00Z",manualToken:"a".repeat(64)}});
+  });
+  app.patch("/api/reseller/customers/8/users/:userId",(req,res)=>{
+    resellerUserWrites.push({method:"PATCH",id:req.params.userId,body:req.body});
+    const user=resellerCustomerUsers.find(row=>row.id===req.params.userId);
+    Object.assign(user,req.body);res.json(user);
+  });
+  // PO Decision 4: alerts and geofences of an assigned customer, under the reseller's own session.
+  const resellerAlertWrites=[];
+  const resellerAlertRules=[];
+  app.get("/api/reseller/customers/8/alerts/settings",(_req,res)=>res.json({fences:[],rules:resellerAlertRules,
+    vehicles:[{id:"1",name:"Courier Van"}],groups:[],inApp:true,email:false,smtpEnabled:false,nativeGeofences:false}));
+  app.get("/api/reseller/customers/8/alerts/history",(_req,res)=>res.json({items:[{id:"5",event_id:"5",type:"overspeed",severity:"warning",
+    vehicle_id:"1",vehicle_name:"Courier Van",message:"Courier Van exceeded 90 km/h",occurred_at:"2026-01-01T00:00:00Z"}],next:null}));
+  app.get("/api/reseller/customers/8/alerts/incidents",(_req,res)=>res.json({items:[],limited:false}));
+  app.post("/api/reseller/customers/8/alerts/rules",(req,res)=>{
+    resellerAlertWrites.push({body:req.body,auth:req.get("Authorization")??null});
+    resellerAlertRules.push({id:"71",name:req.body.name,description:"",type:req.body.type,severity:req.body.severity,enabled:true,
+      in_app:true,email:false,cooldown:req.body.cooldown,threshold:req.body.threshold,vehicle_id:null,group_id:null});
+    res.status(201).json({id:"71"});
+  });
   app.get("/api/reseller/customers/8/invitations/status",(_req,res)=>res.json({
     invitation:{state:"pending",deliveryStatus:"disabled",expiresAt:"2026-12-01T00:00:00Z",canResend:true},
   }));
@@ -340,6 +372,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     });
   });
   const vehicleDirectoryRequests = [];
+  // IMG-CATALOG-01: the Platform image catalog with its seeded category illustrations.
+  app.get("/api/platform/image-catalog",(_req,res)=>res.json({budgetPkr:0,categories:["car","van"],data:["car","van"].map((category,index)=>({
+    id:String(index+1),kind:"category_illustration",category,make:null,model:null,title:`${category[0].toUpperCase()+category.slice(1)} category illustration`,
+    sourceType:"original_sna",author:"SNA Technologies",licence:"SNA Technologies original work; all rights reserved",licenceUrl:null,sourceReference:null,
+    assetReference:`frontend/src/components/vehicle-icon-catalog.js#${category}`,acquiredOn:"2026-12-19",costPkr:0,active:true,updatedAt:"2026-12-19T00:00:00.000Z"}))}));
   app.get("/api/platform/ops/vehicles",(req,res)=>{
     vehicleDirectoryRequests.push({...req.query});
     res.json({
@@ -431,6 +468,27 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const batchC={iconPuts:[],shares:[],shareCreates:[],revokes:[],commandRequests:[],policyPuts:[],permissionPuts:[],publicAuth:[],commands:[]};
   if (process.env.SNA_BATCH_C) {
     let override=null;
+    // Decision 6: reseller vehicle import (preview, all-or-nothing import, status).
+    batchC.imports={previews:[],runs:[],list:[]};
+    app.get("/api/reseller/imports/vehicles/template",(_req,res)=>res.type("text/csv").send("name,registration_number,make,model,gps_identifier\r\n"));
+    app.get("/api/reseller/imports/vehicles",(req,res)=>res.json({imports:req.query.tenantId==="8"?batchC.imports.list:[],limits:{maxRows:500,maxBytes:262144}}));
+    app.post("/api/reseller/imports/vehicles/preview",(req,res)=>{batchC.imports.previews.push(req.body);
+      const bad=req.body.csv.includes("Duplicate");
+      res.json({customer:{id:"8",name:"Reseller customer fixture"},fingerprint:"f".repeat(64),canImport:!bad,problems:[],
+        capacity:{authorized:null,utilized:2,available:null},summary:{total:2,ready:bad?1:2,errors:bad?1:0,trackers:1},
+        rows:[{rowNumber:2,name:"Import Van",registrationNumber:"IMP-1",make:"Suzuki",model:"Every",gpsIdentifier:"356938035643810",status:"ready",errors:[]},
+          {rowNumber:3,name:bad?"Duplicate Van":"Import Truck",registrationNumber:bad?"IMP-1":"IMP-2",make:"Hino",model:"300",gpsIdentifier:null,
+            status:bad?"error":"ready",errors:bad?["Registration number repeats row 2."]:[]}]});});
+    app.post("/api/reseller/imports/vehicles",(req,res)=>{batchC.imports.runs.push(req.body);
+      const report={id:"31",tenantId:"8",replayed:false,createdAt:"2026-12-20T09:00:00.000Z",fingerprint:"f".repeat(64),
+        summary:{total:2,created:2,trackersInstalled:1},rows:[{rowNumber:2,vehicleId:"41",name:"Import Van",registrationNumber:"IMP-1",gpsIdentifier:"356938035643810"},
+          {rowNumber:3,vehicleId:"42",name:"Import Truck",registrationNumber:"IMP-2",gpsIdentifier:null}]};
+      batchC.imports.list=[{id:"31",total:2,created:2,trackersInstalled:1,createdAt:report.createdAt,importedBy:"reseller"}];
+      res.status(201).json(report);});
+    app.get("/api/reseller/imports/vehicles/31",(_req,res)=>res.json({id:"31",tenantId:"8",replayed:false,provider:"available",
+      summary:{total:2,created:2,trackersInstalled:1},states:{awaiting_connection:1,imported:1},
+      rows:[{rowNumber:2,vehicleId:"41",name:"Import Van",registrationNumber:"IMP-1",gpsIdentifier:"356938035643810",state:"awaiting_connection"},
+        {rowNumber:3,vehicleId:"42",name:"Import Truck",registrationNumber:"IMP-2",gpsIdentifier:null,state:"imported"}]}));
     app.get("/api/vehicles/map-icons",(_req,res)=>res.json({catalog:[],limited:false,vehicles:[
       {vehicleId:"1",category:null,override,suggested:"van",icon:override??"van"},{vehicleId:"2",category:null,override:null,suggested:null,icon:"car"}]}));
     app.put("/api/vehicles/:id/map-icon",(req,res)=>{batchC.iconPuts.push(req.body);override=req.body.icon??null;
@@ -462,6 +520,133 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.get("/api/vehicle-security/manager-permissions",(_req,res)=>res.json({managers:[{userId:"7",name:"Fleet Manager",email:"manager@example.test",
       allowed:batchC.permissionPuts.at(-1)?.allowed??false}]}));
     app.put("/api/vehicle-security/manager-permissions/:userId",(req,res)=>{batchC.permissionPuts.push(req.body);res.json({userId:req.params.userId,allowed:req.body.allowed});});
+    // Decisions 4 and 9: customer consent, simulated notifications and recovery.
+    batchC.consentPuts=[];batchC.resolutions=[];batchC.operatorRequests=[];
+    app.get("/api/vehicle-security/provider-consent",(_req,res)=>res.json({providerMaySendCommands:batchC.consentPuts.at(-1)?.providerMaySendCommands??false}));
+    app.put("/api/vehicle-security/provider-consent",(req,res)=>{batchC.consentPuts.push(req.body);res.json(req.body);});
+    app.get("/api/vehicle-security/notifications",(_req,res)=>res.json({items:[{id:"1",event:"acknowledged",channel:"in_app",delivery:"simulated",
+      createdAt:new Date().toISOString(),commandId:"2",command:"mobilize",vehicleId:"1",vehicleName:"Courier Van"}]}));
+    app.post("/api/vehicles/:id/commands/:commandId/resolution",(req,res)=>{
+      batchC.resolutions.push({body:req.body,reauth:req.get("X-Reauthentication")});
+      const command=batchC.commands.find(item=>item.id===req.params.commandId);
+      Object.assign(command,{resolvable:false,resolution:{state:req.body.resolution,evidence:req.body.evidence,resolvedAt:new Date().toISOString(),resolvedBy:"Fixture Admin"}});
+      res.json({command});});
+    // Operator (Platform) vehicle actions under the operator's own identity.
+    const operatorVehicle={id:"1",name:"Courier Van",registrationNumber:"SNA-101",make:"Toyota",model:"Hiace",archived:false,gpsInstalled:true,
+      customer:{id:"3",name:"Fixture Logistics",customerType:"business"}};
+    app.get("/api/platform/vehicles/:id",(req,res)=>{batchC.operatorRequests.push(req.get("Authorization")??null);res.json(operatorVehicle);});
+    // Decision 4: reseller vehicle operations for an assigned customer.
+    batchC.resellerVehicleQueries=[];batchC.gpsChanges=[];
+    const resellerGps={installed:null,available:[{traccarDeviceId:"501",name:"Dealer Van GPS",identifier:"356938035643809"}],
+      installedElsewhere:[{traccarDeviceId:"502",name:"Spare Truck GPS",identifier:"356938035643810",vehicleId:"2",vehicleName:"Spare Truck",registrationNumber:"KHI-502"}]};
+    app.get("/api/reseller/vehicles",(req,res)=>{batchC.resellerVehicleQueries.push(req.query);
+      res.json({items:[{...operatorVehicle,customer:{...operatorVehicle.customer,id:"8",name:"Reseller customer fixture",status:"active"}}],
+        pagination:{limit:50,offset:0,hasMore:false}});});
+    app.get("/api/reseller/vehicles/:id",(_req,res)=>res.json({...operatorVehicle,fleet:{groupId:null,fleetNumber:null,driverId:null},
+      customer:{id:"8",name:"Reseller customer fixture",customerType:"business"}}));
+    // VEH-ON-BEHALF-01: drivers, groups, fleet details and archival for the reseller's Business customer.
+    batchC.fleet={drivers:[{id:"61",fullName:"Asif Driver",phone:null,licenseNumber:null,isActive:true}],groups:[{id:"71",name:"North Routes"}],writes:[]};
+    const fleetWrite=(req,res,status,body)=>{batchC.fleet.writes.push({method:req.method,path:req.path,body:req.body,auth:req.get("Authorization")??null});
+      return body===undefined?res.sendStatus(status):res.status(status).json(body);};
+    app.get("/api/reseller/customers/8/fleet/drivers",(_req,res)=>res.json(batchC.fleet.drivers));
+    app.get("/api/reseller/customers/8/fleet/groups",(_req,res)=>res.json(batchC.fleet.groups));
+    app.post("/api/reseller/customers/8/fleet/drivers",(req,res)=>{const driver={id:String(62+batchC.fleet.drivers.length),fullName:req.body.fullName,
+      phone:req.body.phone??null,licenseNumber:null,isActive:true};batchC.fleet.drivers.push(driver);fleetWrite(req,res,201,driver);});
+    app.patch("/api/reseller/customers/8/fleet/groups/:id",(req,res)=>{const group=batchC.fleet.groups.find(item=>item.id===req.params.id);
+      group.name=req.body.name;fleetWrite(req,res,200,group);});
+    app.patch("/api/reseller/customers/8/fleet/vehicles/:id/details",(req,res)=>fleetWrite(req,res,204));
+    app.put("/api/reseller/customers/8/fleet/vehicles/:id/driver",(req,res)=>fleetWrite(req,res,204));
+    app.delete("/api/reseller/vehicles/:id",(req,res)=>fleetWrite(req,res,204));
+    // Decision 7: role-scoped search results (the server decides the categories).
+    batchC.searches=[];
+    app.post("/api/search",(req,res)=>{batchC.searches.push({scope:"tenant",query:req.body?.query,auth:req.get("Authorization")??null});
+      res.json({data:[{kind:"driver",id:"4",title:"Fixture Driver",detail:"LIC-44"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Toyota Hiace"}]});});
+    app.post("/api/reseller/search",(req,res)=>{batchC.searches.push({scope:"reseller",query:req.body?.query,auth:req.get("Authorization")??null});
+      res.json({data:[{kind:"customer",id:"8",title:"Reseller customer fixture",detail:"Business"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Reseller customer fixture"}]});});
+    batchC.resellerVehicleWrites=[];
+    app.post("/api/reseller/vehicles",(req,res)=>{batchC.resellerVehicleWrites.push({method:"POST",body:req.body});
+      res.status(201).json({id:"77",name:req.body.name,registrationNumber:req.body.registrationNumber,make:req.body.make,model:req.body.model,status:"active"});});
+    app.patch("/api/reseller/vehicles/:id",(req,res)=>{batchC.resellerVehicleWrites.push({method:"PATCH",id:req.params.id,body:req.body});
+      res.json({id:req.params.id,name:req.body.name,registrationNumber:req.body.registrationNumber,make:req.body.make,model:req.body.model,status:req.body.status});});
+    // VEH-ICON-01 operator override: the reseller reads and sets the icon in its own scope.
+    batchC.operatorIconPuts=[];let operatorIcon=null;
+    app.get("/api/reseller/vehicles/:id/map-icon",(req,res)=>res.json({vehicleId:req.params.id,category:null,override:operatorIcon,suggested:"van",icon:operatorIcon??"van"}));
+    app.put("/api/reseller/vehicles/:id/map-icon",(req,res)=>{batchC.operatorIconPuts.push({id:req.params.id,body:req.body,auth:req.get("Authorization")??null});
+      operatorIcon=req.body.icon??null;res.json({vehicleId:req.params.id,category:null,override:operatorIcon,suggested:"van",icon:operatorIcon??"van"});});
+    // GPS-TRACE-01: reseller diagnostic capture with the simulated provider.
+    batchC.diag={starts:[],stops:[],exports:[],reads:[],captures:[]};
+    const diagLimits={maxDurationMinutes:30,minRecords:10,maxRecords:500,retentionDays:7,recordIntervalSeconds:5};
+    app.get("/api/reseller/vehicles/:id/diagnostics",(_req,res)=>res.json({provider:{name:"mock",simulated:true,available:true,label:"Simulated provider — synthetic data only"},
+      dependencies:["A real provider integration is not implemented."],limits:diagLimits,
+      device:{id:"501",name:"Fixture GT06",identifier:"••••1234",protocol:"gt06"},captures:batchC.diag.captures}));
+    app.post("/api/reseller/vehicles/:id/diagnostics/captures",(req,res)=>{batchC.diag.starts.push({body:req.body,auth:req.get("Authorization")??null});
+      const capture={id:"9",provider:"mock",simulated:true,protocol:"gt06",reason:req.body.reason,status:"active",startedAt:new Date().toISOString(),
+        endsAt:new Date(Date.now()+req.body.durationMinutes*60000).toISOString(),finishedAt:null,maxRecords:req.body.maxRecords,recordCount:2,startedBy:"Dealer Admin (Service provider)"};
+      batchC.diag.captures.unshift(capture);res.status(201).json(capture);});
+    app.get("/api/reseller/vehicles/:id/diagnostics/captures/:captureId/records",(req,res)=>{batchC.diag.reads.push(req.query.after);
+      res.json({capture:batchC.diag.captures[0],records:req.query.after==="0"?[
+        {seq:1,occurredAt:new Date().toISOString(),direction:"inbound",kind:"packet",summary:"Login packet (0x01) with device identifier (masked)",
+          payloadHex:"78 78 0D 01 XX XX XX XX XX XX XX XX 00 01 8C DD 0D 0A",payloadAscii:"xx..********....",decoded:{protocolNumber:"0x01",type:"login",identifier:"masked"},error:null},
+        {seq:2,occurredAt:new Date().toISOString(),direction:"inbound",kind:"error",summary:"Location packet discarded: CRC mismatch",
+          payloadHex:"78 78 1F 12",payloadAscii:"xx..",decoded:{protocolNumber:"0x12",type:"location"},error:"CRC-ITU check failed; the packet was not decoded."}]:[]});});
+    app.post("/api/reseller/vehicles/:id/diagnostics/captures/:captureId/stop",(req,res)=>{batchC.diag.stops.push(req.params.captureId);
+      Object.assign(batchC.diag.captures[0],{status:"stopped",finishedAt:new Date().toISOString()});res.json(batchC.diag.captures[0]);});
+    app.get("/api/reseller/vehicles/:id/diagnostics/captures/:captureId/export",(req,res)=>{batchC.diag.exports.push(req.query.format);
+      res.type("text/csv").send("# Synthetic diagnostic data\r\nseq\r\n1");});
+    app.get("/api/reseller/vehicles/:id/shares",(_req,res)=>res.json({items:[],canShare:true,limits:{minMinutes:5,maxMinutes:10080}}));
+    app.get("/api/reseller/vehicles/:id/commands",(_req,res)=>res.json({mode:"simulated",permission:{allowed:false,reason:"customer_consent_required"},
+      compatibility:{verified:true},actor:"reseller",items:[]}));
+    app.get("/api/reseller/vehicles/:id/gps-device",(_req,res)=>res.json(resellerGps));
+    app.put("/api/reseller/vehicles/:id/gps-device",(req,res)=>{batchC.gpsChanges.push({id:req.params.id,body:req.body,auth:req.get("Authorization")??null});
+      const moved=req.body.fromVehicleId?resellerGps.installedElsewhere.find(row=>row.vehicleId===req.body.fromVehicleId):null;
+      const chosen=moved??resellerGps.available.find(row=>row.traccarDeviceId===req.body.traccarDeviceId);
+      if (resellerGps.installed&&chosen) resellerGps.available=[...resellerGps.available,resellerGps.installed];
+      resellerGps.installed=chosen?{...chosen,installedAt:new Date().toISOString()}:null;
+      resellerGps.available=resellerGps.available.filter(row=>row.traccarDeviceId!==chosen?.traccarDeviceId);
+      resellerGps.installedElsewhere=resellerGps.installedElsewhere.filter(row=>row!==moved);
+      res.sendStatus(204);});
+    // Decision 4 tracking access (read-only, audited server-side).
+    batchC.positionViews=[];
+    for (const scope of ["platform","reseller"]) app.get(`/api/${scope}/vehicles/:id/position`,(req,res)=>{
+      batchC.positionViews.push({scope,id:req.params.id,auth:req.get("Authorization")??null});
+      res.json({reason:null,position:{latitude:24.8607,longitude:67.0011,speedKmh:42,course:90,
+        fixTime:new Date(Date.now()-60000).toISOString(),serverTime:new Date(Date.now()-55000).toISOString()}});
+    });
+    app.get("/api/platform/vehicles/:id/shares",(req,res)=>{batchC.operatorRequests.push(req.get("Authorization")??null);
+      res.json({items:[{...batchC.shares.at(-1),createdBy:"Fixture Admin (SNA Platform)"}],canShare:true,limits:{minMinutes:5,maxMinutes:10080}});});
+    app.get("/api/platform/vehicles/:id/commands",(req,res)=>{batchC.operatorRequests.push(req.get("Authorization")??null);
+      res.json({mode:"simulated",permission:{allowed:false,reason:"customer_consent_required"},compatibility:{verified:true},actor:"platform",items:[]});});
+    // Decision 3: SIM details for Business administrators and Resellers (descriptive fields only).
+    batchC.simPatches=[];batchC.resellerSimPatches=[];
+    const simRow={deviceId:"12",simId:"31",customerLabel:null,customerNotes:null,lifecycle:"active",operatorName:"Fixture Mobile",
+      maskedSimReference:"••••4567",planName:"Fixture Data 1GB",expiresAt:new Date(Date.now()+20*86400000).toISOString(),daysRemaining:20,
+      carrierStatus:"not_integrated",usageStatus:"not_integrated"};
+    app.get("/api/connectivity",(_req,res)=>res.json([simRow]));
+    // UVW-14: the vehicle workspace asks for the installed tracker's SIM by vehicle; the server resolves the device.
+    batchC.vehicleConnectivity=[];
+    app.get("/api/connectivity/vehicles/:vehicleId",(req,res)=>{batchC.vehicleConnectivity.push({id:req.params.vehicleId,auth:req.get("Authorization")??null});
+      res.json({vehicleId:req.params.vehicleId,device:{id:"12",name:"Fixture Workspace GPS"},sim:simRow});});
+    app.patch("/api/connectivity/sims/:simId",(req,res)=>{batchC.simPatches.push({id:req.params.simId,body:req.body});Object.assign(simRow,req.body);res.json(simRow);});
+    const resellerSim={simId:"32",simLabel:"SNA stock 32",customerLabel:null,customerNotes:null,lifecycle:"active",operatorName:"Fixture Mobile",
+      maskedSimReference:"••••9876",deviceId:"40",deviceName:"Dealer GPS",tenantId:"3",customerName:"Fixture Logistics",expiresAt:null};
+    app.get("/api/reseller/sims",(_req,res)=>res.json({data:[resellerSim],pagination:{limit:100,offset:0,hasMore:false}}));
+    app.patch("/api/reseller/sims/:id",(req,res)=>{batchC.resellerSimPatches.push({id:req.params.id,body:req.body,auth:req.get("Authorization")??null});
+      Object.assign(resellerSim,req.body);res.json(resellerSim);});
+    // Decision 2: Reseller GPS registration into its own stock.
+    batchC.resellerRegistrations=[];
+    app.post("/api/reseller/inventory",(req,res)=>{batchC.resellerRegistrations.push({body:req.body,auth:req.get("Authorization")??null});
+      res.status(202).json({id:"77",provisioningStatus:"pending"});});
+    // Decision 1: explicit GPS tracking subscriptions in Platform billing.
+    batchC.trackingChanges=[];
+    const trackingRow={id:"4",tenant_id:"3",tenant_name:"Fixture Logistics",customer_type:"business",device_id:"9",device_identifier:"000101",
+      device_name:"Courier GPS",device_lifecycle:"installed",vehicle_id:"1",vehicle_name:"Courier Van",vehicle_archived:true,status:"active",
+      starts_on:"2026-11-01",ends_on:null,created_at:"2026-11-01T00:00:00Z"};
+    app.get("/api/platform/billing/tracking-subscriptions",(_req,res)=>res.json({data:[trackingRow],pagination:{limit:25,offset:0,hasMore:false}}));
+    app.get("/api/platform/billing/tracking-subscriptions/4",(_req,res)=>res.json({...trackingRow,events:[{id:"1",action:"activated",
+      effective_on:"2026-11-01",reason:"Customer ordered tracking",created_at:"2026-11-01T00:00:00Z"}]}));
+    app.patch("/api/platform/billing/tracking-subscriptions/4/status",(req,res)=>{batchC.trackingChanges.push(req.body);
+      Object.assign(trackingRow,{status:"suspended"});res.json({...trackingRow,events:[]});});
+    app.get("/api/platform/billing/history/tracking/4",(_req,res)=>res.json({data:[],pagination:{limit:25,offset:0,hasMore:false}}));
     const projection=()=>({label:"Courier Van for customer",expiresAt:new Date(Date.now()+3600000).toISOString(),serverTime:new Date().toISOString(),
       positionStatus:"live",position:{latitude:24.86071,longitude:67.00811,fixTime:new Date(Date.now()-20000).toISOString(),ageSeconds:20,speedKmh:19}});
     app.post("/api/public/location-shares/view",(req,res)=>{batchC.publicAuth.push(req.get("Authorization")??null);
@@ -601,9 +786,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     res.status(201).json({id:"3",fullName,email,role,isActive:true});
   });
   let customerBillingMode="empty";
-  app.get(["/api/billing/subscriptions","/api/billing/invoices"],(req,res)=>{
+  app.get(["/api/billing/subscriptions","/api/billing/invoices","/api/billing/tracking-subscriptions"],(req,res)=>{
     if(customerBillingMode==="error")return res.status(503).json({message:"Customer billing fixture unavailable."});
-    const data=customerBillingMode!=="active"?[]:req.path.endsWith("/subscriptions")
+    const data=customerBillingMode!=="active"?[]:req.path.endsWith("/tracking-subscriptions")
+      ? [{id:"4",vehicle_name:"Courier Van",device_name:"Courier GPS",status:"active",starts_on:"2026-11-01",ends_on:null}]
+      : req.path.endsWith("/subscriptions")
       ? [{id:"1",plan_name:"Fixture Active Plan",effective_status:"active",status:"active",next_bill_on:"2026-12-01",
         effective_base:"10.00",currency:"USD",entitlements:{},included_devices:1,user_limit:4}]
       : [{id:"1",invoice_number:"FIXTURE-001",issued_on:"2026-01-01",status:"issued",total:"100.00",currency:"USD"}];
@@ -667,7 +854,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     ];
     const normal=[
       {latitude:24.86,longitude:67,time:"2026-01-01T10:00:00.000Z",speed:4.2,segment:0},
-      {latitude:24.861,longitude:67.002,time:"2026-01-01T10:01:00.000Z",speed:5.1,segment:0},
+      {latitude:24.861,longitude:67.002,time:"2026-01-01T10:01:00.000Z",speed:5.1,course:45,segment:0},
       {latitude:24.864,longitude:67.007,time:"2026-01-01T10:10:00.000Z",speed:3.8,segment:1},
       {latitude:24.865,longitude:67.01,time:"2026-01-01T10:11:00.000Z",speed:4.9,segment:1},
     ];
@@ -685,7 +872,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     const points=mapFixtureTripMode==="single"?single:mapFixtureTripMode==="same-endpoints"?sameEndpoints:
       mapFixtureTripMode==="close-samples"?closeSamples:normal;
     res.json({
-      trip:{id:"fixture-trip",vehicle:"Courier Van",gaps:points.length>1?1:0,distance:.9,duration:660,maxSpeed:42},
+      trip:{id:"fixture-trip",vehicleId:"1",vehicle:"Courier Van",gaps:points.length>1?1:0,distance:.9,duration:660,maxSpeed:42},
       route:{sampled:false,pointCount:points.length,points},
     });
   });
@@ -1141,6 +1328,36 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
       await seed("tenant");
       await viewport(1440,900);
+      // PO Decision 7: workspace search opens from the header, shows server-scoped categories and navigates.
+      const searchIn=async(dialogLabel,text)=>{
+        await wait("search trigger","!!document.querySelector('button[aria-label=\"Global Search\"]')");
+        await ev("document.querySelector('button[aria-label=\"Global Search\"]').click()");
+        await wait("search dialog open",`document.querySelector('dialog[aria-label="${dialogLabel}"]')?.open===true`);
+        await setField(`dialog[aria-label="${dialogLabel}"] input[role=combobox]`,text);
+        await wait("search results",`document.querySelectorAll('dialog[aria-label="${dialogLabel}"] [role=option]').length>=2`);
+      };
+      await go("/dashboard");
+      await searchIn("Workspace Search","courier");
+      assert.deepEqual(batchC.searches.at(-1).scope,"tenant"); assert.equal(batchC.searches.at(-1).query,"courier");
+      assert.match(batchC.searches.at(-1).auth??"",/^Bearer /);
+      assert.deepEqual(await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=group]')].map(g=>g.getAttribute('aria-label'))`),
+        ["Vehicles","Drivers"]);
+      for (const [width,height,theme] of [[390,844,"dark"],[1440,900,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("search fits "+width,fits(width));
+        await shot(`tenant-search-${theme}-${width}`);
+      }
+      await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].find(o=>o.textContent.includes('Courier Van')).click()`);
+      await wait("search navigates to vehicle",`location.pathname==='/vehicles' && location.search==='?vehicle=1' && !document.querySelector('dialog[aria-label="Workspace Search"]')?.open`);
+      // FLT-24: Live Tracking offers a sharing entry point for the selected vehicle.
+      await go("/tracking");
+      await wait("tracking roster","!!document.querySelector('.tracking-row[data-vehicle-id=\"1\"] .tracking-row-select')");
+      await ev("document.querySelector('.tracking-row[data-vehicle-id=\"1\"] .tracking-row-select').click()");
+      const sharingEntry="[...document.querySelectorAll('.tracking-row[data-selected=true] .tracking-row-expanded a')].find(a=>a.textContent.trim()==='Location Sharing')";
+      await wait("tracking sharing entry",`!!(${sharingEntry})`);
+      assert.equal(await ev(sharingEntry+".getAttribute('href')"),"/vehicles?vehicle=1&section=sharing");
+      await ev(sharingEntry+".click()");
+      await wait("sharing from tracking",`location.pathname==='/vehicles' && document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'`+
+        ` && document.querySelectorAll('[aria-label="Location links"] > li').length===2`);
       await go("/vehicles?vehicle=1");
       await wait("vehicle workspace","document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'");
 
@@ -1149,6 +1366,16 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await setField('select:has(option[value="truck"])',"truck");
       await wait("map icon override",has("Map icon: Truck")+" && "+has("Chosen for this vehicle."));
       assert.deepEqual(batchC.iconPuts,[{icon:"truck"}]);
+      // The same icon identifies the vehicle in lists: the vehicle table and the Live Tracking roster.
+      await go("/vehicles");
+      await wait("vehicle list icon",`[...document.querySelectorAll('main tbody tr')].find(row=>row.innerText.includes('Courier Van'))?.querySelector('[data-vehicle-icon="truck"][role="img"]')?.getAttribute('aria-label')==='Map icon: Truck'`);
+      // IMG-CATALOG-01: without an uploaded photo, the vehicle shows its category illustration rather than the generic symbol.
+      await wait("category illustration fallback",`[...document.querySelectorAll('main tbody tr')].find(row=>row.innerText.includes('Pool Vehicle'))?.querySelector('.customer-vehicle-fallback[data-fallback="category"] [data-vehicle-illustration="car"] svg')!=null`);
+      await go("/tracking");
+      await wait("tracking roster icon",`document.querySelector('.tracking-row[data-vehicle-id="1"] [data-vehicle-icon="truck"]')?.getAttribute('aria-hidden')==='true'`);
+      assert.equal(await ev(`document.querySelector('.tracking-row[data-vehicle-id="1"] .tracking-row-select strong').textContent`),"Courier Van","roster name is unchanged");
+      await go("/vehicles?vehicle=1");
+      await wait("vehicle workspace again","document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'");
 
       // Decision 5: create, copy-once token in the fragment, list states and revoke.
       await section("Location Sharing");
@@ -1161,7 +1388,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await ev(`document.querySelector('form[aria-label="Create location link"] input[name="showSpeed"]').click()`);
       await ev(`document.querySelector('form[aria-label="Create location link"]').requestSubmit()`);
       await wait("token shown once",`document.querySelector('input[aria-label="Location link"]')?.value===location.origin+'/share#FixtureShareToken_0123456789abcdefghijklmnop'`);
-      assert.deepEqual(batchC.shareCreates,[{label:"Courier Van",durationMinutes:1440,pin:"12345",showSpeed:true,showHeading:false}]);
+      assert.deepEqual(batchC.shareCreates,[{label:"Courier Van",durationMinutes:1440,pin:"12345",showSpeed:true,showHeading:false,endsWithTrip:false}]);
       for (const theme of ["light","dark"]) { await setTheme(theme); await wait("sharing fits",fits(1440)); await shot(`sharing-${theme}-1440`); }
       await ev(button("Done")+".click()");
       await wait("token no longer displayed","!document.querySelector('input[aria-label=\"Location link\"]')");
@@ -1183,9 +1410,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.equal(batchC.shareCreates.length,1);
       await setField('input[name="customAmount"]',"36");
       await setField('select[name="customUnit"]',"hours");
+      // FLT-32: the link may also end with the trip.
+      await ev(`document.querySelector('form[aria-label="Create location link"] input[name="endsWithTrip"]').click()`);
       await ev(`document.querySelector('form[aria-label="Create location link"]').requestSubmit()`);
       await wait("custom link created",`document.querySelector('input[aria-label="Location link"]')?.value.includes('/share#')`);
-      assert.deepEqual(batchC.shareCreates[1],{label:"Custom window",durationMinutes:2160,showSpeed:false,showHeading:false});
+      assert.deepEqual(batchC.shareCreates[1],{label:"Custom window",durationMinutes:2160,showSpeed:false,showHeading:false,endsWithTrip:true});
       await ev(button("Done")+".click()");
 
       // Decision 9: typed confirmation, reauthentication, idempotency, and honest statuses (simulation only).
@@ -1227,6 +1456,24 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await setTheme("dark"); await viewport(390,844); await wait("sharing fits mobile",fits(390)); await shot("sharing-dark-390");
       await viewport(1440,900);
 
+      // Decision 9 recovery: an unknown outcome can be resolved with evidence and reauthentication; the status is kept.
+      Object.assign(batchC.commands[0],{status:"unknown",resolvable:true,detail:"No confirmation within the outcome window. Physical state is unknown."});
+      await section("Vehicle Security");
+      await wait("resolvable command",button("Record Verified State")+"!==undefined");
+      await ev(button("Record Verified State")+".click()");
+      await wait("resolution dialog","!!document.querySelector('dialog[open] textarea[name=\"evidence\"]')");
+      await setField('dialog[open] textarea[name="evidence"]',"short");
+      await setField('dialog[open] input[name="password"]',"Correct-Password-1");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("evidence required","document.querySelector('dialog[open] [role=alert]')?.innerText.includes('at least 10 characters')");
+      assert.equal(batchC.resolutions.length,0);
+      await setField('dialog[open] select[name="resolution"]',"verified_immobilized");
+      await setField('dialog[open] textarea[name="evidence"]',"Checked on site with the driver; engine does not start");
+      await ev("document.querySelector('dialog[open] form').requestSubmit()");
+      await wait("resolution recorded",has("Verified state:")+" && "+has("Vehicle cannot start (immobilized)")+" && "+has("Outcome unknown")+" && !document.querySelector('dialog[open]')");
+      assert.deepEqual(batchC.resolutions,[{body:{resolution:"verified_immobilized",evidence:"Checked on site with the driver; engine does not start"},reauth:"fixture-proof"}]);
+      await shot("security-resolution-dark-1440");
+
       // Live tracking uses the effective icon for the marker.
       await go("/tracking");
       await wait("vehicle map icon marker","!!document.querySelector('.tracking-marker[data-icon=\"truck\"] .tracking-vehicle-icon svg')");
@@ -1240,6 +1487,359 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.deepEqual(batchC.policyPuts,[{managersMayShare:true}]);
       assert.deepEqual(batchC.permissionPuts,[{allowed:true}]);
       await setTheme("light"); await shot("safety-permissions-light-1440");
+
+      // Customer consent for provider commands and the simulated notification record.
+      await go("/account");
+      await wait("provider consent",has("Service Provider Vehicle Security")+" && "+has("not sent by email or SMS")+" && "+has("accepted by provider, not confirmed"));
+      await check("Allow my service provider"); await wait("consent saved",checked("Allow my service provider"));
+      assert.deepEqual(batchC.consentPuts,[{providerMaySendCommands:true}]);
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("consent fits "+width,fits(width)); await shot(`provider-consent-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 1: customers see their GPS tracking subscriptions; none are implied by installed trackers.
+      await go("/billing");
+      await wait("customer tracking subscriptions",has("GPS Tracking Subscriptions")+" && "+has("No GPS tracking subscriptions are active."));
+
+      // Decision 3: a Business administrator names a SIM; the service itself is not editable.
+      await go("/devices");
+      await wait("SIM details",has("Fixture Mobile")+" && "+has("Not named")+" && "+button("Edit SIM Details")+"!==undefined");
+      await ev(button("Edit SIM Details")+".click()");
+      await wait("SIM edit form","!!document.querySelector('form[aria-label=\"Edit SIM details\"]')");
+      assert.equal(await ev(`document.querySelectorAll('form[aria-label="Edit SIM details"] input,form[aria-label="Edit SIM details"] textarea').length`),2);
+      await setField('form[aria-label="Edit SIM details"] input[name="customerLabel"]',"Van 1 SIM");
+      await setField('form[aria-label="Edit SIM details"] textarea[name="customerNotes"]',"Spare charger in glovebox");
+      await ev(`document.querySelector('form[aria-label="Edit SIM details"]').requestSubmit()`);
+      await wait("SIM details saved",has("Van 1 SIM")+" && !document.querySelector('form[aria-label=\"Edit SIM details\"]')");
+      assert.deepEqual(batchC.simPatches,[{id:"31",body:{customerLabel:"Van 1 SIM",customerNotes:"Spare charger in glovebox"}}]);
+      // UVW-14: the same SIM details inside the vehicle workspace, with GPS connectivity, for the Business administrator.
+      await go("/vehicles?vehicle=1&section=connectivity");
+      await wait("workspace connectivity",has("GPS and SIM Connectivity")+" && "+has("Fixture Workspace GPS")+" && "+has("Van 1 SIM")+" && "+has("••••4567"));
+      assert.equal(await ev(`[...document.querySelectorAll('[aria-label="Vehicle workspace sections"] button')].find(b=>b.textContent==="Connectivity")?.getAttribute("aria-current")`),"page");
+      assert.equal(batchC.vehicleConnectivity.at(-1).id,"1");
+      assert.match(batchC.vehicleConnectivity.at(-1).auth??"",/^Bearer /);
+      assert.equal(await ev(`Boolean(${button("Edit SIM Details")})`),true);
+      assert.equal(await ev(`document.querySelector('[aria-label="SIM connectivity"] a')?.getAttribute("href")`),"/devices");
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("workspace connectivity fits "+width,fits(width)); await shot(`workspace-connectivity-${theme}-${width}`);
+      }
+      await viewport(1440,900); await setTheme("light");
+      await go("/devices");
+      await wait("SIM details after workspace",has("Van 1 SIM"));
+      // UVW-13: the guided setup for a vehicle without a tracker, kept open across workspace sections.
+      const guide="document.querySelector('[aria-label=\"Vehicle setup guide\"]')";
+      await go("/vehicles?vehicle=2");
+      await wait("setup guide offered",`document.querySelector('#vehicle-workspace-title')?.textContent==='Pool Vehicle' && ${button("Setup Guide")}!==undefined && !${guide}`);
+      await ev(button("Setup Guide")+".click()");
+      await wait("setup guide open",`${guide} && new URLSearchParams(location.search).get('setup')==='1'`);
+      assert.deepEqual(await ev(`[...${guide}.querySelectorAll('li')].map(li=>li.dataset.stepState)`),["done","todo","todo","optional"]);
+      assert.ok(await ev(`${guide}.innerText.includes('register a new tracker')`),"administrators are offered registration");
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("setup guide fits "+width,fits(width)); await shot(`vehicle-setup-guide-${theme}-${width}`);
+      }
+      await viewport(1440,900); await setTheme("light");
+      await ev(button("Install or Register Tracker")+".click()");
+      await wait("guide kept on GPS section",`location.search.includes('section=gps') && location.search.includes('setup=1') && !!${guide}`+
+        ` && document.querySelector('[aria-label="Vehicle workspace sections"] [aria-current="page"]')?.textContent==='GPS Device'`);
+      await ev(`[...document.querySelectorAll('[aria-label="Vehicle workspace sections"] button')].find(b=>b.textContent==='Alerts').click()`);
+      await wait("guide kept across sections",`location.search.includes('section=alerts') && !!${guide}`);
+      await ev(button("Close Guide")+".click()");
+      await wait("guide closed",`!${guide} && !location.search.includes('setup') && location.search.includes('section=alerts')`);
+      await go("/devices");
+      await wait("SIM details again",has("Van 1 SIM"));
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("SIM fits "+width,fits(width)); await shot(`sim-details-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 4: a Platform administrator acts on the vehicle under its own identity.
+      await seed("platform");
+      await go("/platform/vehicles/1/actions");
+      await wait("operator vehicle actions",has("Vehicle Actions")+" && "+has("Fixture Logistics")+" && "+has("You are acting for this customer under your own name")
+        +" && "+has("has not allowed its service provider")+" && "+has("Fixture Admin (SNA Platform)"));
+      assert.ok(batchC.operatorRequests.length>=3 && batchC.operatorRequests.every(value=>/^Bearer /.test(value??"")),JSON.stringify(batchC.operatorRequests));
+      assert.equal(await ev(button("Immobilize")+".disabled"),true);
+      // Decision 4 tracking access: the operator sees the latest position, labelled as an audited view.
+      await wait("operator position",has("Current Location")+" && "+has("Speed: 42 km/h")+" && "+has("recorded under your identity")
+        +" && document.querySelector('section[aria-label=\"Current vehicle location\"] .leaflet-marker-icon')!==null");
+      assert.ok(batchC.positionViews.some(view=>view.scope==="platform"&&view.id==="1"&&/^Bearer /.test(view.auth??"")));
+      for (const [width,height,theme] of [[1440,900,"dark"],[768,1024,"light"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("operator actions fit "+width,fits(width)); await shot(`operator-actions-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 1: explicit, audited tracking subscription changes in Platform billing.
+      await go("/platform/billing?tab=tracking");
+      await wait("tracking subscriptions tab",has("GPS Tracking Subscriptions")+" && "+has("Installing a tracker does not start billing"));
+      // The list loads after the static description: wait for the row itself before selecting it.
+      const trackingRow=`[...document.querySelectorAll('[aria-label="Tracking subscriptions"] button')].find(b=>b.innerText.includes('Courier Van'))`;
+      await wait("tracking subscription row",trackingRow+"!==undefined");
+      await ev(trackingRow+".click()");
+      await wait("tracking details",has("Service history")+" && "+has("archived, still billed until cancelled")+" && "+has("Customer ordered tracking"));
+      await ev(button("Suspend")+".click()");
+      await wait("suspend form","!!document.querySelector('input[name=\"reason\"][minlength=\"3\"]')");
+      await setField('input[name="reason"][minlength="3"]',"Customer paused service");
+      await ev(`document.querySelector('input[name="reason"][minlength="3"]').form.requestSubmit()`);
+      await wait("suspended",`[...document.querySelectorAll('[aria-label="Tracking subscriptions"] li')].some(li=>li.innerText.includes('suspended'))`);
+      assert.deepEqual(batchC.trackingChanges,[{action:"suspend",reason:"Customer paused service"}]);
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("tracking fits "+width,fits(width)); await shot(`billing-tracking-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 3: a Reseller edits SIM details for an assigned customer under its own session.
+      await seed("reseller");
+      await go("/reseller/sims");
+      await wait("reseller SIM cards",has("SIM Cards")+" && "+has("Fixture Logistics")+" && "+has("••••9876"));
+      await ev(button("Edit SIM Details")+".click()");
+      await setField('form[aria-label="Edit SIM details"] textarea[name="customerNotes"]',"Checked by dealer");
+      await ev(`document.querySelector('form[aria-label="Edit SIM details"]').requestSubmit()`);
+      await wait("reseller SIM saved",has("Checked by dealer")+" && !document.querySelector('form[aria-label=\"Edit SIM details\"]')");
+      assert.deepEqual(batchC.resellerSimPatches.map(({id,body})=>({id,body})),[{id:"32",body:{customerLabel:"",customerNotes:"Checked by dealer"}}]);
+      assert.match(batchC.resellerSimPatches[0].auth??"",/^Bearer /);
+      for (const [width,height,theme] of [[1440,900,"dark"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("reseller SIM fits "+width,fits(width)); await shot(`reseller-sims-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 2: a Reseller registers a new GPS identity into its own stock.
+      await go("/reseller/inventory");
+      await wait("reseller registration entry",button("Register GPS Device")+"!==undefined");
+      await ev(button("Register GPS Device")+".click()");
+      await wait("registration dialog",has("SNA verifies it with the tracking provider"));
+      await setField('dialog input[name="name"]',"Dealer Van GPS");
+      await setField('dialog input[name="uniqueId"]',"356938035643809");
+      await setField('dialog input[name="manufacturer"]',"Teltonika");
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("registration fits "+width,fits(width)); await shot(`reseller-gps-register-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      await ev(`document.querySelector('dialog form').requestSubmit()`);
+      await wait("reseller registration accepted",has("Provider verification is pending")+" && !document.querySelector('dialog input[name=\"uniqueId\"]')");
+      assert.deepEqual(batchC.resellerRegistrations.map(({body})=>body),[{name:"Dealer Van GPS",uniqueId:"356938035643809",manufacturer:"Teltonika"}]);
+      assert.match(batchC.resellerRegistrations[0].auth??"",/^Bearer /);
+
+      // Decision 4: a Reseller invites and edits customer users; no password is ever entered or shown.
+      await go("/reseller/customers/8");
+      await wait("customer users",has("Customer Users")+" && "+has("admin@fixture.test")
+        +" && "+has("GPS Tracking Subscriptions")+" && "+has("Courier GPS")+" && "+has("2026-11-01 – ongoing"));
+      assert.equal(await ev(`[...document.querySelectorAll('main button')].some(b=>/Suspend Tracking|Cancel Tracking|Activate Tracking/.test(b.textContent))`),false);
+      await ev(button("Invite User")+".click()");
+      await wait("invite dialog",has("You never see or set it"));
+      assert.equal(await ev("document.querySelector('dialog input[type=\"password\"]')===null"),true);
+      await setField('form[aria-label="Invite customer user"] input[name="fullName"]',"Night Dispatcher");
+      await setField('form[aria-label="Invite customer user"] input[name="email"]',"dispatch@fixture.test");
+      await ev(`(()=>{const s=document.querySelector('form[aria-label="Invite customer user"] select[name="role"]');s.value="manager";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      for (const [width,height,theme] of [[1440,900,"dark"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("invite fits "+width,fits(width)); await shot(`reseller-customer-invite-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      await ev(`document.querySelector('form[aria-label="Invite customer user"]').requestSubmit()`);
+      await wait("invited user listed",has("dispatch@fixture.test")+" && "+has("Invitation pending")+" && !document.querySelector('form[aria-label=\"Invite customer user\"]')");
+      await ev(`document.querySelector('button[aria-label="Edit Fixture Administrator"]').click()`);
+      await wait("edit dialog",`document.querySelector('form[aria-label="Edit customer user"]')!==null`);
+      await setField('form[aria-label="Edit customer user"] input[name="fullName"]',"Fleet Owner");
+      await ev(`document.querySelector('form[aria-label="Edit customer user"]').requestSubmit()`);
+      await wait("user updated",has("Fleet Owner")+" && !document.querySelector('form[aria-label=\"Edit customer user\"]')");
+      assert.deepEqual(resellerUserWrites,[
+        {method:"POST",body:{fullName:"Night Dispatcher",email:"dispatch@fixture.test",role:"manager"}},
+        {method:"PATCH",id:"81",body:{fullName:"Fleet Owner",role:"tenant_admin",isActive:true}},
+      ]);
+      assert.equal(JSON.stringify(resellerUserWrites).includes("password"),false);
+      for (const [width,height,theme] of [[1440,900,"light"],[768,1024,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("customer users fit "+width,fits(width));
+        await ev(`[...document.querySelectorAll('main h2,main h3')].find(h=>h.textContent.trim()==="Customer Users")?.scrollIntoView({block:"start"})`);
+        await shot(`reseller-customer-users-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+
+      // Decision 6: the Reseller previews an import, sees row errors, then imports a clean file once and checks its status.
+      const importArea='section[aria-label="Vehicle import"] textarea';
+      await wait("vehicle import",`document.querySelector(${JSON.stringify(importArea)})!==null && `+has("No imports for this customer."));
+      await setField(importArea,"name,registration_number\nImport Van,IMP-1\nDuplicate Van,IMP-1");
+      await ev(button("Preview Import")+".click()");
+      await wait("preview errors",has("Registration number repeats row 2.")+" && "+button("Import 2 Vehicles")+"?.disabled===true");
+      await setField(importArea,"name,registration_number\nImport Van,IMP-1\nImport Truck,IMP-2");
+      await wait("preview cleared",`document.querySelector('[aria-label="Import preview"]')===null`);
+      await ev(button("Preview Import")+".click()");
+      await wait("preview ready",has("2 rows: 2 ready, 0 with errors, 1 with trackers.")+" && "+button("Import 2 Vehicles")+"?.disabled===false");
+      for (const [width,height,theme] of [[1440,900,"dark"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("import preview fits "+width,fits(width));
+        await ev(`document.querySelector('[aria-label="Import preview"]').scrollIntoView({block:"start"})`);
+        await shot(`reseller-vehicle-import-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      await ev(button("Import 2 Vehicles")+".click()");
+      await wait("import done",has("2 vehicles imported, 1 with trackers installed.")+" && "+has("2 of 2 vehicles created"));
+      assert.equal(batchC.imports.runs.length,1);
+      assert.equal(batchC.imports.runs[0].tenantId,"8");
+      assert.equal(batchC.imports.runs[0].fingerprint,"f".repeat(64));
+      assert.match(batchC.imports.runs[0].idempotencyKey,/^import-[0-9a-f]{32}$/);
+      assert.deepEqual(batchC.imports.previews.map(body=>body.tenantId),["8","8"]);
+      await wait("import history",`document.querySelector('[aria-label="Recent imports"]')!==null`);
+      await ev(`document.querySelector('button[aria-label="View status of import 31"]').click()`);
+      await wait("import status",has("Awaiting first connection")+" && "+has("Imported, no tracker"));
+
+      // VEH-ON-BEHALF-01: the Reseller adds a driver and renames a group for the Business customer.
+      const fleetPanel="document.querySelector('section[aria-label=\"Drivers and groups\"]')";
+      await wait("drivers and groups",fleetPanel+"?.innerText.includes('Asif Driver') && "+fleetPanel+".innerText.includes('North Routes')");
+      await setField('form[aria-label="Add driver"] input[required]',"Bilal Driver");
+      await ev(`document.querySelector('form[aria-label="Add driver"]').requestSubmit()`);
+      await wait("driver added",has("Driver added.")+" && "+fleetPanel+".innerText.includes('Bilal Driver')");
+      await ev(`document.querySelector('button[aria-label="Rename North Routes"]').click()`);
+      await wait("group rename form",`document.querySelector('form[aria-label="Rename North Routes"] input')!==null`);
+      await setField('form[aria-label="Rename North Routes"] input',"North and Coastal Routes");
+      await ev(`document.querySelector('form[aria-label="Rename North Routes"]').requestSubmit()`);
+      await wait("group renamed",fleetPanel+".innerText.includes('North and Coastal Routes') && !document.querySelector('form[aria-label=\"Rename North Routes\"]')");
+      for (const [width,height,theme] of [[1440,900,"dark"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("drivers and groups fit "+width,fits(width));
+        await ev(fleetPanel+".scrollIntoView({block:'start'})"); await shot(`reseller-drivers-groups-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      assert.deepEqual(batchC.fleet.writes.map(({method,path,body})=>({method,path,body})),[
+        {method:"POST",path:"/api/reseller/customers/8/fleet/drivers",body:{fullName:"Bilal Driver"}},
+        {method:"PATCH",path:"/api/reseller/customers/8/fleet/groups/71",body:{name:"North and Coastal Routes"}}]);
+      assert.ok(batchC.fleet.writes.every(write=>/^Bearer /.test(write.auth??"")));
+
+      // Decision 4: from the customer, the Reseller opens that customer's vehicles, sees the location and installs a tracker.
+      await ev(`[...document.querySelectorAll('main a')].find(a=>a.textContent.trim()==="Customer Vehicles").click()`);
+      await wait("reseller customer vehicles",at("/reseller/vehicles")+` && [...document.querySelectorAll('[aria-label="Customer vehicles"] a')].some(a=>a.textContent.trim()==="Courier Van")`+
+        ` && document.querySelector('[aria-label="Customer vehicles"]').textContent.includes("Reseller customer fixture")`);
+      assert.ok(batchC.resellerVehicleQueries.some(query=>query.tenantId==="8"),JSON.stringify({queries:batchC.resellerVehicleQueries}));
+      await ev(`[...document.querySelectorAll('[aria-label="Customer vehicles"] a')].find(a=>a.textContent.trim()==="Courier Van").click()`);
+      await wait("reseller vehicle actions",at("/reseller/vehicles/1")+" && "+has("Current Location")+" && "+has("GPS Tracker")+" && "+has("No tracker is installed."));
+      assert.ok(batchC.positionViews.some(view=>view.scope==="reseller"&&view.id==="1"&&/^Bearer /.test(view.auth??"")));
+      await ev(`(()=>{const s=document.querySelector('section[aria-label="GPS tracker installation"] select');s.value="501";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("install enabled",button("Install Tracker")+"?.disabled===false");
+      await ev(button("Install Tracker")+".click()");
+      await wait("tracker installed",has("Tracker installed.")+" && "+has("Installed: Dealer Van GPS"));
+      assert.deepEqual(batchC.gpsChanges.map(({id,body})=>({id,body})),[{id:"1",body:{traccarDeviceId:"501",expectedDeviceId:null}}]);
+      assert.match(batchC.gpsChanges[0].auth??"",/^Bearer /);
+      // Transfer a tracker from another vehicle of the same customer, after an explicit confirmation.
+      await wait("transfer offered",has("Transfer from another vehicle")+" && "+button("Transfer Tracker")+"?.disabled===true");
+      await ev("window.__gpsConfirm=[];window.__originalConfirm=window.confirm;window.confirm=message=>{window.__gpsConfirm.push(message);return true;}");
+      await ev(`(()=>{const s=document.querySelector('form[aria-label="Transfer tracker"] select');s.value="2";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("transfer enabled",button("Transfer Tracker")+"?.disabled===false");
+      await ev(button("Transfer Tracker")+".click()");
+      await wait("tracker transferred",has("Tracker transferred.")+" && "+has("Installed: Spare Truck GPS"));
+      const transferConfirm=await ev("window.__gpsConfirm");
+      assert.equal(transferConfirm.length,1); assert.match(transferConfirm[0],/Spare Truck will no longer be tracked/);
+      await ev("window.confirm=window.__originalConfirm;delete window.__originalConfirm;delete window.__gpsConfirm");
+      assert.deepEqual(batchC.gpsChanges[1].body,{traccarDeviceId:"502",expectedDeviceId:"501",fromVehicleId:"2"});
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("reseller vehicle fits "+width,fits(width));
+        await ev(`document.querySelector('section[aria-label="GPS tracker installation"]').scrollIntoView({block:"start"})`);
+        // The scrolled-away location map must never paint over the sticky workspace header.
+        assert.equal(await ev(`document.elementFromPoint(${Math.round(width/2)},12)?.closest('.leaflet-container')===null`),true,"map overlaps header at "+width);
+        await shot(`reseller-vehicle-gps-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      // VEH-ON-BEHALF-01: edit the vehicle's details, then add a vehicle for the customer.
+      await wait("edit vehicle offered",button("Edit Vehicle")+"!==undefined && "+has("Vehicle Details"));
+      await ev(button("Edit Vehicle")+".click()");
+      await wait("vehicle edit dialog","!!document.querySelector('dialog form[aria-label=\"Edit customer vehicle\"]')");
+      await setField('dialog input[name="name"]',"Courier Van North");
+      await setField('dialog select[name="status"]',"inactive");
+      await ev(`document.querySelector('dialog form[aria-label="Edit customer vehicle"]').requestSubmit()`);
+      await wait("vehicle saved",has("Vehicle details saved.")+" && "+has("Courier Van North")+" && !document.querySelector('dialog[open]')");
+      assert.deepEqual(batchC.resellerVehicleWrites[0],{method:"PATCH",id:"1",
+        body:{name:"Courier Van North",registrationNumber:"SNA-101",make:"Toyota",model:"Hiace",status:"inactive"}});
+      await wait("operator map icon",has("Map icon: Van")+" && "+has("Suggested from the make and model"));
+      await setField('[aria-label="Vehicle map icon"] select',"pickup");
+      await wait("operator map icon override",has("Map icon: Pickup")+" && "+has("Chosen for this vehicle."));
+      assert.deepEqual(batchC.operatorIconPuts.map(({id,body})=>({id,body})),[{id:"1",body:{icon:"pickup"}}]);
+      assert.match(batchC.operatorIconPuts[0].auth??"",/^Bearer /);
+      // VEH-ON-BEHALF-01: group, fleet number and driver for the vehicle.
+      await wait("fleet details",`document.querySelector('section[aria-label="Fleet details"] form')!==null`);
+      await setField('section[aria-label="Fleet details"] select',"71");
+      await setField('section[aria-label="Fleet details"] input',"F-12");
+      await ev(`(()=>{const s=document.querySelectorAll('section[aria-label="Fleet details"] select')[1];s.value="61";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await ev(`document.querySelector('section[aria-label="Fleet details"] form').requestSubmit()`);
+      await wait("fleet details saved",has("Fleet details saved."));
+      assert.deepEqual(batchC.fleet.writes.slice(-2).map(({method,path,body})=>({method,path,body})),[
+        {method:"PATCH",path:"/api/reseller/customers/8/fleet/vehicles/1/details",body:{groupId:"71",fleetNumber:"F-12"}},
+        {method:"PUT",path:"/api/reseller/customers/8/fleet/vehicles/1/driver",body:{driverId:"61"}}]);
+      // GPS-TRACE-01: a bounded, simulated diagnostic capture of the installed tracker.
+      const diagPanel="document.querySelector('[aria-label=\"GPS diagnostics\"]')";
+      await wait("diagnostics panel",diagPanel+"?.innerText.includes('Simulated — synthetic data') && "+diagPanel+".innerText.includes('••••1234')");
+      await setField('form[aria-label="Start diagnostic capture"] select[name="durationMinutes"]',"15");
+      await setField('form[aria-label="Start diagnostic capture"] select[name="maxRecords"]',"250");
+      await setField('form[aria-label="Start diagnostic capture"] input[name="reason"]',"Customer reports missing fixes");
+      await ev(`document.querySelector('form[aria-label="Start diagnostic capture"]').requestSubmit()`);
+      await wait("diagnostic trace",`document.querySelectorAll('[aria-label="Diagnostic records"] > li').length===2`);
+      assert.deepEqual(batchC.diag.starts.map(({body})=>body),[{durationMinutes:15,maxRecords:250,reason:"Customer reports missing fixes"}]);
+      assert.match(batchC.diag.starts[0].auth??"",/^Bearer /);
+      assert.equal(await ev("!document.querySelector('form[aria-label=\"Start diagnostic capture\"]')"),true,"one capture at a time");
+      await ev(`[...document.querySelectorAll('[aria-label="Trace view"] button')].find(b=>b.textContent==='HEX').click()`);
+      await wait("HEX view",`[...document.querySelectorAll('[aria-label="Diagnostic records"] pre')].some(pre=>pre.textContent.startsWith('78 78 0D 01 XX XX'))`);
+      assert.equal(await ev(`document.querySelector('[aria-label="Diagnostic records"] li[data-kind="error"]').innerText.includes('CRC-ITU check failed')`),true);
+      for (const [width,height,theme] of [[1440,900,"dark"],[390,844,"light"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("diagnostics fits "+width,fits(width));
+        await ev(diagPanel+".scrollIntoView({block:'start'})"); await shot(`reseller-diagnostics-${theme}-${width}`);
+      }
+      await viewport(1440,900); await setTheme("light");
+      await ev(button("Stop Capture")+".click()");
+      await wait("capture stopped",`${diagPanel}.innerText.includes('Stopped') && !${button("Stop Capture")}`);
+      assert.deepEqual(batchC.diag.stops,["9"]);
+      await ev(button("Export CSV")+".click()");
+      for (let attempt=0; attempt<100 && !batchC.diag.exports.length; attempt++) await new Promise(resolve=>setTimeout(resolve,75));
+      assert.deepEqual(batchC.diag.exports,["csv"]);
+      assert.equal(await ev("!document.querySelector('[aria-label=\"GPS diagnostics\"] [role=alert]')"),true,"export completed without an error");
+      // VEH-ON-BEHALF-01: archival on behalf needs explicit confirmation.
+      await ev(button("Archive Vehicle")+".click()");
+      await wait("archive confirmation",`document.querySelector('dialog[open]')?.innerText.includes("Its tracker is removed with its history kept")`);
+      await shot("reseller-vehicle-archive-light-1440");
+      await ev(`[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==="Archive Vehicle").click()`);
+      await wait("vehicle archived",`!document.querySelector('dialog[open]') && document.querySelector('section[aria-label="Vehicle details"]').innerText.includes("Archived") && !`+button("Archive Vehicle"));
+      assert.deepEqual(batchC.fleet.writes.at(-1).method+" "+batchC.fleet.writes.at(-1).path,"DELETE /api/reseller/vehicles/1");
+      await go("/reseller/vehicles?tenantId=8");
+      await wait("add vehicle offered",button("Add Vehicle")+"!==undefined");
+      await ev(button("Add Vehicle")+".click()");
+      await wait("vehicle add dialog","!!document.querySelector('dialog form[aria-label=\"Add customer vehicle\"]')");
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("add vehicle dialog fits "+width,fits(width));
+        await shot(`reseller-vehicle-add-${theme}-${width}`);
+      }
+      await viewport(1440,900);
+      await setField('dialog input[name="name"]',"Dealer Pickup");
+      await setField('dialog input[name="registrationNumber"]',"KHI-777");
+      await ev(`document.querySelector('dialog form[aria-label="Add customer vehicle"]').requestSubmit()`);
+      await wait("added vehicle opened",at("/reseller/vehicles/77"));
+      assert.deepEqual(batchC.resellerVehicleWrites[1],{method:"POST",body:{tenantId:"8",name:"Dealer Pickup",registrationNumber:"KHI-777",make:null,model:null}});
+      // PO Decision 7: reseller search is scoped by the server to the reseller's customers and stock.
+      await searchIn("Reseller Search","fixture");
+      assert.equal(batchC.searches.at(-1).scope,"reseller");
+      assert.deepEqual(await ev(`[...document.querySelectorAll('dialog[aria-label="Reseller Search"] [role=group]')].map(g=>g.getAttribute('aria-label'))`),
+        ["Customers","Customer Vehicles"]);
+      await shot("reseller-search-dark-1440");
+      await ev(`[...document.querySelectorAll('dialog[aria-label="Reseller Search"] [role=option]')].find(o=>o.textContent.includes('Reseller customer fixture')).click()`);
+      await wait("reseller search navigates",at("/reseller/customers/8")+` && !document.querySelector('dialog[aria-label="Reseller Search"]')?.open`);
+      await go("/reseller/customers/8");
+      await wait("customer page again",has("Customer Operations"));
+
+      // Decision 4: from the customer, the Reseller opens alerts and adds a rule; personal preferences are not offered.
+      await ev(`[...document.querySelectorAll('main a')].find(a=>a.textContent.trim()==="Alerts & Geofences").click()`);
+      await wait("reseller alerts",at("/reseller/customers/8/alerts")+" && "+has("Courier Van exceeded 90 km/h")+" && "+has("reseller administrator identity"));
+      assert.equal(await ev(`[...document.querySelectorAll('nav[aria-label="Alert settings"] button')].map(b=>b.textContent.trim()).join("|")`),
+        "Alert History|Incidents|Rules|Geofences");
+      assert.equal(await ev(`document.querySelector('main a[href^="/alerts/events/"]')===null`),true);
+      await ev(`[...document.querySelectorAll('nav[aria-label="Alert settings"] button')].find(b=>b.textContent.trim()==="Rules").click()`);
+      await wait("rules tab",button("Add Rule")+"!==undefined");
+      await ev(button("Add Rule")+".click()");
+      await wait("rule form","document.querySelector('form fieldset input[required][maxlength=\"100\"]')!==null");
+      await setField('form fieldset input[required][maxlength="100"]',"Dealer overspeed");
+      await ev(`(()=>{const s=[...document.querySelectorAll('form fieldset select')][0];s.value="overspeed";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("threshold field","document.querySelector('form fieldset input[max=\"500\"]')!==null");
+      await ev(`document.querySelector('form fieldset').closest('form').requestSubmit()`);
+      await wait("rule created",has("Alert rule created.")+" && "+has("Dealer overspeed"));
+      assert.equal(resellerAlertWrites.length,1);
+      assert.deepEqual([resellerAlertWrites[0].body.name,resellerAlertWrites[0].body.type],["Dealer overspeed","overspeed"]);
+      assert.match(resellerAlertWrites[0].auth??"",/^Bearer /);
+      for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
+        await viewport(width,height); await setTheme(theme); await wait("reseller alerts fit "+width,fits(width)); await shot(`reseller-customer-alerts-${theme}-${width}`);
+      }
+      await viewport(1440,900);
 
       // Public, account-less share page: PIN, restricted projection, freshness and terminal states.
       for (const [route,expected] of [["/share#ended-token","expired or was revoked"],["/share#unknown-token","not valid"],["/share","not valid"]]) {
@@ -1293,10 +1893,20 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("manual zoom pauses follow","!"+follow+".checked");
       await ev(follow+".click()");
       await wait("follow enabled again",follow+".checked");
-      await ev(`(()=>{const timeline=document.querySelector('[aria-label="Playback timeline"]');
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(timeline,timeline.max);
+      // VEH-ICON-01: the vehicle icon sits inside the playback marker, rotated only with a reliable recorded heading,
+      // and is hidden where the playback marker overlaps the start or end marker.
+      const playbackIcon="document.querySelector('.trip-playback-icon')";
+      const seekTo=value=>ev(`(()=>{const timeline=document.querySelector('[aria-label="Playback timeline"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(timeline,${value});
         timeline.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-      await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4')");
+      assert.equal(await ev("!"+playbackIcon),true,"no icon over the start marker");
+      await seekTo("Number(timeline.min)+60000");
+      await wait("playback icon at a moving fix","document.querySelector('.trip-playback-readout').innerText.includes('2 of 4') && "+playbackIcon+"?.dataset.heading==='45'");
+      assert.equal(await ev(playbackIcon+".dataset.icon"),"car","generic icon when no map icon is available");
+      assert.equal(await ev(playbackIcon+".style.transform"),"rotate(45deg)");
+      assert.equal(await ev("getComputedStyle("+playbackIcon+".closest('.leaflet-marker-icon')).pointerEvents"),"none");
+      await seekTo("timeline.max");
+      await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4') && !"+playbackIcon);
       await clickSection("Installation History");
       await wait("installation history in Karachi","document.querySelector('[aria-label=\"Installation history\"]')?.innerText.includes('GMT+5')");
       await clickSection("Live Tracking");
@@ -2177,6 +2787,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("directory navigation "+path,`location.pathname+location.search===${JSON.stringify(path)} && ${has("Vehicle fixture")}`);
       assert.equal(await ev("document.querySelector('aside a[aria-current=page]').getAttribute('href')"),"/platform/vehicles");
     }
+    await wait("image catalog",`document.querySelectorAll('section[aria-label="Vehicle image catalog"] tr[data-catalog-entry]').length===2 && ${has("Budget PKR 0")} && ${has("Van category illustration")}`);
     await cdp("Emulation.setDeviceMetricsOverride",{width:1350,height:900,deviceScaleFactor:1,mobile:false});
     await go("/platform/dashboard");
     const vehicleNav="document.querySelector('aside nav a[href=\"/platform/vehicles\"]')";
@@ -2388,6 +2999,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         canvasMetrics.push({type,unselected,selected});
         const boxes=await ev(`Object.fromEntries(['.tracking-workspace','.ds-page-heading','.tracking-summary','.tracking-scope','.tracking-grid','.tracking-surface','.tracking-toolbar','.tracking-row[data-selected=true]'].map(selector=>[selector,document.querySelector(selector).getBoundingClientRect().height]))`);
         assert.ok(Math.abs(unselected.height-selected.height)<=2 && selected.height>=350,JSON.stringify({unselected,selected,boxes}));
+        // UVW playback entry point lives inside the selected card (never below the canvas) and targets that vehicle.
+        assert.equal(await ev(`[...document.querySelectorAll('.tracking-workspace a')].filter(a=>a.textContent.trim()==="Open Vehicle Playback")
+          .map(a=>(a.closest('.tracking-row[data-selected=true] .tracking-row-expanded')?'card:':'outside:')+a.getAttribute('href')).join()`),
+          "card:/vehicles?vehicle=100&section=playback");
         assert.equal(selected.mapTop,unselected.mapTop);
         assert.equal(await ev("document.querySelectorAll('.tracking-selected').length"),0,"Standalone selected vehicle card must not render");
         assert.equal(await ev("document.querySelectorAll('.tracking-row[data-vehicle-id=\"100\"]').length"),1,"Selected vehicle must appear once in roster");
@@ -2432,6 +3047,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await ev(`(()=>{const select=document.querySelector('select[aria-label="GPS status"]');select.value='offline';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
           await wait("selected vehicle outside active filters",has("Selected: Tracking Fixture Van With a Long Display Name"));
           assert.equal(await ev("document.querySelectorAll('.tracking-row[data-vehicle-id=\"100\"]').length"),0);
+          // Its marker left the map with the keyboard-opened popup; once Leaflet's 200 ms fade ends, no empty popup shell may remain.
+          await wait("filtered vehicle popup closed",
+            "[...document.querySelectorAll('.tracking-map .leaflet-popup')].filter(popup=>!popup.querySelector('.tracking-popup strong')).length===0");
           await ev(button("Clear Filters")+".click()");
           await wait("selected row restored after filter","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
         }
@@ -2459,6 +3077,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await screenshot("tracking-details-"+type+"-"+theme);
           await keyPress("Escape",27);
           await wait("details focus restored",button("Vehicle Details")+"===document.activeElement");
+          // Start from a map without popups: clicking a marker whose popup is already open toggles it closed (Leaflet).
+          await ev("document.querySelectorAll('.tracking-map .leaflet-popup-close-button').forEach(button=>button.click())");
+          await wait("no vehicle popup before marker click","!document.querySelector('.tracking-map .leaflet-popup')");
           const popupTarget=await ev(`(()=>{const markers=[...document.querySelectorAll('.tracking-leaflet-marker')];
             const first=markers[0].getBoundingClientRect(),x=first.left+first.width/2,y=first.top+first.height/2;
             const marker=document.elementFromPoint(x,y)?.closest('.tracking-leaflet-marker')||markers[0];
@@ -2468,6 +3089,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await wait("vehicle popup","!!document.querySelector('.tracking-popup strong')");
           await wait("vehicle popup fade completed",
             "Number.parseFloat(getComputedStyle(document.querySelector('.tracking-map .leaflet-popup')).opacity)>=0.99");
+          // Auto-pan may still be animating after the fade; measure only once the popup has held its position.
+          await ev("window.__popupStable=null");
+          await wait("vehicle popup position settled",`(()=>{const popup=document.querySelector('.tracking-map .leaflet-popup');if(!popup)return false;const r=popup.getBoundingClientRect();
+            const key=[r.left,r.top].map(Math.round).join(),previous=window.__popupStable;
+            window.__popupStable={key,count:previous?.key===key?previous.count+1:0};return window.__popupStable.count>=4;})()`);
           const popupBounds=await ev(`(()=>{const popup=document.querySelector('.tracking-map .leaflet-popup').getBoundingClientRect();
             const map=document.querySelector('.tracking-map .leaflet-container').getBoundingClientRect();
             return {left:popup.left,top:popup.top,right:popup.right,bottom:popup.bottom,
@@ -2479,6 +3105,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             "Popup identity must match the vehicle marker selected at the clicked map point");
           await screenshot("tracking-popup-"+type+"-"+theme);
           await ev("document.querySelector('.leaflet-popup-close-button').click()");
+          // Leaflet fades the closed popup out before removing it; a fading popup would intercept the next marker click.
+          await wait("vehicle popup removed","!document.querySelector('.tracking-map .leaflet-popup')");
           await ev(`(()=>{if(document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId!=='100')
             document.querySelector('.tracking-row[data-vehicle-id="100"] .tracking-row-select').click();})()`);
           await wait("fresh selected vehicle restored","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
@@ -3482,9 +4110,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await ev(button("Apply Filters")+".click()");
           await wait("unauthorized history empty state",has("No authorized historical positions are available"));
           customerReportMode="error";
+          await wait("report refresh ready before error","!"+button("Refresh")+".disabled");
           await ev(button("Refresh")+".click()");
           await wait("historical data request error",has("Historical telemetry is temporarily unavailable."));
           customerReportMode="active";
+          await wait("report refresh ready after error","!"+button("Refresh")+".disabled");
           await ev(button("Refresh")+".click()");
           await wait("historical data retry recovers",`Boolean(${button("View route")})`);
         }
@@ -3788,7 +4418,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await seed("reseller");
       await go("/reseller/customers?status=active");
       await verifyPage("Customers","/reseller/customers");
-      assert.equal(await ev("!!document.querySelector('.platform-search-trigger')"),false);
+      assert.equal(await ev("document.querySelector('.platform-search-trigger')?.getAttribute('aria-label')"),"Global Search","Reseller shell exposes Decision 7 search");
+      assert.equal(await ev("document.querySelector('.platform-search-dialog')?.getAttribute('aria-label')"),"Reseller Search","Reseller search is workspace-scoped, not Platform search");
       assert.equal(await ev("!!document.querySelector('aside a[href=\"/reseller/customers/new\"]')"),false,"Create Customer is not a separate Reseller sidebar destination");
       await ev("[...document.querySelectorAll('main a')].find(a=>a.textContent.trim()==='Create Customer').click()");
       await verifyPage("Create Customer","/reseller/customers");
@@ -4202,6 +4833,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             await ev(button("Apply Filters")+".click()");
             await wait("report error",has("Historical telemetry is temporarily unavailable."));
             customerReportMode="active";
+            // Refresh stays disabled until the debounced vehicle list has loaded; clicking earlier is ignored.
+            await wait("report refresh ready after error","!"+button("Refresh")+".disabled");
             await ev(button("Refresh")+".click()");
             await wait("report retry populated",has("Fixture Report Vehicle"));
             for(const label of ["Stops","Mileage","Fleet activity"]){
@@ -4209,8 +4842,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
               await wait("report populated "+label,has("Fixture Report Vehicle"));
             }
             customerReportMode="empty";
+            await wait("report refresh ready before empty","!"+button("Refresh")+".disabled");
             await ev(button("Refresh")+".click()");
-            await wait("empty report",has("No records for the selected vehicles and dates."));
+            // Empty-state copy is type-specific since the enterprise redesign (2b3ae85); the Fleet activity tab is active here.
+            await wait("empty report",has("No fleet activity records are available for the selected vehicles and dates."));
             customerBillingMode="error";
             await go("/billing");
             await wait("billing failure",has("Customer billing fixture unavailable."));
@@ -4305,7 +4940,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await seed("tenant");
       await go("/dashboard");
       await verifyPage(personal?"My Dashboard":"Fleet Dashboard","/dashboard");
-      assert.equal(await ev("!!document.querySelector('.platform-search-trigger')"),false);
+      assert.equal(await ev("document.querySelector('.platform-search-trigger')?.getAttribute('aria-label')"),"Global Search","Tenant shell exposes Decision 7 search");
+      assert.equal(await ev("document.querySelector('.platform-search-dialog')?.getAttribute('aria-label')"),"Workspace Search","Tenant search is workspace-scoped, not Platform search");
       const destinations=await ev("[...document.querySelectorAll('aside nav a')].map(a=>a.pathname)");
       assert.equal(destinations.includes("/fleet"),!personal);
       assert.equal(destinations.includes("/users"),!personal&&role==="tenant_admin");

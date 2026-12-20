@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { knownGapAt, normalizeRecordedSamples, recordedPointAt, routeSegments } from "../src/pages/trip-playback.js";
+import { knownGapAt, normalizeRecordedSamples, recordedHeading, recordedPointAt, routeSegments } from "../src/pages/trip-playback.js";
 
 const sample = (time, latitude, longitude, segment = 0) => ({
   time: new Date(time).toISOString(), latitude, longitude, segment,
@@ -51,4 +51,16 @@ test("known GPS gaps are indicated only between recorded fixes on separate segme
   assert.equal(knownGapAt(points, 50000), null);
   assert.equal(knownGapAt(points, 60000), null);
   assert.equal(knownGapAt([points[0]], 1500), null);
+});
+
+test("playback icon heading uses only a reliable recorded course", () => {
+  assert.equal(recordedHeading({ speed: 42, course: 90 }), 90);
+  assert.equal(recordedHeading({ speed: 42, course: 0 }), 0);
+  assert.equal(recordedHeading({ speed: 0, course: 90 }), null, "a stopped fix has no reliable heading");
+  assert.equal(recordedHeading({ speed: null, course: 90 }), null);
+  assert.equal(recordedHeading({ speed: 42, course: null }), null);
+  assert.equal(recordedHeading({ speed: 42, course: 360 }), null);
+  assert.equal(recordedHeading({ speed: 42, course: -1 }), null);
+  assert.equal(recordedHeading({ speed: 42, course: 90 }, { from: {}, to: {} }), null, "never rotate inside a known GPS gap");
+  assert.equal(recordedHeading(null), null);
 });
