@@ -241,3 +241,18 @@ Same procedure. Evidence: `Development-Workspace\verification-evidence\office-re
 | Running backend | Health 200; `GET /api/platform/imports/jobs` returns 401 without a session |
 
 Rollback: restore the backup above. Never apply this procedure to AWS.
+
+## Office application of 038 on 20 December 2026
+
+Same procedure. Evidence: `Development-Workspace\verification-evidence\office-rehearsal-038-20261220-235523.txt` and `office-apply-038-20261220-235523.txt`.
+
+| Step | Result |
+|---|---|
+| Backup | `sna_fleet_before_038_20261220-235523.backup`, 371,707 bytes, SHA-256 `BD61E3A1…AF514C844`, 742 entries, 80 table-data entries |
+| Restore verification | 80 tables, 0 count differences |
+| Rehearsal | 038 applied; the only change is `vehicle_image_catalog` 10 → 20 rows (the seeded category illustrations); billing 0/0/0; preflight passes; scratch cluster removed |
+| Identity check | `127.0.0.1:5433/sna_fleet`, 80 tables, `vehicle_map_icons_category_check` without `tractor_trailer` before |
+| Application | A first attempt with `psql -1` stopped on the file's own `BEGIN` and rolled back, with no change (re-checked). The file was then applied as written: both checks include the 20 keys, 20 catalog illustrations, 80 tables, 0 invoices, preflight passes |
+| Running backend | Health 200; `GET /api/platform/image-catalog` returns 401 without a session |
+
+Rollback: restore the backup above. Never apply this procedure to AWS.
