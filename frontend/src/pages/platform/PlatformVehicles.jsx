@@ -15,14 +15,17 @@ const filters=[
     ["unverified","Installed GPS without verified history"]]],
 ];
 const columns=[
-  ["Vehicle",r=>r.name],["Registration Number",r=>r.registration_number??"Unavailable"],
+  // UVW-14: the name and registration open the vehicle's single Platform workspace.
+  ["Vehicle",r=><Link className="font-semibold text-accent" to={`/platform/vehicles/${r.id}/actions`}>{r.name}</Link>],
+  ["Registration Number",r=>r.registration_number?<Link className="text-accent" to={`/platform/vehicles/${r.id}/actions`}
+    aria-label={`Open workspace for registration ${r.registration_number}`}>{r.registration_number}</Link>:"Unavailable"],
   ["Customer",r=><Link className="text-accent" to={`/platform/customers/${r.tenant_id}`}>{r.customer_name}</Link>],
   ["Customer Type",r=>label(r.customer_type)],
   ["Ownership",r=>r.reseller_id?
     <Link className="text-accent" to={`/platform/resellers/${r.reseller_id}`}>{r.reseller_name}</Link>:"Direct SNA"],
   ["Lifecycle",r=><StatusBadge domain="lifecycle" status={r.status}/>],["GPS",r=>r.gps_installed?"Installed":"Uninstalled"],
   ["Trusted History",r=>r.trusted_history?"Available":"Unavailable"],
-  ["Actions",r=><Link className="text-accent" to={`/platform/vehicles/${r.id}/actions`} aria-label={`Vehicle actions for ${r.name}`}>Share or Secure</Link>],
+  ["Actions",r=><Link className="text-accent" to={`/platform/vehicles/${r.id}/actions`} aria-label={`Vehicle workspace for ${r.name}`}>Open Workspace</Link>],
 ];
 
 export default function PlatformVehicles() {

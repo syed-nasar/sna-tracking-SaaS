@@ -17,8 +17,10 @@ import { ResellerVehicleFleet } from "../components/ResellerFleet";
 // PO Decision 4 / VEH-ON-BEHALF-01: Platform and Reseller administrators act on customer vehicles under
 // their own identity. The server limits resellers to their assigned customers.
 const CONFIG = {
-  platform: { client: platformApi, api: "/platform/vehicles", path: id => `/platform/vehicles/${id}/actions`, back: "/platform/vehicles", backLabel: "Back to Vehicle Directory" },
-  reseller: { client: resellerApi, api: "/reseller/vehicles", path: id => `/reseller/vehicles/${id}`, back: "/reseller/vehicles", backLabel: "Back to Customer Vehicles", gps: true, edit: true },
+  platform: { client: platformApi, api: "/platform/vehicles", path: id => `/platform/vehicles/${id}/actions`, back: "/platform/vehicles", backLabel: "Back to Vehicle Directory",
+    customer: id => `/platform/customers/${id}`, subscriptions: () => "/platform/billing?tab=tracking" },
+  reseller: { client: resellerApi, api: "/reseller/vehicles", path: id => `/reseller/vehicles/${id}`, back: "/reseller/vehicles", backLabel: "Back to Customer Vehicles", gps: true, edit: true,
+    customer: id => `/reseller/customers/${id}`, subscriptions: id => `/reseller/customers/${id}` },
 };
 const failure = error => error.response?.data?.message || "Vehicles are unavailable.";
 
@@ -31,14 +33,23 @@ function VehicleList({ config }) {
   const [adding, setAdding] = useState(null);
   const canAdd = config.edit && /^[1-9]\d{0,18}$/.test(tenantId);
   const customerName = state?.items?.[0]?.customer.name ?? "this customer";
-  async function add(details) {
+  // UVW-13: reseller-assisted single-window onboarding (vehicle, tracker, category and SIM details together).
+  const [onboarding, setOnboarding] = useState(null);
+  async function add(request) {
     setAdding(current => ({ ...current, busy: true, error: null }));
     try {
-      const { data } = await config.client.post(config.api, { tenantId, ...details });
-      navigate(config.path(data.id));
+      const { data } = await config.client.post(`/reseller/customers/${tenantId}/onboarding`, request);
+      navigate(config.path(data.vehicle.id));
     } catch (error) {
       setAdding({ busy: false, error: error.response?.data?.message || "The vehicle could not be added." });
     }
+  }
+  function openAdd() {
+    setAdding({ busy: false, error: null });
+    setOnboarding(null);
+    config.client.get(`/reseller/customers/${tenantId}/onboarding/options`)
+      .then(({ data }) => setOnboarding(data))
+      .catch(error => setOnboarding({ error: error.response?.data?.message || "Tracker options are unavailable." }));
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -53,10 +64,10 @@ function VehicleList({ config }) {
   return <section className="grid gap-3 rounded-panel border border-line bg-panel p-4">
     <div className="flex flex-wrap items-end gap-2">
       <div className="min-w-0 grow"><SearchField showLabel label="Search Vehicles" value={search} maxLength={100} placeholder="Vehicle, registration or customer" onChange={setSearch} /></div>
-      {canAdd && <Button variant="primary" onClick={() => setAdding({ busy: false, error: null })}>Add Vehicle</Button>}
+      {canAdd && <Button variant="primary" onClick={openAdd}>Add Vehicle</Button>}
     </div>
     {adding && <OperatorVehicleDialog customerName={customerName} busy={adding.busy} error={adding.error}
-      onSubmit={add} onClose={() => setAdding(null)} />}
+      onboarding={onboarding} onSubmit={add} onClose={() => setAdding(null)} />}
     {!state && <StateNotice loading>Loading vehicles</StateNotice>}
     {state?.error && <StateNotice error>{state.error}</StateNotice>}
     {state?.items && (state.items.length === 0 ? <p>No vehicles match.</p> :
@@ -104,10 +115,11 @@ function VehicleActions({ config, id }) {
   return <div className="grid gap-4">
     <p className="text-sm text-muted break-words">{state.customer.name} · {state.customer.customerType === "personal" ? "Personal customer" : "Business customer"}
       {state.registrationNumber ? ` · ${state.registrationNumber}` : ""}</p>
-    {config.edit && <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Vehicle details">
+    {/* UVW-14: one workspace per vehicle; details are read-only for SNA Platform (changes stay with the customer or reseller). */}
+    <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Vehicle details">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Vehicle Details</h2>
-        {!state.archived && <span className="flex flex-wrap gap-2"><Button onClick={() => { setSaved(false); setEditing({ busy: false, error: null }); }}>Edit Vehicle</Button>
+        {config.edit && !state.archived && <span className="flex flex-wrap gap-2"><Button onClick={() => { setSaved(false); setEditing({ busy: false, error: null }); }}>Edit Vehicle</Button>
           <Button variant="danger" onClick={() => setArchiving({ busy: false })}>Archive Vehicle</Button></span>}
       </div>
       <dl className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -115,13 +127,17 @@ function VehicleActions({ config, id }) {
           ["Status", state.archived ? "Archived" : state.status === "inactive" ? "Inactive" : "Active"]].map(([label, value]) =>
           <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words font-medium">{value || "Not recorded"}</dd></div>)}
       </dl>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Link className="text-accent" to={config.customer(state.customer.id)}>Customer: {state.customer.name}</Link>
+        <Link className="text-accent" to={config.subscriptions(state.customer.id)}>Tracking subscriptions</Link>
+      </p>
       {saved && <p role="status" className="text-positive">Vehicle details saved.</p>}
       {editing && <OperatorVehicleDialog vehicle={state} busy={editing.busy} error={editing.error} onSubmit={save} onClose={() => setEditing(null)} />}
       {archiving?.error && <p role="alert" className="text-sm text-negative">{archiving.error}</p>}
       {archiving && !archiving.error && <ConfirmDialog title="Archive Vehicle" destructive confirmLabel="Archive Vehicle" busy={archiving.busy}
         description={`Archive ${state.name} for ${state.customer.name}? Its tracker is removed with its history kept, driver assignments end, and the vehicle leaves the customer's active fleet. The action is recorded under your name.`}
         onClose={() => setArchiving(null)} onConfirm={() => void archive()} />}
-    </section>}
+    </section>
     {config.edit && state.fleet && !state.archived && <ResellerVehicleFleet vehicle={state} />}
     <OperatorVehiclePosition client={config.client} base={config.api} vehicleId={state.id} />
     {!state.archived && <VehicleIconPicker vehicleId={state.id} canEdit client={config.client} base={config.api} />}

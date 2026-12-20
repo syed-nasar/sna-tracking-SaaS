@@ -226,10 +226,12 @@ async function scopedSim(scope, simId, client = pool) {
   return sim;
 }
 
-async function updateCustomerDetails(scope, simId, body) {
+// existingClient: run inside the caller's transaction (UVW-13 onboarding) instead of a new one.
+async function updateCustomerDetails(scope, simId, body, existingClient = null) {
   const values = v.fields(body, customerDetailFields);
   if (!Object.keys(values).length) fail(400, "Change the SIM label or notes.");
-  return transaction(async (client) => {
+  const run = existingClient ? (operation) => operation(existingClient) : transaction;
+  return run(async (client) => {
     await scopedSim(scope, simId, client);
     await client.query("SELECT 1 FROM sim_cards WHERE id = $1 FOR UPDATE", [simId]);
     const sets = Object.keys(values).map((key, i) => `${key === "customerLabel" ? "customer_label" : "customer_notes"} = $${i + 2}`);

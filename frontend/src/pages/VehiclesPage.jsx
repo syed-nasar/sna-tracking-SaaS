@@ -47,7 +47,18 @@ const EMPTY_FORM = {
   model: "",
   traccarDeviceId: "",
   status: "active",
+  // UVW-13 single-window onboarding (new vehicles only).
+  gpsMode: "none",
+  uniqueId: "",
+  gpsName: "",
+  manufacturer: "",
+  gpsModel: "",
+  iconCategory: "",
+  simLabel: "",
+  simNotes: "",
 };
+const ONBOARDING_DEFAULTS = { canRegister: false, canEditSim: false, iconCatalog: [] };
+const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
 
 const inputClass = "field-control";
 
@@ -123,6 +134,7 @@ export default function VehiclesPage() {
     useState([]);
 
   const [loading, setLoading] = useState(true);
+  const [onboardingOptions, setOnboardingOptions] = useState(ONBOARDING_DEFAULTS);
   const [devicesLoading, setDevicesLoading] =
     useState(false);
   const [saving, setSaving] = useState(false);
@@ -243,19 +255,25 @@ export default function VehiclesPage() {
     setFormError("");
 
     try {
+      // UVW-13: one request returns the customer's verified trackers and what this user may do.
       const response = await tenantApi.get(
-        "/vehicles/available-devices"
+        "/vehicles/onboarding/options"
       );
 
-      if (!Array.isArray(response.data)) {
+      if (!Array.isArray(response.data?.trackers)) {
         throw new Error(
           "Unexpected GPS devices API response"
         );
       }
 
-      setAvailableDevices(response.data);
+      setAvailableDevices(response.data.trackers.map(tracker => ({
+        traccarDeviceId: tracker.traccarDeviceId, deviceName: tracker.name, uniqueId: tracker.identifier, hasSim: tracker.hasSim,
+      })));
+      setOnboardingOptions({ canRegister: Boolean(response.data.canRegister), canEditSim: Boolean(response.data.canEditSim),
+        iconCatalog: Array.isArray(response.data.iconCatalog) ? response.data.iconCatalog : [] });
     } catch (err) {
       setAvailableDevices([]);
+      setOnboardingOptions(ONBOARDING_DEFAULTS);
 
       setFormError(
         getErrorMessage(
@@ -466,21 +484,31 @@ export default function VehiclesPage() {
 
         savedVehicleId = response.data.id;
       } else {
+        // UVW-13: vehicle, tracker, map icon and SIM details in one all-or-nothing submission.
+        const gps = form.gpsMode === "existing" ? { mode: "existing", traccarDeviceId: form.traccarDeviceId }
+          : form.gpsMode === "register" ? { mode: "register", uniqueId: form.uniqueId.trim(), name: form.gpsName.trim(),
+            manufacturer: form.manufacturer.trim() || null, model: form.gpsModel.trim() || null } : { mode: "none" };
+        const simDetails = form.gpsMode === "existing" && (form.simLabel.trim() || form.simNotes.trim())
+          ? { ...(form.simLabel.trim() ? { customerLabel: form.simLabel.trim() } : {}), ...(form.simNotes.trim() ? { customerNotes: form.simNotes.trim() } : {}) }
+          : null;
         const response = await tenantApi.post(
-          "/vehicles",
+          "/vehicles/onboarding",
           {
-            name: form.name.trim(),
-            registrationNumber:
-              form.registrationNumber.trim() ||
-              null,
-            make: form.make.trim() || null,
-            model: form.model.trim() || null,
-            traccarDeviceId:
-              form.traccarDeviceId || null,
+            vehicle: {
+              name: form.name.trim(),
+              registrationNumber:
+                form.registrationNumber.trim() ||
+                null,
+              make: form.make.trim() || null,
+              model: form.model.trim() || null,
+            },
+            gps,
+            ...(form.iconCategory ? { mapIcon: { category: form.iconCategory } } : {}),
+            ...(simDetails ? { sim: simDetails } : {}),
           }
         );
 
-        savedVehicleId = response.data.id;
+        savedVehicleId = response.data.vehicle.id;
       }
 
       if (selectedImage) {
@@ -698,8 +726,11 @@ export default function VehiclesPage() {
                           <div>
                             <p className="flex items-center gap-2 font-semibold text-ink">
                               <VehicleIconBadge iconKey={mapIcons.get(String(vehicle.id))} />
-                              {vehicle.name ||
-                                `Vehicle ${vehicle.id}`}
+                              {/* UVW-14: the name opens the vehicle workspace. */}
+                              <Link className="hover:text-accent hover:underline" to={`/vehicles?vehicle=${vehicle.id}${archived?"&archive=1":""}`}>
+                                {vehicle.name ||
+                                  `Vehicle ${vehicle.id}`}
+                              </Link>
                             </p>
                             {isBusiness && (vehicle.groupName || vehicle.driverName) && (
                               <p className="mt-1 text-xs text-muted">
@@ -901,47 +932,71 @@ export default function VehiclesPage() {
                   </FormField>
                 </>
               ) : (
-                <FormField label="GPS Device (optional)">
-                  <select
-                    className={inputClass}
-                    value={form.traccarDeviceId}
-                    onChange={(event) =>
-                      updateField(
-                        "traccarDeviceId",
-                        event.target.value
-                      )
-                    }
-                    disabled={
-                      devicesLoading ||
-                      availableDevices.length === 0
-                    }
-                  >
-                    <option value="">
-                      {devicesLoading
-                        ? "Loading GPS devices..."
-                        : "No GPS device"}
-                    </option>
-
-                    {availableDevices.map((device) => (
-                      <option
-                        key={device.traccarDeviceId}
-                        value={device.traccarDeviceId}
-                      >
-                        {device.deviceName} —{" "}
-                        {device.uniqueId} (#
-                        {device.traccarDeviceId})
-                      </option>
-                    ))}
-                  </select>
-
-                  {!devicesLoading &&
-                    !formError &&
-                    availableDevices.length === 0 && (
-                      <p className="mt-2 text-xs text-caution">
-                        {labels.noDevicesMessage}
-                      </p>
-                    )}
-                </FormField>
+                <div className="space-y-4" data-onboarding="gps">
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-semibold">GPS Tracker</legend>
+                    {[["none", "No tracker yet", "Add the vehicle now and install a tracker later."],
+                      ["existing", "Install a verified tracker", "Choose a tracker already allocated to you."],
+                      ...(onboardingOptions.canRegister ? [["register", "Register a new tracker", "The tracker is verified with the tracking service and then installed on this vehicle."]] : [])]
+                      .map(([mode, title, hint]) => <label key={mode} className="flex items-start gap-2 text-sm">
+                        <input type="radio" name="gpsMode" value={mode} className="mt-1" checked={form.gpsMode === mode}
+                          disabled={mode === "existing" && !devicesLoading && availableDevices.length === 0}
+                          onChange={() => updateField("gpsMode", mode)} />
+                        <span><span className="font-medium">{title}</span><span className="block text-xs text-muted">{hint}</span></span>
+                      </label>)}
+                  </fieldset>
+                  {form.gpsMode === "existing" && <FormField label="Verified GPS Tracker" required>
+                    <select
+                      className={inputClass}
+                      value={form.traccarDeviceId}
+                      onChange={(event) => updateField("traccarDeviceId", event.target.value)}
+                      disabled={devicesLoading || availableDevices.length === 0}
+                      required
+                    >
+                      <option value="">{devicesLoading ? "Loading GPS devices..." : "Choose a tracker"}</option>
+                      {availableDevices.map((device) => (
+                        <option key={device.traccarDeviceId} value={device.traccarDeviceId}>
+                          {device.deviceName} — {device.uniqueId} (#{device.traccarDeviceId}){device.hasSim ? " · SIM fitted" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>}
+                  {!devicesLoading && !formError && availableDevices.length === 0 && (
+                    <p className="text-xs text-caution">{labels.noDevicesMessage}</p>
+                  )}
+                  {form.gpsMode === "register" && <div className="grid gap-4 sm:grid-cols-2">
+                    <FormField label="Tracker IMEI or Identifier" required>
+                      <input className={inputClass} value={form.uniqueId} onChange={(event) => updateField("uniqueId", event.target.value)}
+                        maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" required />
+                    </FormField>
+                    <FormField label="Tracker Name" required>
+                      <input className={inputClass} value={form.gpsName} onChange={(event) => updateField("gpsName", event.target.value)} maxLength={150} required />
+                    </FormField>
+                    <FormField label="Manufacturer">
+                      <input className={inputClass} value={form.manufacturer} onChange={(event) => updateField("manufacturer", event.target.value)} maxLength={100} />
+                    </FormField>
+                    <FormField label="Tracker Model">
+                      <input className={inputClass} value={form.gpsModel} onChange={(event) => updateField("gpsModel", event.target.value)} maxLength={100} />
+                    </FormField>
+                  </div>}
+                  {form.gpsMode === "existing" && onboardingOptions.canEditSim &&
+                    availableDevices.find(device => String(device.traccarDeviceId) === String(form.traccarDeviceId))?.hasSim &&
+                    <div className="grid gap-4 sm:grid-cols-2" data-onboarding="sim">
+                      <FormField label="SIM Label (optional)">
+                        <input className={inputClass} value={form.simLabel} onChange={(event) => updateField("simLabel", event.target.value)} maxLength={150} />
+                      </FormField>
+                      <FormField label="SIM Notes (optional)">
+                        <input className={inputClass} value={form.simNotes} onChange={(event) => updateField("simNotes", event.target.value)} maxLength={1000} />
+                      </FormField>
+                    </div>}
+                  {onboardingOptions.iconCatalog.length > 0 && <FormField label="Vehicle Category (optional)">
+                    <select className={inputClass} value={form.iconCategory} onChange={(event) => updateField("iconCategory", event.target.value)}>
+                      <option value="">Suggest from make and model</option>
+                      {onboardingOptions.iconCatalog.map(icon => <option key={icon} value={icon}>{titleCase(icon)}</option>)}
+                    </select>
+                  </FormField>}
+                  <p className="text-xs text-muted">Installing a tracker does not start billing. Tracking service is activated separately by your service provider.</p>
+                </div>
               )}
 
               {/* Vehicle Image Section */}

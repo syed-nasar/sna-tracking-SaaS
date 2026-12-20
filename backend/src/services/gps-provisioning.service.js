@@ -309,6 +309,39 @@ async function resolve(job, traccar) {
   return { status: "provisioned", mapping, action: "provider_device_created" };
 }
 
+// UVW-13 onboarding (migration 036): install a newly verified tracker on the vehicle it was registered for,
+// only while that is still safe. Any other situation leaves the tracker reserved for an explicit installation.
+async function installForOnboarding(client, current, attempt, mapping) {
+  const { rows: [vehicle] } = await client.query(
+    `SELECT v.id,v.tenant_id,v.traccar_device_id,v.archived_at,t.status,t.reseller_id
+     FROM vehicles v JOIN tenants t ON t.id=v.tenant_id WHERE v.id=$1 FOR UPDATE OF v`, [attempt.install_vehicle_id]
+  );
+  if (!vehicle || vehicle.archived_at || vehicle.status !== "active") return "vehicle_unavailable";
+  if (vehicle.traccar_device_id) return "vehicle_has_tracker";
+  const actor = attempt.reseller_admin_id ? { resellerAdminId: attempt.reseller_admin_id }
+    : { userId: attempt.tenant_user_id, tokenVersion: attempt.tenant_actor_version };
+  if (attempt.reseller_admin_id) {
+    if (current.tenant_id !== null || String(vehicle.reseller_id) !== String(current.reseller_id)) return "scope_changed";
+  } else if (String(current.tenant_id) !== String(vehicle.tenant_id)) return "scope_changed";
+  await client.query("SAVEPOINT onboarding_install");
+  try {
+    if (attempt.reseller_admin_id) {
+      await changeState(client, { id: current.id }, "reserved", vehicle.tenant_id);
+      await event(client, current.id, "allocated", actor,
+        { fromTenantId: null, toTenantId: vehicle.tenant_id, fromLifecycle: "available", toLifecycle: "reserved", onboarding: true });
+    }
+    await setInstallationInTransaction(client, { tenantId: String(vehicle.tenant_id), vehicleId: String(vehicle.id),
+      traccarDeviceId: String(mapping.id), expected: null, actor });
+    await client.query("RELEASE SAVEPOINT onboarding_install");
+    return "installed";
+  } catch (error) {
+    // The provisioning result is kept; only the installation is abandoned.
+    await client.query("ROLLBACK TO SAVEPOINT onboarding_install");
+    if (error.status) return "vehicle_unavailable";
+    throw error;
+  }
+}
+
 async function finalize(job, result) {
   const { device, attempt } = job;
   return fenced(job, async (client, current, eligible) => {
@@ -346,6 +379,12 @@ async function finalize(job, result) {
         await audit(client, attempt.id, "provider_mapping_linked");
       }
       await audit(client, attempt.id, action);
+      if (status === "provisioned" && attempt.install_vehicle_id) {
+        const installed = await installForOnboarding(client, current, attempt, mapping);
+        await client.query("UPDATE gps_provisioning_attempts SET install_outcome=$2 WHERE id=$1", [attempt.id, installed]);
+        await audit(client, attempt.id, installed === "installed" ? "onboarding_installed" : "onboarding_install_skipped",
+          installed === "installed" ? null : installed);
+      }
     } else {
       await client.query(
         `UPDATE gps_devices SET provisioning_status=$2,

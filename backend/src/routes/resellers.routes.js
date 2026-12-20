@@ -283,6 +283,16 @@ reseller.post("/customers/:id/tracking-subscriptions/:subscriptionId/replacement
   res.json(await tracking.replaceDevice((await ownSubscription(req)).sid,req.body,req.resellerAuth))));
 reseller.post("/customers/:id/tracking-subscriptions/:subscriptionId/transfer",subscriptionLimit,run(async(req,res)=>
   res.json(await tracking.transferVehicle((await ownSubscription(req)).sid,req.body,req.resellerAuth))));
+// Batch C C4 / UVW-13: reseller-assisted single-window onboarding for an assigned, active customer.
+const onboarding=require("../services/vehicle-onboarding.service");
+const onboardingLimit=rateLimit({windowMs:60000,limit:15,standardHeaders:"draft-7",legacyHeaders:false,
+  keyGenerator:req=>"reseller-onboarding:"+String(req.resellerAuth?.id)});
+reseller.get("/customers/:id/onboarding/options",run(async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  res.json(await onboarding.options({kind:"reseller",auth:req.resellerAuth,tenantId:String(id(req.params.id))}));
+}));
+reseller.post("/customers/:id/onboarding",onboardingLimit,run(async(req,res)=>
+  res.status(201).json(await onboarding.onboard({kind:"reseller",auth:req.resellerAuth,tenantId:String(id(req.params.id))},req.body))));
 // PO Decision 4: alerts and geofences of assigned customers (scope checked by the operator router).
 reseller.use("/customers/:tenantId/alerts",require("./alerts.routes").operator);
 // PO Decision 4: customer user administration under the reseller's own identity (no passwords).

@@ -40,19 +40,19 @@ router.get("/map-icons", ...auth, async (req, res, next) => {
 
 class IconError extends Error { constructor(status, message) { super(message); this.status = status; } }
 // Shared by tenant sessions and Platform or Reseller operator actors (operator-actor.js).
-async function saveIcon(auth, vehicleId, body) {
+async function saveIcon(auth, vehicleId, body, db = pool) {
   if (!/^[1-9]\d{0,18}$/.test(String(vehicleId)) || !body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).some(key => !["category", "icon"].includes(key)) ||
       [body.category, body.icon].some(value => value != null && !ICONS.includes(value))) {
     throw new IconError(400, "Choose a vehicle category and icon from the catalog.");
   }
-  const { rows: [vehicle] } = await pool.query("SELECT id,make,model FROM vehicles WHERE id=$1 AND tenant_id=$2 AND archived_at IS NULL",
+  const { rows: [vehicle] } = await db.query("SELECT id,make,model FROM vehicles WHERE id=$1 AND tenant_id=$2 AND archived_at IS NULL",
     [vehicleId, auth.tenantId]);
   if (!vehicle) throw new IconError(404, "Vehicle not found.");
   if (body.category == null && body.icon == null) {
-    await pool.query("DELETE FROM vehicle_map_icons WHERE vehicle_id=$1 AND tenant_id=$2", [vehicle.id, auth.tenantId]);
+    await db.query("DELETE FROM vehicle_map_icons WHERE vehicle_id=$1 AND tenant_id=$2", [vehicle.id, auth.tenantId]);
   } else {
-    await pool.query(`INSERT INTO vehicle_map_icons(vehicle_id,tenant_id,category,icon,updated_by,updated_by_platform,updated_by_reseller)
+    await db.query(`INSERT INTO vehicle_map_icons(vehicle_id,tenant_id,category,icon,updated_by,updated_by_platform,updated_by_reseller)
       VALUES($1,$2,$3,$4,$5,$6,$7)
       ON CONFLICT (vehicle_id) DO UPDATE SET category=excluded.category,icon=excluded.icon,updated_by=excluded.updated_by,
         updated_by_platform=excluded.updated_by_platform,updated_by_reseller=excluded.updated_by_reseller,updated_at=clock_timestamp()`,

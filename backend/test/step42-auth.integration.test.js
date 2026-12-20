@@ -705,6 +705,12 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         await request(`${sharesPath}/${managerShare.share.id}/revoke`,{...personalAuth,body:{},expected:404});
         await request(sharesPath,{expected:401});
         // Bounded number of active links per vehicle.
+        // C5: a suspended customer exposes nothing through an otherwise valid link; reactivation restores it.
+        const c5=await create(tenantAuth,{...valid,label:"C5 suspension"});
+        await db("UPDATE tenants SET status='suspended' WHERE id=$1 RETURNING id",[business.id]);
+        assert.equal((await view({token:c5.token},410)).message,"This location link has expired or was revoked.");
+        await db("UPDATE tenants SET status='active' WHERE id=$1 RETURNING id",[business.id]);
+        assert.deepEqual(Object.keys(await view({token:c5.token})).sort(),["expiresAt","label","position","positionStatus","serverTime"]);
         let active=(await request(sharesPath,tenantAuth)).items.filter(item=>item.status==="active").length;
         while(active<10){ await create(tenantAuth,{...valid,label:`Bulk ${active}`}); active++; }
         await create(tenantAuth,{...valid,label:"Too many"},409);
@@ -1451,6 +1457,91 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         FROM tracking_subscription_events WHERE subscription_id=$1`,[subCreated.id]);
       assert.deepEqual([subEvents.n,subEvents.reseller],[5,5]);
       assert.equal((await db("SELECT count(*)::int AS n FROM billing_events WHERE resource='tracking' AND resource_id=$1",[subCreated.id])).n,0);
+
+      // Batch C C4 / UVW-13: single-window onboarding for customers and resellers, all-or-nothing.
+      const onboard=(path,auth,body,expected=201)=>request(path,{...auth,method:"POST",body,expected});
+      const tenantOnboarding="/vehicles/onboarding";
+      const onboardingOptions=await request(tenantOnboarding+"/options",tenantAuth);
+      assert.deepEqual([onboardingOptions.canRegister,onboardingOptions.canEditSim,Array.isArray(onboardingOptions.trackers)],[true,true,true]);
+      await request(tenantOnboarding+"/options",{...viewerAuth,expected:403});
+      assert.equal((await request(tenantOnboarding+"/options",managerAuth)).canRegister,false);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:" "},gps:{mode:"none"}},400);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:"Unknown mode"},gps:{mode:"magic"}},400);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:"Stray SIM"},gps:{mode:"none"},sim:{customerLabel:"x"}},400);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:"Forged tenant",tenantId:String(otherBusiness.id)},gps:{mode:"none"}},400);
+      await onboard(tenantOnboarding,viewerAuth,{vehicle:{name:"Viewer"},gps:{mode:"none"}},403);
+      await onboard(tenantOnboarding,managerAuth,{vehicle:{name:"Manager register"},gps:{mode:"register",uniqueId:`mgr-${nonce}`,name:"Manager"}},403);
+      await onboard(tenantOnboarding,personalAuth,{vehicle:{name:"Personal register"},gps:{mode:"register",uniqueId:`per-${nonce}`,name:"Personal"}},403);
+      const plain=await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard plain ${nonce}`,registrationNumber:`OBP-${nonce}`},
+        gps:{mode:"none"},mapIcon:{category:"van"}});
+      assert.deepEqual([plain.gps.status,plain.mapIcon.category,plain.subscription.status],["none","van","not_active"]);
+      // A duplicate registration number leaves nothing behind.
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard duplicate ${nonce}`,registrationNumber:`OBP-${nonce}`},gps:{mode:"none"}},409);
+      assert.equal((await db("SELECT count(*)::int AS n FROM vehicles WHERE name=$1",[`Onboard duplicate ${nonce}`])).n,0);
+      // An existing verified tracker allocated to the customer is installed in the same transaction.
+      const trackerBase=960000+Math.floor(Math.random()*20000);
+      const verified=(traccarId,identifier,values)=>db(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,reseller_id,status,
+          lifecycle_status,provisioning_status,provider_verified_at) VALUES($1,$2,$3,$4,$5,$6,'provisioned',now()) RETURNING id::text AS id`,[traccarId,identifier,...values]);
+      const allocated=await verified(trackerBase,`onb-allocated-${nonce}`,[business.id,a.id,"assigned","reserved"]);
+      const foreignTracker=await verified(trackerBase+1,`onb-foreign-${nonce}`,[otherBusiness.id,b.id,"assigned","reserved"]);
+      const stockTracker=await verified(trackerBase+2,`onb-stock-${nonce}`,[null,a.id,"available","available"]);
+      assert.ok((await request(tenantOnboarding+"/options",tenantAuth)).trackers.some(row=>row.traccarDeviceId===String(trackerBase)));
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard foreign ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase+1)}},404);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard stock ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase+2)}},404);
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard no SIM ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase)},
+        sim:{customerLabel:"No SIM"}},409);
+      assert.equal((await db("SELECT count(*)::int AS n FROM vehicles WHERE name LIKE $1",[`Onboard % ${nonce}`])).n,1);
+      const tracked=await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard tracked ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase)}});
+      assert.equal(tracked.gps.status,"installed");
+      assert.deepEqual(Object.values(await db("SELECT lifecycle_status,tenant_id::text AS tenant FROM gps_devices WHERE id=$1",[allocated.id])),["installed",String(business.id)]);
+      assert.equal((await db("SELECT traccar_device_id::text AS t FROM vehicles WHERE id=$1",[tracked.vehicle.id])).t,String(trackerBase));
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard reuse ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase)}},409);
+      // Installation never starts billing (PO Decision 1).
+      assert.equal((await db("SELECT count(*)::int AS n FROM tracking_subscriptions WHERE vehicle_id=ANY($1::bigint[])",[[plain.vehicle.id,tracked.vehicle.id]])).n,0);
+      // A new tracker is registered with an installation intent; duplicate identifiers are refused.
+      const registered=await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard new ${nonce}`},
+        gps:{mode:"register",uniqueId:`onb-new-${nonce}`,name:"Onboarding tracker"}});
+      assert.equal(registered.gps.status,"pending_verification");
+      await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard duplicate id ${nonce}`},gps:{mode:"register",uniqueId:`ONB-NEW-${nonce}`,name:"Duplicate"}},409);
+      const skipped=await onboard(tenantOnboarding,tenantAuth,{vehicle:{name:`Onboard archived ${nonce}`},
+        gps:{mode:"register",uniqueId:`onb-skip-${nonce}`,name:"Skipped tracker"}});
+      // Reseller-assisted onboarding: assigned customers only; stock trackers are allocated and installed together.
+      const resellerOnboarding=`/reseller/customers/${business.id}/onboarding`;
+      await request(`/reseller/customers/${otherBusiness.id}/onboarding/options`,{...resellerA,expected:404});
+      assert.ok((await request(resellerOnboarding+"/options",resellerA)).trackers.some(row=>row.traccarDeviceId===String(trackerBase+2)&&row.source==="reseller_stock"));
+      await onboard(resellerOnboarding,resellerB,{vehicle:{name:"Foreign reseller"},gps:{mode:"none"}},404);
+      await onboard(resellerOnboarding,tenantAuth,{vehicle:{name:"Tenant token"},gps:{mode:"none"}},401);
+      const dealerStock=await onboard(resellerOnboarding,resellerA,{vehicle:{name:`Dealer onboard stock ${nonce}`},gps:{mode:"existing",traccarDeviceId:String(trackerBase+2)}});
+      assert.equal(dealerStock.gps.status,"installed");
+      assert.deepEqual(Object.values(await db("SELECT lifecycle_status,tenant_id::text AS tenant FROM gps_devices WHERE id=$1",[stockTracker.id])),["installed",String(business.id)]);
+      const dealerNew=await onboard(resellerOnboarding,resellerA,{vehicle:{name:`Dealer onboard new ${nonce}`},
+        gps:{mode:"register",uniqueId:`onb-dealer-${nonce}`,name:"Dealer onboarding tracker"}});
+      assert.deepEqual((await pool.query(`SELECT action FROM reseller_audit WHERE reseller_id=$1 AND action='vehicle.onboarded'
+        AND target_id=ANY($2::bigint[]) ORDER BY id`,[a.id,[dealerStock.vehicle.id,dealerNew.vehicle.id]])).rows.length,2);
+      // The provisioning worker installs verified trackers only on vehicles that are still eligible.
+      await db("UPDATE vehicles SET archived_at=now() WHERE id=$1 RETURNING id",[skipped.vehicle.id]);
+      const intents=(await pool.query("SELECT id FROM gps_provisioning_attempts WHERE install_vehicle_id=ANY($1::bigint[]) ORDER BY id",
+        [[registered.vehicle.id,skipped.vehicle.id,dealerNew.vehicle.id]])).rows.map(row=>row.id);
+      assert.equal(intents.length,3);
+      const parked=(await pool.query(`UPDATE gps_provisioning_attempts SET next_retry_at=now()+interval '1 day'
+        WHERE status IN ('pending','retry') AND NOT (id=ANY($1::bigint[])) RETURNING id`,[intents])).rows.map(row=>row.id);
+      let providerId=trackerBase+100;
+      const fakeProvider={provisioningDevices:async()=>[],createDevice:async input=>({id:providerId++,uniqueId:input.uniqueId,attributes:input.attributes})};
+      try {
+        for (let i=0;i<intents.length;i++) assert.equal(await require("../src/services/gps-provisioning.service").processNext(fakeProvider),true);
+      } finally {
+        await pool.query("UPDATE gps_provisioning_attempts SET next_retry_at=now() WHERE id=ANY($1::bigint[])",[parked]);
+      }
+      const outcomes=(await pool.query(`SELECT a.install_vehicle_id::text AS vehicle,a.install_outcome,d.lifecycle_status,d.tenant_id::text AS tenant
+        FROM gps_provisioning_attempts a JOIN gps_devices d ON d.id=a.device_id WHERE a.id=ANY($1::bigint[]) ORDER BY a.id`,[intents])).rows;
+      assert.deepEqual(outcomes.map(row=>[row.vehicle,row.install_outcome,row.lifecycle_status,row.tenant]),[
+        [String(registered.vehicle.id),"installed","installed",String(business.id)],
+        [String(skipped.vehicle.id),"vehicle_unavailable","reserved",String(business.id)],
+        [String(dealerNew.vehicle.id),"installed","installed",String(business.id)]]);
+      for (const vehicleId of [registered.vehicle.id,dealerNew.vehicle.id]) {
+        assert.ok((await db("SELECT traccar_device_id FROM vehicles WHERE id=$1",[vehicleId])).traccar_device_id);
+      }
+      assert.equal((await db("SELECT traccar_device_id FROM vehicles WHERE id=$1",[skipped.vehicle.id])).traccar_device_id,null);
       // Tracking access: read-only, scoped, and every view is attributed to the operator.
       const position=await request(`/reseller/vehicles/${customerVehicle.id}/position`,resellerA);
       assert.ok(position.position===null ? ["no_gps","no_fix","provider_unavailable"].includes(position.reason) : Number.isFinite(position.position.latitude));

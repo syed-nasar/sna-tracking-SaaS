@@ -178,6 +178,21 @@ router.post("/devices/:id/retry",requireGpsRegistration,customerProvisioningLimi
   }
 });
 
+// Batch C C4 / UVW-13: single-window onboarding (vehicle, tracker, map icon and SIM details in one submission).
+const onboarding = require("../services/vehicle-onboarding.service");
+const onboardingLimit=rateLimit({
+  windowMs:60000,limit:15,standardHeaders:"draft-7",legacyHeaders:false,keyGenerator:req=>"onboarding:"+String(req.auth.tenantId),
+});
+router.get("/onboarding/options",authorize("vehicles:write"),async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  try { return res.json(await onboarding.options({kind:"tenant",auth:req.auth})); }
+  catch (error) { return respondError(res,error); }
+});
+router.post("/onboarding",authorize("vehicles:write"),onboardingLimit,async(req,res)=>{
+  try { return res.status(201).json(await onboarding.onboard({kind:"tenant",auth:req.auth},req.body)); }
+  catch (error) { return respondError(res,error); }
+});
+
 router.get("/:id/installation-history",async(req,res)=>{
   res.set("Cache-Control","private, no-store");
   const id = parsePositiveId(req.params.id);

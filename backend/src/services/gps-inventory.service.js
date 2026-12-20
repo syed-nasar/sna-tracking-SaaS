@@ -269,4 +269,5 @@ async function archiveVehicle(tenantId,vehicleId,actor,before) {
 module.exports = {
   InventoryError, fail, respondError, parseId, transaction, event, changeState, changeAllocation,
   recordVehicleCreation, setInstallation, requireProvisioned, trackingCapacity, setInstallationInTransaction, archiveVehicle, revalidateActor, lockTenant,
+  lockTrackingCapacity, requireAvailableSlot, reservedDevice,
 };
