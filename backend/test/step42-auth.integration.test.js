@@ -806,6 +806,53 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
           const count=name=>events.find(row=>row.event===name)?.count??0;
           assert.deepEqual(["requested","rejected","acknowledged","confirmed","unknown","failed"].map(count),[11,7,3,1,1,1]);
           assert.equal(count("permission_changed"),2);
+
+          // ---- C10: negative, stale, duplicate, timeout and recovery cases for simulated commands.
+          const expire=id=>db("UPDATE vehicle_commands SET requested_at=now()-interval '5 minutes' WHERE id=$1 RETURNING id",[id]);
+          const latest=async()=>(await request(commandsPath,tenantAuth)).items;
+          // The manager's acknowledged command blocks the vehicle until it times out; afterwards it is unknown, not confirmed.
+          const blocking=(await latest()).find(item=>item.status==="acknowledged");
+          await expire(blocking.id);
+          assert.equal((await latest()).find(item=>item.id===blocking.id).status,"unknown");
+          // A device result that arrives after the outcome window changes nothing.
+          assert.equal(await simulateDeviceResult(blocking.id,"confirmed"),false);
+          await assert.rejects(simulateDeviceResult(blocking.id,"exploded"),{status:400});
+          // Replaying the identifier of a timed-out command returns its current state and never resends.
+          const staleKey=randomUUID();
+          const stale=await send("mobilize",{proof,key:staleKey});
+          await expire(stale.command.id);
+          const staleReplay=await send("mobilize",{proof,key:staleKey,expected:200});
+          assert.deepEqual([staleReplay.replayed,staleReplay.command.id,staleReplay.command.status],[true,stale.command.id,"unknown"]);
+          assert.equal((await db("SELECT count(*)::int AS n FROM vehicle_command_events WHERE command_id=$1 AND event='sent'",[stale.command.id])).n,1);
+          // The provider refusing a command ends it as failed with that reason; nothing is queued.
+          simulator.nextOutcome="rejected";
+          const refused=await send("mobilize",{proof});
+          assert.deepEqual([refused.command.status,refused.command.detail],["failed","Simulated provider rejected the command."]);
+          simulator.nextOutcome="acknowledged";
+          // Two simultaneous requests for one vehicle: exactly one is accepted.
+          const raced=await Promise.allSettled([send("mobilize",{proof}),send("mobilize",{proof})]);
+          assert.equal(raced.filter(item=>item.status==="fulfilled").length,1);
+          assert.equal((await db("SELECT count(*)::int AS n FROM vehicle_commands WHERE vehicle_id=$1 AND status=ANY(ARRAY['requested','sent','acknowledged'])",[customerVehicle.id])).n,1);
+          await expire(raced.find(item=>item.status==="fulfilled").value.command.id);
+          // Recovery: only failed or unknown commands, with fresh reauthentication and real evidence, once.
+          const resolution=(id,body,options={})=>request(`${commandsPath}/${id}/resolution`,{...tenantAuth,body,
+            headers:options.noProof?{}:{"X-Reauthentication":proof},...options});
+          const evidence="Technician verified on site that the vehicle starts normally.";
+          await resolution(refused.command.id,{resolution:"verified_mobile",evidence},{noProof:true,expected:401});
+          await resolution(refused.command.id,{resolution:"verified_mobile",evidence:"too short"},{expected:400});
+          await resolution(refused.command.id,{resolution:"verified_parked",evidence},{expected:400});
+          await resolution(refused.command.id,{resolution:"verified_mobile",evidence,extra:true},{expected:400});
+          await resolution(result.command.id,{resolution:"verified_mobile",evidence},{expected:409});
+          await resolution("999999999",{resolution:"verified_mobile",evidence},{expected:404});
+          await request(`${commandsPath}/${refused.command.id}/resolution`,{...viewerAuth,body:{resolution:"verified_mobile",evidence},
+            headers:{"X-Reauthentication":await reauth(viewerAuth)},expected:403});
+          await request(`${commandsPath}/${refused.command.id}/resolution`,{...personalAuth,body:{resolution:"verified_mobile",evidence},
+            headers:{"X-Reauthentication":await reauth(personalAuth)},expected:404});
+          const resolved=await resolution(refused.command.id,{resolution:"verified_mobile",evidence});
+          assert.deepEqual([resolved.command.status,resolved.command.resolution.state],["failed","verified_mobile"]);
+          await resolution(refused.command.id,{resolution:"verified_immobilized",evidence},{expected:409});
+          assert.equal((await resolution(blocking.id,{resolution:"verified_mobile",evidence})).command.resolution.state,"verified_mobile");
+          assert.equal((await db("SELECT count(*)::int AS n FROM vehicle_command_events WHERE tenant_id=$1 AND event='manually_resolved'",[business.id])).n,2);
         } finally {
           if(previousMode===undefined) delete process.env.VEHICLE_COMMANDS_MODE; else process.env.VEHICLE_COMMANDS_MODE=previousMode;
           simulator.nextOutcome="acknowledged";
@@ -984,7 +1031,9 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         const catalog=await request("/platform/image-catalog",platformAuth);
         assert.equal(catalog.budgetPkr,0);
         const seeded=catalog.data.filter(row=>row.kind==="category_illustration");
-        assert.equal(seeded.length,10);
+        // C8 (migration 038): one original illustration for each of the 20 categories.
+        assert.equal(seeded.length,20);
+        assert.deepEqual(seeded.map(row=>row.category).sort(),[...require("../src/services/vehicle-categories").CATEGORIES].sort());
         assert.ok(seeded.every(row=>row.sourceType==="original_sna"&&row.costPkr===0&&row.active&&row.assetReference.startsWith("frontend/src/components/vehicle-icon-catalog.js#")));
         await request("/platform/image-catalog",{...resellerAuth,expected:401});
         await request("/platform/image-catalog",{expected:401});
