@@ -9,7 +9,7 @@ Recovery point for the autonomous web-platform directive (Batches C → G). To r
 | Current batch | C — remaining implementation and closure |
 | Current workstream | Batch C remainder after C1/C2 and the office database upgrade |
 | Last completed task | C1/C2 (migration 035) committed and pushed as `a981a0f`; office database upgraded 027 → 035 with backup, restore verification and rehearsal (20 December 2026) |
-| Exact next action | C3: reconcile GPS and SIM permissions (Manager SIM read-only; Viewer and Personal none; GPS registration never activates a subscription). Then C4 UVW-13 onboarding wizard and UVW-14 directory links and workspace consolidation, then C5–C11 |
+| Exact next action | C4: UVW-13 single-window onboarding (vehicle without GPS, with existing GPS, or with new GPS registration and installation; SIM; image and icon; installation and subscription status; reseller-assisted) and UVW-14 directory links and workspace consolidation. Then C5–C11. C3 was reconciled with no discrepancy (see register Decision 3). |
 
 ## Environment
 
@@ -49,3 +49,4 @@ Physical GPS trackers and reporting cadence; a real diagnostics provider; AWS an
 
 - 20 December 2026: checkpoint created. Batch C verified: PG 16/16 and 18/18, backend unit 52, frontend unit 43, lint clean, browser default plus 21 scenarios green.
 - 20 December 2026: Batch C committed and pushed (`04e76c1`..`6c8f459`). C1/C2 implemented (migration 035; PG 16/16 and 19/19, frontend 43, lint, build, browser default and Batch C green), pushed as `a981a0f`. Office database upgraded 027 → 035: 66 tables unchanged, no billing records, preflight passes. AWS hashes 21/21.
+- 20 December 2026: C3 reconciled against the code and tests; no change needed.
