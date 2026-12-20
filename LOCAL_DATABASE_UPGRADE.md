@@ -71,7 +71,7 @@ if ($LASTEXITCODE) { throw 'Migration 027 failed. Review before proceeding.' }
 
 Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value enables anything, and there is no transmission path. An application-only rollback can retain all three migrations, but dropping them discards sharing and command audit history.
 
-## Migrations 028–035 (Batch C continuation)
+## Migrations 028–037 (Batch C continuation)
 
 **Status: applied to the office development database on 20 December 2026** (see "Office application of 028–035" below). They were first applied and tested on disposable PostgreSQL 16 clusters (upgrade path 024 → 025–035 with preflight before and after). The autonomous directive of 20 December 2026 (§8) authorizes non-destructive application to the office development database through the full procedure below; the outcome is recorded in its own section. Never apply them to AWS from this procedure.
 
@@ -85,6 +85,8 @@ Keep `VEHICLE_COMMANDS_MODE` unset (disabled) or `simulated`. No other value ena
 | `033_vehicle_image_catalog.sql` | IMG-CATALOG-01: `vehicle_image_catalog` (source, author, licence and acquisition records; cost fixed at PKR 0; one active illustration per category) and append-only `vehicle_image_catalog_audit`; seeds the ten original SNA category illustrations | No. New tables and ten seeded catalog rows |
 | `034_import_batches.sql` | Decision 6: append-only `import_batches` (one per executed vehicle import, keyed per operator for idempotency, with a content fingerprint and a single Platform or Reseller actor) and `import_batch_rows` (the completion report: the vehicle and tracker each row created) | No. New tables only |
 | `035_subscription_lifecycle.sql` | Batch C C1/C2: optional `tracking_subscriptions.term_ends_on` (fixed service term; billing stops after it); `tracking_subscription_events` gains `reseller_id`, `reseller_admin_id`, `term_ends_on`, `transition_id`, a one-actor check, and the `renewed` action (`platform_admin_id` becomes nullable); append-only `tracking_subscription_transitions` (one row per executed bulk transition, idempotency key per administrator, fingerprint) | No. Existing events all have a Platform actor and satisfy the new check; no subscription is created |
+| `036_vehicle_onboarding.sql` | UVW-13 (C4): `gps_provisioning_attempts.install_vehicle_id` (FK to `vehicles`, `ON DELETE RESTRICT`) and `install_outcome` (`installed`, `vehicle_unavailable`, `vehicle_has_tracker`, `scope_changed`); checks that an install intent belongs to a new-tracker provision attempt (request nonce present, not a correction); unique partial index `gps_one_pending_install_idx` (one pending install intent per vehicle) | No. Existing attempts have no install intent and satisfy the checks |
+| `037_import_jobs.sql` | C6: `import_jobs` (one per staged import of customers, SIM cards, GPS devices, associations, drivers, geofences, alert rules, users or tracking subscriptions; one operator; idempotency key per operator; fingerprint), `import_job_rows` (validated values, outcome, created record; succeeded rows are final by trigger) and append-only `import_job_events` | No. New tables only |
 
 **Billing transition (029), decision required before office application.** PO Decision 1 bills only explicit active GPS tracking subscriptions. Migration 029 does not create subscriptions for trackers that are installed today. After it is applied, invoices generated for a period bill no trackers for a customer until a Platform administrator activates that customer's subscriptions (Billing → Tracking Subscriptions). Already generated invoices are not changed. Whether to backfill subscriptions for currently installed trackers, and from which start date, is a Product Owner decision. No backfill script is included. Migration 035 adds an owner-controlled transition instead (Billing → Tracking Subscriptions → Transition Installed Trackers): explicit customer, devices, a start date of today or later, a billing-impact preview and a confirmed, idempotent, all-or-nothing execution. Applying 029 and 035 creates no subscription and changes no invoice.
 
@@ -208,3 +210,33 @@ Never restore over the live database in place. A restore discards writes made af
 ## Office incident on 19 December 2026
 
 The running backend was connected to the intended development database. Its schema had the 018 lifecycle field and neither 019 nor 020. Disposable test databases had applied the checked-in migrations during setup. The established local startup command starts the backend and workers and has no migration execution step. Apply the migrations explicitly when updating an existing database. [Register entry](MASTER_PENDING_ITEMS_REGISTER.md#local-database-upgrade)
+
+## Office application of 036 on 20 December 2026
+
+Same procedure as 028–035. Evidence: `Development-Workspace\verification-evidence\office-rehearsal-036-20261220-223439.txt` and `office-apply-036-20261220-223439.txt`.
+
+| Step | Result |
+|---|---|
+| Backup | `sna_fleet_before_036_20261220-223439.backup`, 353,695 bytes, SHA-256 `219A7652…B9458D`, 707 entries, 77 table-data entries |
+| Restore verification (scratch cluster, port 55497) | 77 tables, 0 count differences |
+| Rehearsal | 036 applied; 0 existing tables changed; billing 0/0/0, 0 subscriptions; preflight passes; scratch cluster removed |
+| Identity check | `127.0.0.1:5433/sna_fleet`, 036 objects absent before |
+| Application | 036 applied; 77 tables, 0 row-count changes; both columns and `gps_one_pending_install_idx` present; preflight passes |
+| Running backend | Health 200; `GET /api/vehicles/onboarding/options` returns 401 without a session. The backend was not restarted by this procedure |
+
+Rollback: restore the backup above. Never apply this procedure to AWS.
+
+## Office application of 037 on 20 December 2026
+
+Same procedure. Evidence: `Development-Workspace\verification-evidence\office-rehearsal-037-20261220-233056.txt` and `office-apply-037-20261220-233056.txt`.
+
+| Step | Result |
+|---|---|
+| Backup | `sna_fleet_before_037_20261220-233056.backup`, 355,446 bytes, SHA-256 `3D491170…D9CA60A`, 709 entries, 77 table-data entries |
+| Restore verification | 77 tables, 0 count differences |
+| Rehearsal | 037 applied; 0 existing tables changed; 3 new empty tables; billing 0/0/0; preflight passes; scratch cluster removed |
+| Identity check | `127.0.0.1:5433/sna_fleet`, `import_jobs` absent before |
+| Application | 037 applied; 77 existing tables unchanged; `import_jobs`, `import_job_rows`, `import_job_events` created empty; preflight passes |
+| Running backend | Health 200; `GET /api/platform/imports/jobs` returns 401 without a session |
+
+Rollback: restore the backup above. Never apply this procedure to AWS.

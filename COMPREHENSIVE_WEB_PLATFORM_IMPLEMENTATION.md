@@ -1034,3 +1034,37 @@ All data is synthetic. There is no hardware, provider, production, AWS or real-d
 | Disposable PostgreSQL 16, Platform operations (C1 term, renewal, expiry, transition preview, idempotency, no backdating; 43.5.4.11 matrix extended to 24 write routes) | 19 passed, 0 failed |
 | Frontend unit, ESLint, Vite build | 43 passed; clean; built |
 | Chrome default and Batch C scenarios (reseller suspend dialog, transition panel) | Passed |
+
+## Autonomous directive, C4–C6 (20 December 2026)
+
+### C4 single-window onboarding and one workspace per vehicle (migration 036)
+
+- `POST /api/vehicles/onboarding` (customer: tenant administrators and managers) and `POST /api/reseller/customers/:id/onboarding` (reseller-assisted) create a vehicle with no tracker, an existing tracker, or a new tracker registration, plus the map icon and SIM descriptive details, in one transaction. `GET …/onboarding/options` lists capacity, eligible trackers and the icon catalog.
+- A new tracker is installed only after Traccar verification: the registration stores an install intent (`gps_provisioning_attempts.install_vehicle_id`), and the provisioning worker installs it on success or records why it could not (`vehicle_unavailable`, `vehicle_has_tracker`, `scope_changed`) without failing the registration.
+- No subscription is created (`subscription.status: "not_active"`, Decision 1). The image upload stays a separate step (Step 33.9.8 dependency).
+- One workspace per role: Platform Vehicle Directory names and registrations open `/platform/vehicles/:id/actions`; customer Fleet Vehicles names open `/vehicles?vehicle=:id`. The operator workspace shows Vehicle Details read-only to the Platform with customer and tracking-subscription links. Raw diagnostic records stay in Platform and Reseller views.
+
+### C5 sharing verification
+
+Expiry, revocation, PIN lockout, history and the minimal public projection were re-verified against the code and tests with no discrepancy. One test was added: a suspended customer's link returns 410 and works again after reactivation.
+
+### C6 comprehensive imports (migration 037)
+
+- Service `import-jobs.service.js`, routes `import-jobs.routes.js` (`/api/platform/imports/jobs`, `/api/reseller/imports/jobs`), tabular reader `import-formats.js`, page `DataImport.jsx` (Platform and Reseller navigation: Data Import).
+- Nine entity types beside the existing vehicle import: customers, SIM cards, GPS devices, SIM-to-GPS associations, drivers, geofences, alert rules, users (invitations) and GPS tracking subscriptions.
+- CSV and Excel `.xlsx`; templates, column mapping, dependency order, preview without writes, duplicate detection, idempotent execution per operator key and fingerprint, per-row transactions through the manual action's rules, stored outcomes, retry of failed rows, run history and audit.
+- Safety: no invitation email or token from imports; macro-enabled, encrypted, malformed and over-expanding workbooks refused; 500 rows; import routes authenticate before reading a body of up to 1 MB.
+- Defect found and fixed: the application-wide 32 KB JSON limit made the documented 256 KB vehicle CSV limit unreachable. Import routes now authenticate first and then accept up to 1 MB; every other route keeps 32 KB.
+- Interpretation needing PO confirmation: vehicles stay all-or-nothing; the other types commit per row with retry (MIG-02), because each row reuses the manual action's own transaction.
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| Disposable PostgreSQL 16, Batch C HTTP integration (upgrade 024 → 037; onboarding, worker install outcomes, sharing suspension) | 16 passed, 0 failed |
+| Disposable PostgreSQL 16, Platform operations (C6 imports: CSV and Excel, mapping, dependencies, retry, idempotency, reseller isolation, limits) | 20 passed, 0 failed |
+| Backend unit (including CSV, Excel and typing) | 57 passed |
+| Frontend unit, ESLint, Vite build | 43 passed; clean; built |
+| Chrome default and 21 scenarios (Batch C adds Platform vehicle details and Data Import report and retry) | Passed. Two failures under concurrent load (logout timing, branded activation) passed on rerun and do not involve changed code |
+
+Synthetic data only. No email sent, no AWS access, no customer data imported.
