@@ -5111,7 +5111,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("add user focus restored",`!document.querySelector('dialog[open]') && document.activeElement===${button("Add User")}`);
         for (const theme of ["light", "dark"]) {
           await setTheme(theme);
-          assert.equal(await ev("!!Array.from(document.querySelectorAll('main li')).find(row=>row.textContent.includes('You cannot change your own role.') && row.textContent.includes('Tenant Administrator') && !row.querySelector('select, button'))"),true);
+          assert.equal(await ev("!!Array.from(document.querySelectorAll('main li')).find(row=>row.textContent.includes('You cannot change your own role.') && row.textContent.includes('Company Administrator') && !row.querySelector('select, button'))"),true);
           assert.equal(await ev(`!!document.querySelector('select[aria-label="Role for viewer@example.test"]:enabled')`),true);
           assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true);
           await screenshot(`user-management-protected-role-${theme}`);

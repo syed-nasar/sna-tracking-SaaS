@@ -254,7 +254,7 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
             {data.vehicles.map(vehicle => <option key={vehicle.id} value={String(vehicle.id)}>{vehicle.name}</option>)}
           </select>
         </label>
-        <p className="text-sm text-muted">Vehicle assignments are validated against this tenant before saving.</p>
+        <p className="text-sm text-muted">Vehicle assignments are checked against this account's vehicles before saving.</p>
         <GeometryFields geometry={draft.geometry} onChange={changeGeometry} />
         {problem && <p role="alert" className="text-sm text-negative">{problem}</p>}
         {draft.geometry.type === "polygon" && !completed && !problem &&
@@ -313,7 +313,7 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite, client 
   const mapFences = useMemo(() => filtered.filter(fence =>
     showDisabled || fence.enabled || String(fence.id) === String(selected?.id)), [filtered, showDisabled, selected?.id]);
   const fitPoints = useMemo(() => selected ? pointBounds(selected) : [], [selected]);
-  const title = data.nativeGeofences ? "Tenant geofences and synchronization state." : "SNA evaluates geofences against eligible GPS positions.";
+  const title = data.nativeGeofences ? "Geofences and their synchronization state." : "SNA evaluates geofences against eligible GPS positions.";
 
   function editFence(fence) {
     setDraft({

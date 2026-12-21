@@ -88,7 +88,7 @@ export function BillingLicenses() {
         <Input name="endsOn" label="End (PKT)" type="date" />
         <Input name="notes" label="Internal notes" maxLength={500} />
       </div>
-      <Button primary disabled={write.busy}>Save license metadata</Button>
+      <Button primary disabled={write.busy}>Save License Metadata</Button>
     </form>}
     <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
       <TenantLookup blank="All customers" /><Button>Filter Licenses</Button>

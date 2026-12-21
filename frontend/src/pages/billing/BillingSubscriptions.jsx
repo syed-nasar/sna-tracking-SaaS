@@ -42,14 +42,14 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
       }}>
         <Select name="action" label="Lifecycle action" choices={actions[sub.status].map((action) => [action,title(action)])} blank="Select action" required />
         <Input name="reason" label="Lifecycle reason" required maxLength={500} />
-        <Button disabled={write.busy}>Apply lifecycle change</Button>
+        <Button disabled={write.busy}>Apply Lifecycle Change</Button>
       </form>}
       <form key={`${sub.renewal_mode}-${sub.notice_days}`} className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
         event.preventDefault(); void write.submit("patch",path+"/schedule",dataFrom(event));
       }}>
         <Select name="renewalMode" label="Renewal mode" choices={modes} value={sub.renewal_mode} />
         <Input name="noticeDays" label="Renewal notice days" type="number" min="0" max="365" value={sub.notice_days} required />
-        <Button disabled={write.busy}>Save renewal schedule</Button>
+        <Button disabled={write.busy}>Save Renewal Schedule</Button>
       </form>
       <div className="flex flex-wrap gap-2">
         {["draft","trialing","active","past_due","suspended"].includes(sub.status) &&
@@ -64,7 +64,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
       }}>
         <p className="text-sm text-muted">Changes take effect at the next unbilled period start, {sub.next_bill_on} PKT.</p>
         <TermsInputs revision={revision} busy={write.busy} />
-        <Button primary disabled={write.busy}>Approve new terms</Button>
+        <Button primary disabled={write.busy}>Approve New Terms</Button>
       </form>}
       <h3 className="font-semibold">Terms history</h3>
       <ul className="space-y-2 text-sm">
@@ -119,7 +119,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
         <Select name="renewalMode" label="Renewal mode" choices={modes} />
         <Input name="noticeDays" label="Renewal notice days" type="number" min="0" max="365" value="7" required />
         <TermsInputs revision={revision} busy={write.busy} />
-        <div className="flex flex-wrap gap-2"><Button primary disabled={write.busy}>Create subscription draft</Button>
+        <div className="flex flex-wrap gap-2"><Button primary disabled={write.busy}>Create Subscription Draft</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>
       </form>}
       <ReadState {...result} empty={result.data?.data.length===0} />

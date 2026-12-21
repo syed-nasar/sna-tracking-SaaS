@@ -28,7 +28,7 @@ function PlanDetails({ plan,onChanged }) {
     }}>
       <Input name="name" label="Name" value={plan.name} required maxLength={150} />
       <Input name="description" label="Description" value={plan.description} maxLength={1000} />
-      <Button primary disabled={write.busy}>Save plan details</Button>
+      <Button primary disabled={write.busy}>Save Plan Details</Button>
     </form>}
     {publishing && !plan.archived_at && <form className="space-y-3 border-t border-line pt-4" onSubmit={(event) => {
       event.preventDefault();
@@ -51,7 +51,7 @@ function PlanDetails({ plan,onChanged }) {
         <Input name="paymentDays" label="Default payment days" type="number" min="0" max="365" value="14" required />
         <Input name="features" label="Feature codes, comma separated" maxLength={1000} />
       </div>
-      <Button primary disabled={write.busy}>Publish version</Button>
+      <Button primary disabled={write.busy}>Publish Version</Button>
     </form>}
     <h3 className="font-semibold">Published versions</h3>
     <ReadState {...result} empty={result.data?.data.length===0} />
@@ -98,7 +98,7 @@ export default function BillingPlans() {
         <Input name="name" label="Plan name" maxLength={150} required />
         <Input name="description" label="Description" maxLength={1000} />
         <Select name="audience" label="Customer type" choices={[["both","Personal and Business"],["personal","Personal"],["business","Business"]]} />
-        <div className="flex gap-2"><Button primary disabled={write.busy}>Create plan</Button>
+        <div className="flex gap-2"><Button primary disabled={write.busy}>Create Plan</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>
       </form>}
       <ReadState {...result} empty={result.data?.data.length===0} />

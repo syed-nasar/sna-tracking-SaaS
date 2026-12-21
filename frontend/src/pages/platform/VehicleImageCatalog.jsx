@@ -76,7 +76,8 @@ export default function VehicleImageCatalog() {
     </form>}
     {state.loading && <StateNotice loading>Loading the image catalog</StateNotice>}
     {state.error && <StateNotice error onRetry={() => void load()}>{state.error}</StateNotice>}
-    {state.rows && <div className="relative overflow-x-auto"><table className="w-full min-w-[44rem] text-left text-sm">
+    {state.rows?.length === 0 && <StateNotice>No catalog records yet. Add a licensed photo or a category illustration.</StateNotice>}
+    {state.rows?.length > 0 && <div className="relative overflow-x-auto"><table className="w-full min-w-[44rem] text-left text-sm">
       <caption className="sr-only">Vehicle image catalog records</caption>
       <thead><tr className="text-muted"><th className="p-2">Image</th><th className="p-2">Kind</th><th className="p-2">Source and licence</th><th className="p-2">Acquired</th><th className="p-2">Status</th><th className="p-2"><span className="sr-only">Actions</span></th></tr></thead>
       <tbody>{state.rows.map(row => <tr key={row.id} className="border-t border-line" data-catalog-entry={row.id}>

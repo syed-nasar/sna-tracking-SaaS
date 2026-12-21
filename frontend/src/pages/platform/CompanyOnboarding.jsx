@@ -506,7 +506,7 @@ export default function CompanyOnboarding({reseller=false}) {
                       ? "customer-name"
                       : "example-logistics"
                   }
-                  hint="Used during tenant login. Cannot be changed later."
+                  hint="Used as the company slug at sign-in. Cannot be changed later."
                 />
               </div>
 
@@ -548,7 +548,7 @@ export default function CompanyOnboarding({reseller=false}) {
                 <p className="mt-1 text-xs text-subtle">
                   {isPersonal
                     ? "Personal account administrator"
-                    : "First tenant administrator account"}
+                    : "First company administrator account"}
                 </p>
               </div>
             </div>

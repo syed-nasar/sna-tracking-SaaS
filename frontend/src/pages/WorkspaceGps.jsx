@@ -108,7 +108,7 @@ export default function WorkspaceGps({vehicle,actions,canManage,canRegister,onSa
         <label>Model<input className="field-control" name="model" maxLength={100} /></label>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={busy}>Submit</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{mode==="correct"?"Save Identifier":"Register Device"}</Button>
         <Button type="button" disabled={busy} onClick={()=>setMode(null)}>Cancel</Button>
       </div>
     </form>}

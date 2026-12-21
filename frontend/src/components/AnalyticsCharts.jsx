@@ -111,6 +111,6 @@ export function CoverageRing({ value, total }) {
   return <div className="analysis-coverage">
     <span className="analysis-coverage-ring" style={{"--coverage":(ratio ?? 0)+"%"}} aria-hidden="true"><b>{percent(ratio)}</b></span>
     <span><strong>GPS Installation Coverage</strong><small>{ratio === null ? "Coverage unavailable" :
-      `${percent(ratio)} · ${display(value)} of ${display(total)} vehicles`}</small></span>
+      `${percent(ratio)} · ${display(value)} of ${display(total)} ${total === 1 ? "vehicle" : "vehicles"}`}</small></span>
   </div>;
 }

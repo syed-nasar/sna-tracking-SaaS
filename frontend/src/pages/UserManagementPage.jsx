@@ -10,7 +10,7 @@ import { tenantApi } from "../services/api";
 const roles = [
   ["viewer", "Viewer"],
   ["manager", "Manager"],
-  ["tenant_admin", "Tenant Administrator"],
+  ["tenant_admin", "Company Administrator"],
 ];
 const inputClass = "field-control";
 const panelClass = "rounded-xl border border-line bg-panel p-5";

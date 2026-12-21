@@ -227,7 +227,7 @@ function AssignmentHistory({ driver, onClose }) {
       <section className="space-y-3 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 id={labelId} className="break-words font-semibold">{driver.fullName} assignment history</h3>
-          <Button autoFocus onClick={onClose}>Close history</Button>
+          <Button autoFocus onClick={onClose}>Close History</Button>
         </div>
         <label className="block text-sm">
           Assignment status

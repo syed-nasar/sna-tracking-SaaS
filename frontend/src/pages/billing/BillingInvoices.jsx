@@ -127,7 +127,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
           }}>
             <Input name="issuedOn" label="Issue Date (PKT)" type="date" value={businessDay()} required />
             <Input name="dueOn" label="Due date (PKT, optional)" type="date" />
-            <Button primary disabled={write.busy}>Finalize invoice</Button>
+            <Button primary disabled={write.busy}>Finalize Invoice</Button>
           </form>
         </>}
         {["issued","partially_paid","overdue"].includes(invoice.status) && <>
@@ -143,7 +143,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
             <Select name="method" label="Payment method" choices={[["cash","Cash"],["bank_transfer","Bank transfer"],["cheque","Cheque"],["other","Other"]]} />
             <Input name="externalReference" label="External reference" maxLength={120} />
             <Input name="notes" label="Internal payment notes" maxLength={500} />
-            <Button primary disabled={write.busy}>Save payment</Button>
+            <Button primary disabled={write.busy}>Save Payment</Button>
           </form>}
         </>}
         {invoice.status!=="void" && invoice.collected==="0.0000" && <ReasonForm label="Void invoice" destructive busy={write.busy}
