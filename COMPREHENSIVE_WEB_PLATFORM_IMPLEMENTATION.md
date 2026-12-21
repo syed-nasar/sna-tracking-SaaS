@@ -1185,6 +1185,8 @@ Cross-tenant access is tested in both suites: another tenant's vehicle, device, 
 
 ### Register classification (144 rows)
 
+**Correction (WEB-CLOSURE-01 WC-13, 21 December 2026):** this Batch G table classified 144 rows, but the register then held 169 (170 after PERF-AWS-01). The table is kept as the historical record. The complete status recount of all 170 rows is the totals table in MASTER_PENDING_ITEMS_REGISTER.md.
+
 | Classification | Rows | References |
 |---|---|---|
 | Implemented, awaiting owner acceptance | 46 | BUG-01, BUG-02, BUG-03, UI-IMP-05, UX12, UX13, FLT-02, FLT-04, FLT-05, FLT-07, FLT-10, FLT-11, FLT-14, FLT-15, FLT-16, FLT-23, FLT-24, FLT-26, FLT-27, FLT-28, FLT-29, FLT-30, FLT-31, FLT-32, FLT-33, FLT-34, UVW-01, UVW-02, UVW-03, UVW-04, UVW-05, UVW-06, UVW-07, UVW-08, UVW-09, UVW-10, MIG-01, MIG-02, UI-IMP-11, GPS-MOTION-01, VEH-ON-BEHALF-01, TZ-01, LOCAL-MIG-01, UVW-13, VEH-ICON-01, UVW-14 |
@@ -1264,3 +1266,89 @@ The Product Owner approved this assignment on 21 December 2026, with decisions W
   - Raw logging is reported as disabled and is never switched on.
 - **Privacy.** History covers only the current installation, so a tracker's earlier owner stays private. Identifiers are masked and scrubbed. The first page of each view and every export are audited.
 - **Synthetic data only.** The mock provider generates deterministic history with silent periods and CRC errors. No real raw logging was enabled and Traccar was not changed.
+
+### WC-05 Timezone (WC-D01)
+
+- `application-time.js` defines Asia/Karachi as the application time zone. "Today" for billing, SIM and tracking subscriptions is the Karachi calendar day (`SQL_TODAY`).
+- Storage and API timestamps stay UTC. Existing financial records are not reinterpreted.
+- Billing and SIM screens label dates PKT and default to the Karachi day. Emails show PKT times.
+- The audit date-only filter stays UTC by its API contract.
+
+### WC-06 Vehicle illustrations and type selector (WC-D07)
+
+- 20 original side-view SVG illustrations: no licensed assets, and no brand names in search keywords.
+- The illustration is the photo fallback and is used in the image catalogue.
+- The image-based vehicle type selector has search, keyboard navigation (arrows, Home, End, Escape), automatic suggestion with override, and live map-icon previews.
+
+### WC-07 Email (WC-D08)
+
+- `EMAIL_DELIVERY_MODE` is disabled, simulated or smtp, with validation, a rate limit and a redacted in-memory simulated outbox.
+- Responsive branded HTML and plain-text templates for alerts, company invitations and reseller invitations.
+- The Platform Email Delivery page shows status, workflows, the outbox and previews.
+- No real email was delivered.
+
+### WC-08 White-labelling (WC-D08)
+
+- The reseller brand preview checks colour contrast: white button text at 4.5:1, and the light and dark themes at 3:1.
+- `WHITE_LABEL_AND_EMAIL_READINESS.md` documents the custom-domain verification flow, mobile brand endpoints and the SMTP-DEMO-01 checklist.
+- No DNS change was made.
+
+### WC-09 Trip and stop summaries and retention (WC-D02)
+
+- Migration 039 adds `vehicle_history_summaries` and `history_retention_runs`.
+- Summaries are captured idempotently, scoped to the customer, from verified reports.
+- The 12-month summary API and report panel use Karachi months.
+- The retention runner is a dry run unless `HISTORY_RETENTION_ENFORCEMENT=enabled`. It takes an advisory lock, works in batches and audits every run. The Platform Health panel offers a preview only.
+- No deletion was enabled.
+
+### WC-10 Billing conversion and migration completeness (WC-D09, WC-D10)
+
+- **Prepaid entitlements.** Migration 040 adds `prepaid_until` and `prepaid_reference`.
+  - A prepaid subscription is billed only for invoice periods that start after the paid-through date, so nothing paid is charged twice and nothing is backdated.
+  - The transition preview shows the coverage, the next eligible billing date, the first billed period, the first-period impact and the steady-state change.
+  - The fingerprint and idempotency key cover the entitlement. Entitlements are audited.
+  - Only SNA can record one. Customers see the date, not the reference.
+  - Policy gaps are recorded for an owner decision: proration, refunds, correction, and carry-over between customers.
+- **Imports.**
+  - Vehicle imports accept Excel; CSV and Excel produce the same rows and fingerprint.
+  - Geofence imports accept polygons, validated with the editor's geometry rules.
+  - Subscription imports accept prepaid columns (Platform only).
+- **MIG-04 Migration Rollout.** One view across import types in dependency order: states, failed and pending rows, retry eligibility, errors linked to reports, dependency warnings, provisioning of imported trackers, history and a summary.
+- Synthetic data only; no real conversion or invoice.
+
+### WC-11 UI standardisation
+
+`UI_STANDARDIZATION_INVENTORY.md` covers all 109 screen and component files:
+- dropdowns, pagination, empty states, validation, notifications and confirmations;
+- buttons, terminology, plurals, focus, navigation, loading states and themes.
+
+Fixes:
+- Title Case action buttons;
+- an action-specific GPS submit label;
+- customer-facing wording instead of "tenant", and consistent "Company Administrator";
+- a singular vehicle count;
+- an image catalogue empty state.
+
+UI-IMP-04 and UI-IMP-09 were investigated. Moving the 8 native confirmations to the themed dialog is recorded as follow-up UI-IMP-09a.
+
+### WC-12 Telemetry
+
+- Telemetry facts: connectivity, last valid position, speed, heading, ignition, GSM signal (CSQ or dBm), battery, external power, altitude and satellites.
+- Values show Unknown, Unavailable or Last known as appropriate. The operator telemetry is whitelisted on the server.
+- Synthetic provider data only.
+
+### WC-13 Register, PERF-AWS-01 and DEMO-READY-01
+
+- The register status totals were recounted for all 170 rows. The 144-row classification above was corrected.
+- Stale statuses were updated (FLT-18, FLT-19, FLT-21, UVW-14, subscription conversion, UI-IMP-04, UI-IMP-09, UX01, UX04, MIG-04).
+- PERF-AWS-01 local components: `backend/src/scripts/load-test.js` with `api`, `ingest` and `db-stats` modes, a loopback-only default, and an office storage baseline.
+- `DEMO_READY_01_ACCEPTANCE_MATRIX.md` covers six-role coverage and the rows awaiting acceptance. It contains no passwords and records no acceptance.
+
+### Database (WEB-CLOSURE-01)
+
+Migrations 039 and 040 are additive. Each was applied to the office database after:
+- a verified backup;
+- a restore check;
+- a rehearsal on a scratch cluster.
+
+The evidence is in `LOCAL_DATABASE_UPGRADE.md`. No subscription, invoice or financial record was created or changed.
