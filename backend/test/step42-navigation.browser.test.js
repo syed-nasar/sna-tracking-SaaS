@@ -1010,6 +1010,105 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("login destination "+destination,at(destination)+` && sessionStorage.getItem('${storageKey}')===null`);
       await loginPage();
     };
+    // WC-15 Phase 1: before-state capture of every role and screen in Light and Dark at desktop and mobile widths.
+    // Capture only, against the synthetic fixtures of this suite; it makes no design assertions and returns before the
+    // regression scenarios. Each capture records objective facts that map to the WC-15 audit findings.
+    if (process.env.WC15_SWEEP) {
+      const out=process.env.WC15_SWEEP;
+      fs.mkdirSync(out,{recursive:true});
+      const index=[];
+      const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      const ready=`(()=>{const m=document.querySelector('main')||document.body;const text=(m.innerText||'').trim();
+        return text.length>30&&!/^(Loading|Checking)/i.test(text)&&!m.querySelector('[aria-busy="true"]');})()`;
+      const facts=`(()=>{
+        const main=document.querySelector('main')||document.body;
+        const visible=el=>{const r=el.getBoundingClientRect();const s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';};
+        const text=document.body.innerText;
+        const count=needle=>text.split(needle).length-1;
+        const primaries=[...main.querySelectorAll('.ds-button[data-variant="primary"],button.bg-action,a.bg-action')].filter(visible).map(b=>b.textContent.trim()).slice(0,8);
+        const controls=[...document.querySelectorAll('button,input:not([type=hidden]),select,textarea,a[href]')].filter(visible);
+        const unnamed=controls.filter(el=>{
+          if(el.getAttribute('aria-label')||el.getAttribute('aria-labelledby')||el.getAttribute('title'))return false;
+          if(el.labels&&el.labels.length)return false;
+          if(['INPUT','SELECT','TEXTAREA'].includes(el.tagName))return !el.closest('label');
+          return !(el.textContent||'').trim()&&!el.querySelector('img[alt]:not([alt=""])');
+        }).length;
+        let small=0;
+        for(const el of main.querySelectorAll('p,span,small,dd,dt,td,th,li,label')){
+          if(!visible(el)||!(el.childNodes[0]&&el.childNodes[0].nodeType===3&&el.textContent.trim()))continue;
+          if(parseFloat(getComputedStyle(el).fontSize)<12)small++;
+        }
+        return {path:location.pathname+location.search,h1:[...document.querySelectorAll('h1')].map(h=>h.textContent.trim()).slice(0,3),
+          theme:document.documentElement.dataset.theme,overflowX:document.documentElement.scrollWidth>innerWidth+1,
+          primaries,refreshPrimary:primaries.some(label=>/refresh/i.test(label)),
+          gmt5:count('GMT+5'),pkt:count('PKT'),unavailable:count('Unavailable'),unknown:count('Unknown'),
+          alerts:[...main.querySelectorAll('[role=alert]')].filter(visible).map(a=>a.innerText.trim().slice(0,120)).slice(0,3),
+          unnamedControls:unnamed,smallText:small,images:[...main.querySelectorAll('img')].filter(visible).length,
+          links:[...main.querySelectorAll('a[href]')].filter(visible).map(a=>[a.textContent.trim().slice(0,60),a.getAttribute('href')]).slice(0,60),
+          entities:['Courier Van','SNA-101','Fixture Logistics','Directory fixture','Reseller customer fixture','Fixture Reseller'].map(name=>{
+            const all=(main.innerText||'').split(name).length-1;
+            const linked=[...main.querySelectorAll('a[href]')].reduce((n,a)=>n+(a.textContent.split(name).length-1),0);
+            return [name,all,linked];}).filter(([,all])=>all>0)};})()`;
+      const capture=async(role,route,theme,width,height)=>{
+        const name=[role,route.replace(/^\/+/,"").replace(/[^a-z0-9]+/gi,"-")||"root",theme,width].join("-").replace(/-+/g,"-");
+        const entry={role,route,theme,width,file:name+".png"};
+        const errorsBefore=browserErrors.length;
+        try{
+          await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
+          await ev(`localStorage.setItem('sna-fleet.theme',${JSON.stringify(theme)});true`);
+          await go(route);
+          try{await wait("sweep ready "+name,ready);entry.ready=true;}catch{entry.ready=false;}
+          await pause(900);
+          Object.assign(entry,await ev(facts));
+          const metrics=await cdp("Page.getLayoutMetrics");
+          const contentHeight=Math.ceil((metrics.cssContentSize||metrics.contentSize).height);
+          const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
+            clip:{x:0,y:0,width,height:Math.min(Math.max(contentHeight,height),5200),scale:1}});
+          fs.writeFileSync(path.join(out,entry.file),Buffer.from(data,"base64"));
+        }catch(error){entry.error=String(error.message||error).slice(0,300);}
+        entry.browserErrors=browserErrors.slice(errorsBefore).slice(0,3);
+        index.push(entry);
+        fs.writeFileSync(path.join(out,"index.json"),JSON.stringify(index,null,1));
+      };
+      const sweep=async(role,routes,{tablet=[]}={})=>{
+        // WC15_LINKS: one Light desktop pass for the entity-navigation inventory (links and entity mentions per screen).
+        const variants=process.env.WC15_LINKS?[["light",1440,900]]:[["light",1440,900],["dark",1440,900],["light",390,844],["dark",390,844]];
+        for(const route of routes){
+          for(const [theme,width,height] of variants) await capture(role,route,theme,width,height);
+          if(tablet.includes(route)&&!process.env.WC15_LINKS) await capture(role,route,"light",820,1180);
+        }
+      };
+      // Sign-in and activation pages, signed out.
+      await go("/login"); await loginPage();
+      await ev(`sessionStorage.removeItem('${storageKey}');true`);
+      await sweep("signed-out",["/login","/platform/login","/reseller/login","/r/tracknova/login","/r/tracknova/reseller/login","/accept-invitation"]);
+      // Platform Administrator.
+      await go("/login"); await seed("platform");
+      await sweep("platform",["/platform/dashboard","/platform/customers","/platform/customers/9","/platform/resellers","/platform/resellers/8",
+        "/platform/resellers/8?section=inventory","/platform/vehicles","/platform/vehicles/1/actions","/platform/devices","/platform/devices?deviceId=10",
+        "/platform/connectivity","/platform/operations","/platform/imports","/platform/health","/platform/email","/platform/audit",
+        "/platform/alerts","/platform/billing","/platform/tenants/new","/platform/not-a-page"],{tablet:["/platform/dashboard","/platform/resellers"]});
+      // Reseller Administrator.
+      await go("/login"); await seed("reseller");
+      await sweep("reseller",["/reseller/dashboard","/reseller/customers","/reseller/customers/8","/reseller/customers/new","/reseller/vehicles",
+        "/reseller/inventory","/reseller/sims","/reseller/imports","/reseller/settings","/reseller/customers/8/alerts"],{tablet:["/reseller/dashboard"]});
+      // Business Tenant Administrator, Manager and Viewer, and the Personal customer.
+      const tenantRoutes={
+        "business-admin":["/dashboard","/tracking","/vehicles","/vehicles?vehicle=1","/vehicles?archive=1","/reports","/reports/fuel","/fleet","/devices",
+          "/alerts","/notifications","/account","/billing","/users","/no-such-page"],
+        "business-manager":["/dashboard","/tracking","/vehicles","/vehicles?vehicle=1","/reports","/fleet","/devices","/alerts","/notifications","/account","/billing","/users"],
+        "business-viewer":["/dashboard","/tracking","/vehicles","/vehicles?vehicle=1","/reports","/fleet","/devices","/alerts","/notifications","/account","/billing","/users"],
+        personal:["/dashboard","/tracking","/vehicles","/vehicles?vehicle=1","/reports","/devices","/alerts","/notifications","/account","/billing"],
+      };
+      const tenantProfile={"business-admin":["business","tenant_admin"],"business-manager":["business","manager"],"business-viewer":["business","viewer"],personal:["personal","tenant_admin"]};
+      for(const [role,routes] of Object.entries(tenantRoutes)){
+        const [customerType,tenantRole]=tenantProfile[role];
+        profiles.tenant={...profiles.tenant,customerType,role:tenantRole,resellerSlug:null};
+        await go("/login"); await seed("tenant");
+        await sweep(role,routes,{tablet:["/dashboard","/tracking"]});
+      }
+      return;
+    }
     if (process.env.SNA_FUEL) {
       profiles.tenant={...profiles.tenant,customerType:"business",role:"tenant_admin",resellerSlug:null};
       await go("/login"); await loginPage(); await seed("tenant");

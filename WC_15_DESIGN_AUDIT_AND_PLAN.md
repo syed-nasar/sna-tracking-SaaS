@@ -31,6 +31,8 @@ No separate design-system, UX content or brand document existed before WC-15. Th
 
 ## 2. Disk-space blocker
 
+> **Superseded by owner direction (22 December 2026, Consolidated Owner Instructions §2).** Free space on C: cannot be increased, and 5 GB is no longer a prerequisite. None of the cleanup candidates below may be actioned: no Recycle Bin emptying, Windows Update cleanup, VS Code extension removal, hibernation change or other system change. WC-15 now works from the D: workspace `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\`, with TEMP, TMP, the npm cache and the Vite build output also on D:, and C: is checked before and after each heavy operation. See section 8.1. The original Phase 0 analysis is kept below as a record.
+
 | Drive | Free (22 December 2026) |
 |---|---|
 | C: | 0.40 GB |
@@ -177,6 +179,8 @@ Severity:
 
 ## 5. Brand concepts
 
+> **Superseded (22 December 2026, Consolidated Owner Instructions §3).** The owner has directed that the actual, approved SNA Technologies logo is the primary identity of SNA Fleet. Directions A, B and C are **not approved**, Route Monogram (A) is withdrawn, and none of them will be implemented. The concept sheet is kept only as a record of Phase 0. The approved logo is already in the repository: `frontend/src/components/auth/sna-logo-light.png` and `sna-logo-dark.png` (800×291, used on the sign-in pages since commit `2b3ae85`), plus the hexagon-mark favicons in `frontend/public/`. See section 8.4.
+
 The concept sheet is `design/brand-concepts/brand-concepts.html`, rendered to `D:\Excluded\CRM\sna-fleet\wc15-20261222\brand-concepts-sheet.png`.
 
 All three directions are original SVG drawn for WC-15. No stock asset, purchased font or licence is used; wordmarks are set in the bundled Inter.
@@ -233,6 +237,14 @@ All role differences are presentation only. Authorization stays on the server ex
 
 ## 7. Owner decisions needed now
 
+> **Resolved by the owner on 22 December 2026 (Consolidated Owner Instructions).**
+> 1. Brand: the actual SNA Technologies logo; product name SNA Fleet; tagline Fleet Intelligence; formal name SNA Fleet Management.
+> 2. Artwork: keep the sign-in globe. Redraw the dashboard illustrations and the sidebar truck imagery in one consistent style aligned with the SNA Technologies identity. Use the page-title globe only where it improves the design. Present alternatives before removing anything previously approved.
+> 3. Time: "PKT" in the application; "PKT (GMT+5)" in emails and exports. This is a presentation-only change; UTC storage and APIs are unchanged.
+> 4. Disk: there is no cleanup and no 5 GB prerequisite; the work runs from the D: workspace (section 2 note).
+>
+> The original questions are kept below as a record.
+
 1. **Brand direction.** Choose A (recommended), B or C, or ask for a revision. Also confirm the wordmark "SNA Fleet" and the descriptor ("Fleet Intelligence" in A).
 2. **Approved artwork.** For the KPI card illustrations, the page-title globe and the sidebar truck photograph, choose one:
    - retain as is;
@@ -241,3 +253,169 @@ All role differences are presentation only. Authorization stays on the server ex
    The authentication-page globe (AUTH-V02) is unaffected unless you say otherwise.
 3. **Time label.** Use "PKT" everywhere in the interface, with "PKT (GMT+5)" only in emails and exports read outside Pakistan (recommended), or keep "GMT+5" on timestamps as TZ-01 does now.
 4. **Disk space.** Free at least 5 GB on C: (section 2) so that Phases 1 to 5 can run.
+
+## 8. Phase 1: before-state record (22 December 2026)
+
+Phase 1 was a capture-only phase, and no application code was changed. Its only repository changes are:
+- a capture block in the existing browser suite (`backend/test/step42-navigation.browser.test.js`), which runs only when `WC15_SWEEP` is set and returns before any regression scenario;
+- this document;
+- the record notes in sections 2, 5 and 7.
+
+### 8.1 Workspace and disk
+
+| Item | Value |
+|---|---|
+| Evidence folder | `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\before\` (screenshots, `index.json`, `summary.json`, contact sheet `index.html`) |
+| Link inventory | `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\links\` (`index.json`, `links-summary.json`) |
+| Build output, TEMP, TMP, npm cache | All under `Development-Workspace` on D: |
+| Size | 351 before-state captures, 73.8 MB; 85 link-inventory captures, 27.4 MB |
+| C: free | 2,984 MB before the before-state run, 2,979 MB after; 2,977 MB before the link run, 2,958 MB after |
+| D: free | About 25.7 GB |
+
+Each run overwrites its own folder in place, so no duplicates build up. No cleanup of any kind was done.
+
+### 8.2 Coverage
+
+Seven sign-in states were swept: signed out, plus the six roles. Every screen was captured in:
+- Light and Dark at 1440 × 900;
+- Light and Dark at 390 × 844;
+- Light at 820 × 1180 for the key screens (dashboards, tracking, resellers).
+
+Captures are full page, up to 5,200 px.
+
+| Role | Screens |
+|---|---:|
+| Signed out (sign-in, reseller and branded sign-in, invitation) | 6 |
+| Platform Administrator | 20 (including an unknown route) |
+| Reseller Administrator | 10 |
+| Business Tenant Administrator | 15 (including an unknown route) |
+| Business Tenant Manager | 12 |
+| Business Tenant Viewer | 12 |
+| Personal Customer | 10 |
+| **Total** | **85 screens, 351 captures; suite result pass 1, fail 0** |
+
+The captures come from the suite's synthetic fixtures, not from the office database, so no real customer data appears. Each capture records measured facts:
+- final path, H1 and theme;
+- horizontal overflow;
+- filled primary buttons;
+- counts of "GMT+5", "PKT", "Unavailable" and "Unknown";
+- alerts;
+- controls without an accessible name;
+- text smaller than 12 px;
+- images;
+- browser errors.
+
+### 8.3 Measured results
+
+| Measure | Result |
+|---|---|
+| Screens where Refresh is a filled primary button | 58 of 85 (D-06) |
+| Screens with more than one filled primary | 24, for example: Fleet Operations (Refresh Groups, Create Group, Refresh Drivers, Add Driver); Platform customer details (Refresh, Save Changes, Resend / Reissue Invitation, Preview Import); Reseller customer details (4); My Vehicles (Refresh, Add Vehicle) |
+| Screens showing "GMT+5" | 33 |
+| Screens showing "PKT" | 5. The Platform dashboard shows both "GMT+5" and "PKT"; daily activity uses a third form, "2026-12-22 · Asia/Karachi" (D-14) |
+| Screens showing "Unavailable" | 16, with up to 7 on Operations Center (D-15) |
+| Screens with text below 12 px | 22 (Platform dashboard 41 elements, Live Tracking 18 per role, Reseller dashboard 12, sign-in pages 5) |
+| Horizontal overflow at 390 px | 0 screens |
+| Controls without an accessible name (heuristic) | 0 |
+| Silent redirects | 4 (see D-22) |
+| Screens not ready | 1: `/reports/fuel` needs the separate fuel fixture (`SNA_FUEL`); it was captured in WC-14 |
+
+### 8.4 Brand assets in the repository, and a correction to D-01
+
+- **The approved SNA Technologies logo is present.** It is `frontend/src/components/auth/sna-logo-light.png` and `sna-logo-dark.png`:
+  - 800 × 291 transparent PNGs;
+  - a navy hexagon "S" with a blue arrow, the "SNA" wordmark with the blue triangle in the A, and "TECHNOLOGIES" below;
+  - the dark version is white with the same blue accent;
+  - used only on the sign-in pages (`AuthLayout.jsx`).
+
+  There is no vector source (SVG, AI or PDF) in the repository. The PNGs are large enough for every in-application size. A vector original from the owner would be preferable for print and very large uses, but its absence does not block Phase 2.
+- **Correction to D-01 (Phase 0 text kept unchanged above).** D-01 said "The favicon PNGs repeat a truck glyph." That is wrong. `frontend/public/sna-favicon-16.png`, `-32`, `-512` and `apple-touch-icon.png` are already the SNA hexagon mark. The rest of D-01 stands: the application shell (`components/BrandMark.jsx`) uses the stock `lucide-react` Truck in a blue tile instead of the SNA logo. A new issue is recorded as D-24.
+
+### 8.5 Phase 0 findings confirmed against the sweep
+
+| ID | Phase 1 status |
+|---|---|
+| D-01 | Confirmed for the application shell, which shows the Truck tile on all 79 signed-in screens. Corrected for the favicons (8.4) |
+| D-02 | Confirmed (static check) |
+| D-03 | Confirmed: photographic people, cars and trackers on KPI cards (Platform, Reseller, Business and Personal dashboards) and a photographic truck in the sidebar on every signed-in screen |
+| D-04, D-05 | Confirmed in both themes |
+| D-06 | Confirmed and measured (8.3) |
+| D-07 | Confirmed: "Create reseller" and "Save profile" (Company Account, My Account) |
+| D-08 | Confirmed on Platform Resellers |
+| D-09 | Confirmed. The "Uptime seconds" card shows the label with no value, because the browser fixture does not send `uptimeSeconds`. Against the real backend, the page prints the raw number of seconds: `platform-operations.service.js` returns `Math.floor(process.uptime())`, and `PlatformHealth.jsx` line 22 prints it unformatted. Traccar "Unavailable" has the same neutral tone and weight as healthy services. There is no overall summary |
+| D-10 | Confirmed. At 390 px the nine filters fill about 2.5 screens before any result, the table is clipped to three columns, and the event shows as "platform:1" |
+| D-11 | Confirmed: Platform Vehicle Workspace title; vehicle identity appears only as a small context line |
+| D-12 | Confirmed: 18 text elements below 12 px on Live Tracking for every tenant role |
+| D-13 | Confirmed |
+| D-14 | Confirmed and extended (8.3) |
+| D-15 | Confirmed (8.3) |
+| D-16 | Confirmed. The Personal dashboard repeats four fleet KPI cards (about 500 px on mobile before the first vehicle) and shows business capacity wording: "Authorized vehicles", "Used vehicle slots", "Vehicle capacity utilization" |
+| D-17 | Confirmed: generic car glyph on personal vehicle cards |
+| D-18 | Confirmed. Manager and Viewer get the Administrator dashboard layout, including the capacity panel. No read-only indicator appears anywhere for the Viewer |
+| D-19, D-20, D-21 | Confirmed |
+
+### 8.6 New findings
+
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| D-22 | Medium | Routes the user cannot open, and unknown routes, redirect silently to the dashboard. Manager and Viewer `/users` go to `/dashboard`; `/no-such-page` goes to `/dashboard`; `/platform/not-a-page` goes to `/platform/dashboard`. No "not found" or "no access" message is shown, so a shared or stale link appears to open the wrong page. Company Billing already uses the right pattern for Manager and Viewer: it keeps the page and says "Only your account administrator can view billing records." | `index.json` final paths |
+| D-23 | High (functional defect) | **Reseller Data Import opens the Reseller Dashboard.** The H1 is "Reseller Dashboard" while the breadcrumb says Data Import.<br>Root cause: the `/reseller/imports` item in `workspace-navigation.js` (line 30) is not flagged `operator: true`. So `App.jsx` line 105 also generates a `ResellerWorkspace` route for that path, and it shadows the dedicated `DataImport` route on line 109. `ResellerWorkspace` does not recognise the path and renders the dashboard.<br>Fix: add `operator: true` to that item (a one-line change). It is held because no application code may change before the approval checkpoint; it is proposed for the Phase 3 change set unless the owner wants it separately. The Platform equivalent is not affected. | `reseller-reseller-imports-*.png`; static check |
+| D-24 | Medium | The favicon and app icon are the white SNA mark with a blue arrow on a transparent background. On a light browser tab or a light home screen only the arrow is visible. | `frontend/public/sna-favicon-512.png` |
+| D-25 | Low | Adjacent text links have no separator or spacing. They read as one phrase: "Manage Subscription Customer Invoices" and "Customer Audit Events Customer Vehicles". | `platform-platform-customers-9-*.png` |
+| D-26 | High | Entity navigation is incomplete (owner requirement §8). See 8.7. | `wc15\links\links-summary.json` |
+| D-27 | Medium | The Viewer and the Personal Customer see administrative capacity figures ("Authorized vehicles", "Used vehicle slots") that they cannot act on. | Dashboard captures |
+
+### 8.7 Entity navigation inventory
+
+A second pass (`WC15_LINKS`, Light 1440 only) recorded every visible link on each screen with its text and target. It also counted how often each fixture entity (vehicles "Courier Van" and "SNA-101", customers, and the reseller) appears as plain text versus inside a link.
+
+**Works today:**
+- The Platform vehicle workspace links "Customer: Fixture Logistics" to the customer's detail page `/platform/customers/:id`. This was verified at runtime, so the owner's example is not a broken link on the Platform side.
+- Business vehicle lists link names and plates to the vehicle workspace.
+- The Platform reseller directory links to reseller detail.
+- Operations Center links a blocked tracker to its device.
+- KPI tiles link to filtered directories, which is appropriate for aggregate figures.
+
+**Gaps (to be fixed under §8 in the rollout; the vehicle workspace is part of Phase 3):**
+
+| Context | Gap |
+|---|---|
+| Platform customer detail → anything | "Back to Customer Directory" is fixed. Arriving from a vehicle loses the way back to that vehicle. The vehicle-to-customer link also offers no route back, which matches the owner's report that the link "goes to the Customers Directory" |
+| Platform vehicle workspace | The context line (customer, type, plate) is plain text. "Tracking subscriptions" opens the unfiltered billing tab, not this vehicle's subscription |
+| Platform customer detail | "Customer Vehicles" and "Customer Audit Events" open filtered directories, which is acceptable. The reseller (owner) is not linked |
+| Reseller customer detail | Vehicle names are plain text, although the reseller vehicle workspace route exists |
+| Reseller customer vehicles | The customer name and plate are plain text; only one link per row |
+| Reseller SIM cards | The customer name is plain text, and the screen has no links at all |
+| Reseller customer alerts | Vehicle names are plain text (3 mentions) |
+| Business and Personal dashboards (all roles) | Vehicle rows in the dashboard list and vehicles in Recorded Alerts are plain text |
+| Fleet GPS Devices (all tenant roles) | The installed vehicle is plain text |
+| Live Tracking (all tenant roles) | The selected vehicle's name does not link to its workspace |
+| Personal My Vehicles | Vehicle cards have no link on the name (the business table has one) |
+
+**Not covered by the inventory:**
+- content inside non-default workspace tabs (Tracking and Playback, GPS and SIM, Alerts and Activity);
+- drawers and dialogs;
+- Platform devices, connectivity, billing and audit rows, because the fixture rows there do not carry the tracked entity names.
+
+These are checked by hand during Phase 3 and the rollout.
+
+Unauthorized, archived and deleted targets must keep their current server behaviour (404 or 403 inside the tenant scope). The link design adds a graceful "not available" state, not a new data path.
+
+### 8.8 Fixture limitations (stated, not hidden)
+
+- `/platform/email` shows "Email status is unavailable." and `/platform/devices?deviceId=10` shows "Could not load device.", because the step42 fixture does not serve those endpoints. Their real rendering must be captured against the office backend in Phase 3 or the rollout; WC-14 covered only the email previews (`WC04_PREVIEWS`).
+- `/reports/fuel` was not ready without `SNA_FUEL`.
+- The mock server logged `provisioningStatus` TypeErrors on some fixture routes. These are fixture gaps, not application errors.
+- The sweep is not a substitute for checking the office database by hand. Real data volumes (long names, many rows) are reviewed in Phase 3.
+
+### 8.9 Next step
+
+Phase 2: the design foundation around the actual SNA Technologies logo.
+- Use the logo PNGs as supplied, without redrawing.
+- Crop a compact mark from the existing hexagon symbol for the collapsed sidebar, favicon and app icon, with a variant visible on light tabs (D-24).
+- Define tokens and shared components.
+- Specify one consistent redrawn artwork style.
+- Set the PKT presentation standard.
+- Complete `PRODUCT_DESIGN_SYSTEM.md` and `PRODUCT_UX_CONTENT_GUIDELINES.md` with no pending brand sections.
+
+No screen redesign starts before then.

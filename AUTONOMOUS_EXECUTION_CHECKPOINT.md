@@ -11,6 +11,9 @@ Comprehensive Product Design, UI/UX, Brand Identity and Content Modernization. T
 | Blocked | Phases 1–5 (browser sweep, implementation, verification) until C: has 5 GB free (0.40 GB on 22 December 2026). Nothing was deleted |
 | Waiting on the owner | Brand direction; approved artwork retain, restyle or retire; time label; disk cleanup |
 | Next task | Phase 1 `WC15_SWEEP` baseline capture once space is available, then Phase 2 foundation after the brand direction is chosen |
+| Owner direction (22 December 2026) | The Consolidated Owner Instructions supersede the Blocked and Waiting rows above:<br>- Disk: no cleanup; work runs from `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\`.<br>- Brand: the actual SNA Technologies logo (`frontend/src/components/auth/sna-logo-light.png` and `sna-logo-dark.png`); the concepts are superseded.<br>- Artwork: redraw in one style; keep the sign-in globe.<br>- Time: PKT in the app; PKT (GMT+5) in emails and exports.<br>- Navigation: global entity navigation.<br>- Process: stop after the 7 representative screens for approval |
+| Phase 1 (done) | Before-state capture: 85 screens, 351 captures (`wc15\before\`, contact sheet `index.html`) and link inventory (`wc15\links\`); audit section 8 (D-22 to D-27; D-01 corrected). Re-run: `wc15-sweep.ps1` sets `WC15_SWEEP` (output folder) and optionally `WC15_LINKS`, and runs `backend/test/step42-navigation.browser.test.js` against a Vite build with `VITE_API_BASE_URL=/api` |
+| Next task (current) | Phase 2: design foundation around the actual logo; complete both design documents; then Phase 3 seven screens; then STOP for owner approval |
 
 The WEB-CLOSURE-01 record below is kept unchanged.
 
