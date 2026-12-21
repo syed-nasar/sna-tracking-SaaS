@@ -1,0 +1,219 @@
+<!doctype html>
+<!--
+  WC-15 Phase 2 foundation preview. Shows the APPROVED SNA Technologies logo (unaltered PNGs from
+  frontend/src/components/auth/) and the assets derived from it by generate-brand-assets.cjs, the logo-derived
+  palette, and two sample illustrations in the specified SNA Fleet illustration style (original SVG drawn for
+  this product). Nothing here is wired into the application. Awaiting owner review; not owner-accepted.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SNA Fleet design foundation preview (WC-15 Phase 2)</title>
+<style>
+  @font-face { font-family: Inter; src: url("../../frontend/src/assets/enterprise/InterVariable.woff2") format("woff2"); font-weight: 100 900; }
+  :root { --navy-950:#0B1520; --navy-900:#111D2C; --navy-800:#1B2A3D; --navy-active:#1B3A5C; --blue:#0198FB; --blue-300:#6CC4FF;
+    --action:#0067C5; --action-hover:#005AAD; --canvas:#F2F5FA; --panel:#fff; --ink:#162439; --muted:#4B5E76; --line:#DCE4ED; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 Inter, system-ui, sans-serif; color:var(--ink); background:var(--canvas); }
+  header.page { padding:28px 40px 8px; }
+  h1 { font-size:26px; line-height:32px; letter-spacing:-.02em; margin:0 0 4px; }
+  h2 { font-size:18px; line-height:26px; margin:0 0 12px; }
+  .note { color:var(--muted); margin:0; max-width:900px; }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; background:#FFF4E5; color:#7A4100; border:1px solid #F0C48A; }
+  section { margin:20px 40px; padding:20px 24px; background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+  .row { display:flex; gap:20px; flex-wrap:wrap; align-items:flex-start; }
+  .cap { font-size:12px; color:var(--muted); margin-top:6px; }
+  /* Shell mock */
+  .shell { display:flex; width:560px; height:330px; border-radius:10px; overflow:hidden; border:1px solid var(--line); }
+  .shell.dark { --canvas:#0B111B; --panel:#131D2A; --ink:#EDF3FB; --muted:#AAB9CD; --line:#283749; }
+  .side { width:220px; background:var(--navy-900); color:#fff; display:flex; flex-direction:column; position:relative; }
+  .side .logo { padding:16px 16px 10px; border-bottom:1px solid #22344B; }
+  .side .logo img { width:150px; display:block; }
+  .side .product { font-weight:650; font-size:14px; margin-top:8px; }
+  .side .tagline { font-size:12px; color:#B8C6D8; }
+  .side .group { font-size:11px; font-weight:650; letter-spacing:.06em; text-transform:uppercase; color:#8A9BB0; padding:12px 16px 4px; }
+  .side .item { margin:2px 8px; padding:7px 10px; border-radius:8px; color:#B8C6D8; font-weight:500; position:relative; }
+  .side .item.active { background:var(--navy-active); color:#fff; font-weight:650; }
+  .side .item.active::before { content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--blue); }
+  .side .art { position:absolute; left:0; right:0; bottom:0; height:96px; }
+  .main { flex:1; background:var(--canvas); color:var(--ink); padding:18px; }
+  .main h3 { margin:0 0 2px; font-size:20px; letter-spacing:-.02em; }
+  .main p { margin:0 0 12px; color:var(--muted); font-size:12.5px; }
+  .btns { display:flex; gap:8px; margin-bottom:12px; }
+  .btn { padding:7px 12px; border-radius:8px; font-weight:600; font-size:13px; border:1px solid var(--line); background:var(--panel); color:var(--ink); }
+  .btn.primary { background:var(--action); border-color:var(--action); color:#fff; }
+  .btn.icon { padding:7px 9px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; width:100%; }
+  .tile .k { font-size:12.5px; color:var(--muted); font-weight:500; }
+  .tile .v { font-size:28px; font-weight:700; line-height:32px; font-variant-numeric:tabular-nums; }
+  .shell.collapsed .side { width:68px; align-items:center; }
+  /* Tabs */
+  .tabs { display:flex; gap:16px; }
+  .tabbar { width:250px; padding:8px 8px 0; border-radius:8px 8px 0 0; }
+  .tabbar.light { background:#DEE1E6; } .tabbar.dark { background:#202124; }
+  .tab { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:8px 8px 0 0; font:12px system-ui, sans-serif; }
+  .tabbar.light .tab { background:#fff; color:#202124; } .tabbar.dark .tab { background:#35363A; color:#E8EAED; }
+  .tab img { width:16px; height:16px; }
+  .swatch { width:150px; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:12px; }
+  .swatch div:first-child { height:54px; }
+  .swatch div:last-child { padding:6px 8px; }
+  table { border-collapse:collapse; font-size:13px; }
+  td, th { padding:5px 12px 5px 0; text-align:left; border-bottom:1px solid var(--line); }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .illus { width:260px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; align-items:center; }
+  .illus.dark { --panel:#131D2A; --ink:#EDF3FB; --muted:#AAB9CD; --line:#283749; color:var(--ink); }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>SNA Fleet design foundation</h1>
+  <p class="note">WC-15 Phase 2. The approved SNA Technologies logo is shown exactly as supplied. The compact mark and icons are pixel crops of it. The palette is sampled from the logo. The two illustrations are samples of the specified style. <span class="tag">Awaiting owner review</span></p>
+</header>
+
+<section>
+  <h2>1. Approved logo, unaltered</h2>
+  <div class="row">
+    <div><div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px"><img src="../../frontend/src/components/auth/sna-logo-light.png" width="300" alt="SNA Technologies logo, light version"></div><div class="cap">sna-logo-light.png on white</div></div>
+    <div><div style="background:var(--navy-900);border-radius:10px;padding:20px"><img src="../../frontend/src/components/auth/sna-logo-dark.png" width="300" alt="SNA Technologies logo, dark version"></div><div class="cap">sna-logo-dark.png on logo navy #111D2C</div></div>
+    <div><div style="display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px">
+      <img src="../../frontend/src/assets/brand/sna-mark-light.png" width="64" alt="SNA mark, light">
+      <img src="../../frontend/src/assets/brand/sna-mark-light.png" width="32" alt="">
+      <img src="../../frontend/src/assets/brand/sna-mark-light.png" width="20" alt=""></div><div class="cap">Compact mark (light) at 64, 32, 20 px</div></div>
+    <div><div style="display:flex;gap:14px;align-items:center;background:var(--navy-900);border-radius:10px;padding:20px">
+      <img src="../../frontend/src/assets/brand/sna-mark-dark.png" width="64" alt="SNA mark, dark">
+      <img src="../../frontend/src/assets/brand/sna-mark-dark.png" width="32" alt="">
+      <img src="../../frontend/src/assets/brand/sna-mark-dark.png" width="20" alt=""></div><div class="cap">Compact mark (dark) at 64, 32, 20 px</div></div>
+  </div>
+</section>
+
+<section>
+  <h2>2. Favicon and app icon (fixes D-24)</h2>
+  <div class="row">
+    <div class="tabs">
+      <div><div class="tabbar light"><div class="tab"><img src="../../frontend/public/sna-favicon-32.png" alt="">Current favicon</div></div><div class="cap">Current, light browser: the white mark disappears</div></div>
+      <div><div class="tabbar light"><div class="tab"><img src="../../frontend/public/brand/sna-icon-32.png" alt="">SNA Fleet</div></div><div class="cap">Proposed, light browser</div></div>
+      <div><div class="tabbar dark"><div class="tab"><img src="../../frontend/public/brand/sna-icon-32.png" alt="">SNA Fleet</div></div><div class="cap">Proposed, dark browser</div></div>
+    </div>
+    <div style="display:flex;gap:16px;align-items:flex-end">
+      <div><img src="../../frontend/public/brand/sna-icon-180.png" width="90" style="border-radius:20px" alt="Apple touch icon"><div class="cap">Apple touch (180)</div></div>
+      <div><img src="../../frontend/public/brand/sna-icon-512.png" width="90" alt="App icon"><div class="cap">App icon (512)</div></div>
+      <div><img src="../../frontend/public/brand/sna-icon-maskable-512.png" width="90" style="border-radius:50%" alt="Maskable icon in a circle mask"><div class="cap">Maskable, circle mask</div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>3. Logo in the product shell (Light and Dark themes; the sidebar is navy in both)</h2>
+  <div class="row">
+    <div>
+      <div class="shell">
+        <aside class="side">
+          <div class="logo"><img src="../../frontend/src/components/auth/sna-logo-dark.png" alt="SNA Technologies"><div class="product">SNA Fleet</div><div class="tagline">Fleet Intelligence</div></div>
+          <div class="group">Platform</div>
+          <div class="item active">Platform Dashboard</div>
+          <div class="item">Customers</div>
+          <div class="item">Resellers</div>
+          <svg class="art" viewBox="0 0 220 96" aria-hidden="true">
+            <path d="M-4 84 C 40 70, 70 92, 110 78 S 180 60, 230 70" fill="none" stroke="#0198FB" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+            <g fill="#1B2A3D" opacity=".9"><path d="M38 52 h86 l6 6 v18 h-98 v-18 z"/><path d="M130 58 h30 l14 12 v6 h-44 z"/></g>
+            <g fill="#22344B"><path d="M42 56 h78 v4 h-78 z"/><path d="M134 62 h22 l8 7 h-30 z"/></g>
+            <g fill="#0B1520"><circle cx="58" cy="78" r="7"/><circle cx="104" cy="78" r="7"/><circle cx="156" cy="78" r="7"/></g>
+            <g fill="#1B3A5C"><circle cx="58" cy="78" r="3"/><circle cx="104" cy="78" r="3"/><circle cx="156" cy="78" r="3"/></g>
+          </svg>
+        </aside>
+        <div class="main">
+          <h3>Platform Dashboard</h3>
+          <p>Light theme. One primary action; Refresh is a secondary icon action.</p>
+          <div class="btns"><span class="btn icon" title="Refresh">&#x21bb;</span><span class="btn">Export</span><span class="btn primary">Add Customer</span></div>
+          <div class="tile"><div><div class="k">Active Customers</div><div class="v">10</div></div>
+            <svg width="96" height="64" viewBox="0 0 96 64" aria-hidden="true"><use href="#ill-customers"/></svg></div>
+        </div>
+      </div>
+      <div class="cap">Expanded sidebar, Light theme</div>
+    </div>
+    <div>
+      <div class="shell dark">
+        <aside class="side">
+          <div class="logo"><img src="../../frontend/src/components/auth/sna-logo-dark.png" alt="SNA Technologies"><div class="product">SNA Fleet</div><div class="tagline">Fleet Intelligence</div></div>
+          <div class="group">Fleet</div>
+          <div class="item active">Fleet Dashboard</div>
+          <div class="item">Live Fleet Tracking</div>
+          <div class="item">Fleet Vehicles</div>
+        </aside>
+        <div class="main">
+          <h3>Fleet Dashboard</h3>
+          <p>Dark theme. The same action colour, #0067C5, in both themes.</p>
+          <div class="btns"><span class="btn icon" title="Refresh">&#x21bb;</span><span class="btn primary">Add Vehicle</span></div>
+          <div class="tile"><div><div class="k">GPS Online</div><div class="v">12</div></div>
+            <svg width="96" height="64" viewBox="0 0 96 64" aria-hidden="true"><use href="#ill-tracker"/></svg></div>
+        </div>
+      </div>
+      <div class="cap">Expanded sidebar, Dark theme</div>
+    </div>
+    <div>
+      <div class="shell collapsed" style="width:120px">
+        <aside class="side" style="padding-top:14px"><img src="../../frontend/src/assets/brand/sna-mark-dark.png" width="36" alt="SNA Fleet">
+          <div class="item active" style="width:44px;height:34px;margin-top:20px"></div><div class="item" style="width:44px;height:34px"></div></aside>
+        <div class="main"></div>
+      </div>
+      <div class="cap">Collapsed: compact mark</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>4. Palette derived from the logo</h2>
+  <div class="row">
+    <div class="swatch"><div style="background:#111D2C"></div><div><b>Navy 900</b><br>#111D2C (logo navy)</div></div>
+    <div class="swatch"><div style="background:#0B1520"></div><div><b>Navy 950</b><br>#0B1520</div></div>
+    <div class="swatch"><div style="background:#1B3A5C"></div><div><b>Navy active</b><br>#1B3A5C</div></div>
+    <div class="swatch"><div style="background:#0198FB"></div><div><b>Brand blue</b><br>#0198FB (logo blue; accent only)</div></div>
+    <div class="swatch"><div style="background:#6CC4FF"></div><div><b>Blue 300</b><br>#6CC4FF (dark-theme text)</div></div>
+    <div class="swatch"><div style="background:#0067C5"></div><div><b>Action</b><br>#0067C5 (both themes)</div></div>
+  </div>
+  <table style="margin-top:14px">
+    <tr><th>Pair</th><th>Ratio</th><th>Use</th></tr>
+    <tr><td>White on Action #0067C5</td><td class="num">5.61</td><td>Primary buttons</td></tr>
+    <tr><td>Action #0067C5 on white</td><td class="num">5.61</td><td>Links (Light)</td></tr>
+    <tr><td>White on Navy 900</td><td class="num">16.99</td><td>Navigation text</td></tr>
+    <tr><td>#B8C6D8 on Navy 900</td><td class="num">9.80</td><td>Inactive navigation</td></tr>
+    <tr><td>Brand blue on Navy 900</td><td class="num">5.57</td><td>Active indicator, accents on navy</td></tr>
+    <tr><td>Brand blue on white</td><td class="num">3.05</td><td>Large marks and chart series only, never body text</td></tr>
+    <tr><td>Blue 300 on the dark panel #131D2A</td><td class="num">8.88</td><td>Links (Dark)</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>5. Illustration style samples (original SVG; they replace the photographic KPI art)</h2>
+  <div class="row">
+    <div class="illus"><div><div class="k" style="font-size:12.5px;color:var(--muted)">Total GPS Devices</div><div style="font-size:28px;font-weight:700">8</div></div><svg width="110" height="72" viewBox="0 0 96 64" aria-hidden="true"><use href="#ill-tracker"/></svg></div>
+    <div class="illus"><div><div style="font-size:12.5px;color:var(--muted)">Customers</div><div style="font-size:28px;font-weight:700">10</div></div><svg width="110" height="72" viewBox="0 0 96 64" aria-hidden="true"><use href="#ill-customers"/></svg></div>
+    <div class="illus dark"><div><div style="font-size:12.5px;color:var(--muted)">Total GPS Devices</div><div style="font-size:28px;font-weight:700">8</div></div><svg width="110" height="72" viewBox="0 0 96 64" aria-hidden="true" style="--ill-base:#22344B;--ill-side:#1B2A3D;--ill-top:#2A4060"><use href="#ill-tracker"/></svg></div>
+    <div class="illus dark"><div><div style="font-size:12.5px;color:var(--muted)">Customers</div><div style="font-size:28px;font-weight:700">10</div></div><svg width="110" height="72" viewBox="0 0 96 64" aria-hidden="true" style="--ill-base:#22344B;--ill-side:#1B2A3D;--ill-top:#2A4060"><use href="#ill-customers"/></svg></div>
+  </div>
+  <p class="cap">Faceted forms taken from the logo's hexagon geometry, navy planes, one brand-blue accent per subject (the signal and the active node), no outlines, no people or photographs. Coloured through CSS variables, so one drawing serves both themes.</p>
+</section>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <!-- GPS tracker: a faceted device with a signal arc. -->
+    <g id="ill-tracker">
+      <path d="M22 40 L50 26 L78 40 L50 54 Z" style="fill:var(--ill-top,#C9D6E6)"/>
+      <path d="M22 40 L50 54 L50 60 L22 46 Z" style="fill:var(--ill-side,#8FA3BC)"/>
+      <path d="M78 40 L50 54 L50 60 L78 46 Z" style="fill:var(--ill-base,#111D2C)"/>
+      <path d="M40 38 L50 33 L60 38 L50 43 Z" fill="#0198FB"/>
+      <path d="M58 22 a12 12 0 0 1 14 -6" fill="none" stroke="#0198FB" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M60 14 a20 20 0 0 1 20 -6" fill="none" stroke="#0198FB" stroke-width="2.4" stroke-linecap="round" opacity=".55"/>
+    </g>
+    <!-- Customers: a cluster of hexagons, the active one in brand blue. -->
+    <g id="ill-customers">
+      <path d="M30 20 l10 -6 l10 6 v12 l-10 6 l-10 -6 z" style="fill:var(--ill-top,#C9D6E6)"/>
+      <path d="M52 32 l10 -6 l10 6 v12 l-10 6 l-10 -6 z" style="fill:var(--ill-base,#111D2C)"/>
+      <path d="M30 44 l10 -6 l10 6 v12 l-10 6 l-10 -6 z" style="fill:var(--ill-side,#8FA3BC)"/>
+      <path d="M52 8 l10 -6 l10 6 v12 l-10 6 l-10 -6 z" fill="#0198FB"/>
+      <path d="M74 20 l7 -4 l7 4 v8 l-7 4 l-7 -4 z" style="fill:var(--ill-top,#C9D6E6)" opacity=".7"/>
+    </g>
+  </defs>
+</svg>
+</body>
+</html>

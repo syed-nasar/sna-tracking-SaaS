@@ -1,6 +1,6 @@
 # SNA Fleet Product UX Content Guidelines
 
-Status: version 0.1 (WC-15 Phase 0, 22 December 2026). Rules marked **(owner decision)** wait for the owner's choice; everything else applies to all new and changed screens now. Companion document: `PRODUCT_DESIGN_SYSTEM.md`.
+Status: version 1.0 (WC-15 Phase 2, 22 December 2026). The owner decisions of 22 December 2026 are applied; nothing is pending. Owner acceptance is not recorded; the rules are applied first to the seven representative screens for approval. Companion document: `PRODUCT_DESIGN_SYSTEM.md`.
 
 These rules build on the earlier standards and keep them:
 - Batch E global standardization (`STEP_43_5_10_EVIDENCE.md`);
@@ -65,8 +65,13 @@ Use these terms exactly, in Title Case, with the semantic tone shown.
 ## 7. Dates, times and numbers
 
 - Storage and APIs stay UTC (WC-D01). Display uses Asia/Karachi.
-- **(Owner decision; recommended)** Interface label "PKT" for both timestamps and dates; "PKT (GMT+5)" only in emails and exports that may be read outside Pakistan. Today TZ-01 shows "GMT+5" on timestamps and WC-05 shows "PKT" on dates.
-- Timestamp: "21 Dec 2026, 17:10 PKT". Date: "21 Dec 2026". Never let the zone label wrap onto its own line.
+- **Owner direction (22 December 2026): "PKT" everywhere in the application.** Use "PKT (GMT+5)" in emails and exports (CSV, Excel, PDF).
+  - Never "GMT+5" alone, and never "Asia/Karachi" as a label.
+  - This is presentation only; storage, APIs, audit and financial records stay UTC.
+  - See `PRODUCT_DESIGN_SYSTEM.md` section 14.
+- Timestamp: "21 Dec 2026, 5:10 PM PKT" (12-hour clock with AM/PM, as the application formats today). Date: "21 Dec 2026". Never let the zone label wrap onto its own line.
+- **Column headers and filter captions carry the label once** ("Event Time (PKT)", "Dates use PKT"). Cells under such a header may omit it.
+- **Durations of service uptime** are shown in words: "Up 3 days 4 h" or "Up 25 min", never raw seconds. A missing value shows "Not reported" (section 8).
 - Recent events may use relative time with the absolute time on hover or in a title: "5 min ago".
 - Durations: "1 h 25 min", "3 days". Distances: "6.9 km". Speeds: "24 km/h".
 - Counts use the shared `formatCount` singular and plural rules: "1 vehicle", "16 vehicles".
@@ -116,3 +121,32 @@ Never show raw internal identifiers or codes as primary text ("platform:1", "pay
 - Viewers see a visible "View Only" indicator in the header. Actions they cannot perform are not shown, rather than shown and refused.
 - Operators acting for a customer always see who they are acting for and that the action is recorded under their own name.
 - "Tenant" is an internal term and never appears in the interface.
+
+## 13. Product and brand names
+
+| Context | Use |
+|---|---|
+| Product in the interface (sidebar, titles, emails) | **SNA Fleet** |
+| Tagline (sidebar caption, sign-in, email header) | **Fleet Intelligence** |
+| Legal and formal text (terms, invoices, email footers, documents) | **SNA Fleet Management** |
+| Company | **SNA Technologies** |
+
+- Never use "SNA Fleet Intelligence" as a product name, "SNA" alone as the product, or the old descriptor "Fleet Management" under the sidebar logo.
+- In a reseller's branded workspace the reseller's own name replaces SNA Fleet, exactly as today.
+
+## 14. Entity links, access and not-found messages
+
+- **Link text is the entity's name or identifier.** Write "Fixture Logistics", not "Customer: Fixture Logistics" or "View customer". When a label is needed it sits outside the link: "Customer" as a label, then the linked name.
+- **Back links name the origin:** "Back to Courier Van". On a direct visit they name the directory: "Back to Customer Directory".
+- **A record that is unavailable or not accessible:** "This vehicle is not available. It may have been removed, or you may not have access." with "Back to Vehicles". Never say which case applies.
+- **An archived record:** keep the page, add the Archived status and "This vehicle is archived. It no longer appears in tracking and reports."
+- **A role without access:** keep the page title and say who can do it: "Only your account administrator can manage users." Never redirect silently.
+- **An unknown address:** "This page does not exist." with a link to the dashboard. Never redirect silently.
+- **Viewer indicator:** "View Only". Its tooltip and accessible description read "Your role can view information but not change it."
+
+## Revision history
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 22 December 2026 (Phase 0) | First guidelines; time label marked as an owner decision |
+| 1.0 | 22 December 2026 (Phase 2) | PKT standard applied per owner direction (section 7). Uptime wording added. Product and brand names (13) added. Entity link, access and not-found messages (14) added. Timestamp example aligned to the 12-hour format used by the application |

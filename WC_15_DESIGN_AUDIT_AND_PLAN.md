@@ -419,3 +419,35 @@ Phase 2: the design foundation around the actual SNA Technologies logo.
 - Complete `PRODUCT_DESIGN_SYSTEM.md` and `PRODUCT_UX_CONTENT_GUIDELINES.md` with no pending brand sections.
 
 No screen redesign starts before then.
+
+## 9. Phase 2: design foundation (22 December 2026)
+
+Status: **Implemented; Awaiting owner review** as part of the Phase 4 checkpoint. No screen was changed: the new assets are added to the repository but are not yet wired into the application.
+
+| Deliverable | Location |
+|---|---|
+| Design system v1.0 (no pending sections) | `PRODUCT_DESIGN_SYSTEM.md`:<br>- section 1: actual logo, assets and usage rules;<br>- 2.2: logo-derived palette with measured contrast;<br>- 5: EntityLink, BackLink, AccessNotice and NotFound, ReadOnlyBadge, BrandLogo;<br>- 9: artwork decision and illustration style;<br>- 13: entity navigation;<br>- 14: PKT;<br>- revision history |
+| Content guidelines v1.0 (no pending decisions) | `PRODUCT_UX_CONTENT_GUIDELINES.md`:<br>- 7: PKT and uptime wording;<br>- 13: product and brand names;<br>- 14: entity link, access and not-found messages |
+| Compact mark (cropped from the approved logo) | `frontend/src/assets/brand/sna-mark-light.png`, `sna-mark-dark.png` |
+| Favicon and app icons (fixes D-24 once wired) | `frontend/public/brand/sna-icon-{16,32,48,180,192,512}.png`, `sna-icon-maskable-512.png`. The existing favicons remain in use until approval |
+| Reproducible generator | `design/brand/generate-brand-assets.cjs` (crop and resample only; uses the existing `pngjs`) |
+| Foundation preview | `design/brand/foundation-preview.html`; render `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\phase2\foundation-preview.png` |
+
+Decisions made within the owner's direction:
+- **Navy shell in both themes**, using the logo navy #111D2C with the dark logo. This replaces the dark teal.
+- **One action colour, #0067C5, in both themes** (white text 5.61:1). The logo blue #0198FB fails body-text contrast on white (3.05:1), so it is used only as an accent.
+- **Illustration style:** faceted, hexagon-derived, navy planes with one brand-blue accent per subject.
+- **Page-title globe:** kept on the Platform and Reseller dashboards only. Its removal elsewhere will be shown in the Phase 4 comparison before it is applied.
+
+Limitation: there is no vector original of the logo in the repository. The 512 px icons are upscaled about 1.75× from the PNG and are slightly soft. An owner-supplied SVG, AI or PDF would replace the PNGs through the same generator.
+
+Next: Phase 3, the seven representative screens:
+1. Platform dashboard.
+2. Platform reseller directory.
+3. Unified vehicle workspace.
+4. System Health.
+5. Audit Logs.
+6. GPS tracking.
+7. Personal Customer dashboard.
+
+Each will be delivered with the shared shell (logo, navy sidebar, PKT, Refresh hierarchy, entity links) and with before/after captures in Light and Dark at 1440 and 390 px. The phase then **stops for owner approval**.

@@ -1,6 +1,6 @@
 # SNA Fleet Product Design System
 
-Status: version 0.1 (WC-15 Phase 0, 22 December 2026). Sections marked **(pending brand direction)** are filled in after the owner chooses a direction in `WC_15_DESIGN_AUDIT_AND_PLAN.md` section 7.
+Status: version 1.0 (WC-15 Phase 2, 22 December 2026). No section is pending. Owner acceptance is not recorded: the foundation is applied first to the seven representative screens and presented for approval (WC-15 Phase 4) before rollout.
 
 This document records:
 - the current tokens, as implemented in `frontend/src/index.css`;
@@ -8,26 +8,54 @@ This document records:
 
 Companion document: `PRODUCT_UX_CONTENT_GUIDELINES.md`.
 
-## 1. Brand identity and logo usage (pending brand direction)
+## 1. Brand identity and logo usage
 
-- **Current production mark.** The stock `Truck` icon (`components/BrandMark.jsx`). It is not a designed identity and is replaced once a direction is approved.
-- **Concepts.** Three directions are in `design/brand-concepts/brand-concepts.html`; Direction A, Route Monogram, is recommended.
-- **Required set for the approved direction:**
-  - primary horizontal logo, in Light and Dark versions;
-  - compact lock-up;
-  - standalone symbol;
-  - favicon (16, 32, 48 px and SVG);
-  - Apple touch icon (180 px);
-  - Android and PWA icons (192 and 512 px, maskable);
-  - monochrome versions.
-- **Usage rules for the approved logo:**
-  - clear space equal to the symbol's stroke width times three;
-  - minimum symbol size 16 px, minimum horizontal logo width 96 px;
-  - never recolour outside the approved palette;
-  - never place on busy imagery without a solid backing;
-  - no added effects or shadows.
-- **Wordmark.** Inter, the bundled typeface (SIL Open Font License), outlined to paths for the final assets.
-- **Reseller white label.** A reseller's logo and colours replace the SNA mark in branded contexts exactly as today (`brand-contrast.js` keeps the contrast checks). "Powered by SNA Fleet" placement is to be confirmed with the owner.
+**Owner direction (22 December 2026).** The identity is the approved SNA Technologies logo. No invented, recreated or substitute mark is used.
+
+| Level | Name |
+|---|---|
+| Corporate identity | SNA Technologies |
+| Product name | SNA Fleet |
+| Tagline | Fleet Intelligence |
+| Formal name | SNA Fleet Management (legal text, email footers, documents) |
+
+### 1.1 Approved source files
+
+| Asset | File | Use |
+|---|---|---|
+| Full logo, light backgrounds | `frontend/src/components/auth/sna-logo-light.png` (800 × 291, transparent; navy mark and wordmark, blue accent) | Sign-in pages (already), expanded sidebar header on light surfaces, documents |
+| Full logo, dark backgrounds | `frontend/src/components/auth/sna-logo-dark.png` (800 × 291, transparent; white mark and wordmark, blue accent) | Expanded sidebar (navy), Dark theme, dark sign-in panel |
+| Compact mark, light backgrounds | `frontend/src/assets/brand/sna-mark-light.png` (128 × 128) | Collapsed sidebar and mobile header on light surfaces |
+| Compact mark, dark backgrounds | `frontend/src/assets/brand/sna-mark-dark.png` (128 × 128) | Collapsed sidebar on navy, Dark theme |
+| Favicon and app icons | `frontend/public/brand/sna-icon-16`, `-32`, `-48`, `-180` (Apple touch), `-192`, `-512`, `-maskable-512.png` | Browser tab, bookmarks, home screen, PWA manifest |
+
+How the derived assets are made:
+- The compact mark and icons are **cropped pixel-for-pixel** from the approved logo by `design/brand/generate-brand-assets.cjs`. Nothing is redrawn, recoloured or reproportioned.
+- The icons place the white-and-blue mark on the logo's own navy (#111D2C) in a rounded tile. This keeps the mark legible on both light and dark browser tabs, which fixes the current favicon (audit D-24).
+- The existing `frontend/public/sna-favicon-*.png` and `apple-touch-icon.png` stay in place until the owner approves the switch.
+
+**Vector source.** The repository holds only PNG originals. They are sharp at every in-application size, up to the 240 px sidebar logo. At 512 px the icon is upscaled about 1.75× and is slightly soft. If the owner has the SVG, AI or PDF original, it replaces the PNGs through the same generator. It must not be recreated from memory.
+
+### 1.2 Usage rules
+
+- **Proportions and typography.** Never stretch, condense, rotate, re-letter or re-space the logo. The height follows the width (aspect 2.75 : 1).
+- **Colour.** Use the light version on light surfaces and the dark version on navy or dark surfaces. Never recolour the blue accent. Never place the light version on a dark surface or the reverse.
+- **Clear space.** Keep space around the logo at least equal to the height of the blue triangle in the "A". Inside the product this is at least 8 px at sidebar size.
+- **Minimum sizes.** Full logo 120 px wide (below that "TECHNOLOGIES" becomes illegible). Compact mark 20 px; favicon tile 16 px.
+- **Where each form appears:**
+  - full logo where width allows: expanded sidebar, sign-in, emails, documents and exports;
+  - compact mark in the collapsed sidebar, the mobile header, the favicon and the app icon.
+- **Product name with the logo.** In the expanded sidebar, the logo is followed by the product line "SNA Fleet" with the tagline "Fleet Intelligence" as a caption. The product name is set as live text in Inter, never baked into an image.
+- **Prohibited:**
+  - placing the logo on photographs or busy artwork without a solid backing;
+  - shadows, glows, outlines or gradients on the logo;
+  - placing the mark inside another shape (apart from the approved icon tile);
+  - using the stock Truck icon as an identity.
+- **Reseller white label (unchanged behaviour).**
+  - A reseller's uploaded logo and colours replace the SNA logo in that reseller's branded workspace and sign-in, exactly as `BrandMark.jsx` and `brand-contrast.js` do today.
+  - The SNA logo is the default only when no reseller brand applies.
+  - A "Powered by SNA Fleet" attribution is not added without owner approval.
+- **Supplementary graphics.** No other mark, monogram or product symbol is used. The Phase 0 Route Monogram concept is withdrawn. Any future product graphic needs owner approval.
 
 ## 2. Colour
 
@@ -51,20 +79,42 @@ Companion document: `PRODUCT_UX_CONTENT_GUIDELINES.md`.
 
 Each tone has `-soft` (background) and `-line` (border) partners. Text on soft backgrounds uses the tone colour. These meanings are fixed; WC-15 does not reassign them.
 
-### 2.2 Brand palette (pending brand direction)
+### 2.2 Brand palette (derived from the approved logo)
 
-The concepts use:
-- Navy 950 #071426 and Navy 900 #0B1F3A (shell, dark surfaces);
-- SNA Blue 600 #1F5FD1 (action);
-- Blue 400 #4F8CF0;
-- Signal Teal 500 #12A39A and Teal 300 #5FD4C8 (brand accent, not used for status);
-- Live Amber 400 #F4B740 (live position and highlights).
+These are the logo's own colours, sampled from the approved PNGs.
 
-Rules for Phase 2:
-- **Actions.** One action colour (blue) for all primary buttons in both themes. Teal stays a brand accent only.
-- **Shell.** The sidebar uses the navy family, and the active navigation item uses the action blue.
-- **Charts.** Charts take the categorical palette defined in Phase 2. Status charts use the semantic tones.
-- **Contrast.** Every text and background pair meets WCAG 2.2 AA: 4.5:1 for body text, 3:1 for large text and UI components.
+| Token (Phase 3) | Value | Source and use |
+|---|---|---|
+| `--brand-navy-900` | #111D2C | Logo navy. Sidebar and shell in both themes, icon tile, dark hero bands |
+| `--brand-navy-950` | #0B1520 | Darker navy for the sidebar footer and pressed states |
+| `--brand-navy-800` | #1B2A3D | Raised navy surfaces (sidebar group hover) |
+| `--brand-navy-active` | #1B3A5C | Active navigation item background |
+| `--brand-blue` | #0198FB | Logo blue accent. Active navigation indicator, brand highlights, chart series 1, focus accent on navy, selected map marker halo. **Never for body text on light surfaces** (3.05:1) |
+| `--brand-blue-300` | #6CC4FF | Brand blue for text and links in the Dark theme (8.9:1 on the dark panel) |
+| `--ui-action` (Light and Dark) | #0067C5 | One action colour for every primary button in both themes: white text 5.61:1. Hover #005AAD (6.85:1). It replaces both #2459BF and the teal actions (audit D-04) |
+| `--ui-accent` (Light) | #0067C5 | Links and selection on light surfaces (5.61:1 on white, 5.13:1 on the canvas) |
+| `--ui-accent` (Dark) | #6CC4FF | Links and selection on dark surfaces |
+| `--ui-accent-soft` (Light) | #E6F3FE | Selected rows and soft blue backgrounds (action text 4.97:1) |
+
+Contrast was measured with the WCAG 2.2 relative-luminance formula on 22 December 2026, and every pair used for text meets AA:
+
+| Pair | Ratio |
+|---|---:|
+| Navigation text #FFFFFF on navy 900 | 16.99 |
+| Muted navigation text #B8C6D8 on navy 900 | 9.80 |
+| Group labels #8A9BB0 on navy 900 | 5.98 |
+| White on the active item #1B3A5C | 11.63 |
+| Brand blue indicator on navy 900 | 5.57 |
+| Brand blue on the active item (UI component, 3:1 required) | 3.81 |
+
+Rules:
+- **Actions.** Exactly one action colour (`--ui-action`), the same in both themes. Teal is retired from actions and from the shell.
+- **Shell.** The sidebar is navy 900 in both themes and carries the dark full logo. The active item uses the navy-active background, white text and a 3 px brand-blue indicator.
+- **Charts.** Categorical series start with brand blue (#0198FB on light surfaces only for marks, never for text), then navy 800, `--ui-muted` and `--ui-line` greys; at most 6 series. Status charts keep the semantic tones of 2.1.
+- **Contrast.** Every text and background pair meets WCAG 2.2 AA: 4.5:1 for body text, 3:1 for large text and UI components, in both themes. Reseller colours keep passing through `brand-contrast.js`.
+- **Reseller branding.** It keeps overriding `--ui-action` and `--ui-accent` through `--brand-primary` and `--brand-highlight`, as implemented. The SNA brand tokens apply only when no reseller brand is active.
+
+The Phase 0 concept palette (Navy #071426, SNA Blue #1F5FD1, Signal Teal, Live Amber) is withdrawn with the concepts.
 
 ## 3. Typography
 
@@ -113,6 +163,11 @@ Body text is never smaller than 12 px. Never set every heading and paragraph to 
 | Empty, loading, error | `StateNotice`, `Skeleton`, `ActionFeedback` (implemented), plus content rules |
 | Pagination | Shared `Pagination` (implemented): page, range, total, first, previous, next, last, page size |
 | Selectors | Native select for short fixed lists; searchable lookup for open-ended records (WC-11 standard) |
+| EntityLink | The single way to link an associated entity (section 13): name or identifier as text, role-aware rendering (plain text when the role cannot open the target), origin passed as navigation state |
+| BackLink | Reads the origin from navigation state ("Back to Courier Van"), falling back to the directory |
+| AccessNotice and NotFound | In-page states for a route the role cannot open ("Only your account administrator can manage users.") and for an unknown route ("This page does not exist." with a link to the dashboard), replacing the silent redirects (audit D-22). The existing Company Billing notice is the model |
+| ReadOnlyBadge | A persistent "View Only" badge in the header identity area and on workspace pages for the Viewer role (audit D-18). Text and icon, never colour alone. Viewers see no action buttons that the server would refuse |
+| BrandLogo | Renders the reseller logo when a reseller brand applies, otherwise the SNA Technologies logo (full or compact, light or dark per surface) per section 1 |
 
 ## 6. Buttons
 
@@ -155,7 +210,29 @@ Body text is never smaller than 12 px. Never set every heading and paragraph to 
 - **UI icons.** `lucide-react` (already used), with 1.75 stroke, 16 or 20 px, aligned to text baselines. One icon per concept across the product: vehicle, tracker, SIM, alert, geofence, report and billing each map to a single icon.
 - **Vehicle map icons.** The 20-key original catalog (VEH-ICON-01), heading-rotated and status-coloured. Unchanged.
 - **Vehicle illustrations.** The 20 original side-view illustrations (WC-06), used for vehicle cards and the Personal hero. Unchanged.
-- **Decorative artwork.** Retain, restyle or retire, depending on the owner decision (audit section 7). Whatever stays uses one consistent original style.
+- **Decorative artwork (owner direction, 22 December 2026).** These rules apply to the artwork set:
+  - **Kept:** the sign-in globe (AUTH-V02), unchanged.
+  - **Redrawn in one style:**
+    - the dashboard KPI illustrations (the photographic people, cars, trackers and building);
+    - the sidebar truck photograph.
+  - **Page-title globe:** used only where it helps orientation (the Platform and Reseller dashboards); removed from other page headers. The removal is shown to the owner before it is applied.
+  - **Removing approved artwork:** nothing previously approved is removed without the replacement being presented first (Phase 4 comparison).
+
+  The **SNA Fleet illustration style** for the redrawn set:
+  - **Construction.** Original SVG, drawn for SNA Fleet. Flat, geometric, isometric-leaning forms built from the logo's faceted hexagon geometry: angled 30° and 60° planes and clean chamfered corners. No photography, no stock or icon-library artwork, no people.
+  - **Palette.** Navy 900, navy 800, brand blue, the brand blue 300 tint and two neutral greys from the UI line and muted tokens. One accent per illustration, in brand blue, marking the subject (the tracker's signal, the vehicle's position or the route).
+  - **Line.** No outline strokes on fills. Where a line is needed (route or signal arcs) it is 2 px at 1× in brand blue, with round caps.
+  - **Subjects.** Each illustration has one clear subject:
+    - vehicles: the WC-06 side-view catalog;
+    - GPS tracker: a faceted device with a signal arc;
+    - SIM: a chamfered card;
+    - customers: a faceted building block or a hexagon cluster;
+    - resellers: connected hexagon nodes;
+    - health: a pulse line through a hexagon.
+  - **Placement.** Illustrations sit in the right third of a metric tile, at most 72 px tall, behind no text and with no text inside them. A tile must still read with the illustration hidden: it is decorative and has an empty `alt`.
+  - **Sidebar.** The truck photograph becomes a subtle navy-on-navy line drawing of the WC-06 truck silhouette with a brand-blue route line. It sits at the bottom of the sidebar at 12–16% visual weight and is hidden when the sidebar is collapsed.
+  - **Themes.** One SVG per subject, coloured through CSS variables, so Light and Dark need no separate files and never look pasted in.
+  - **Licensing.** All artwork is original work for this product. No licence is needed and none is used.
 
 ## 10. Light and Dark themes
 
@@ -187,3 +264,52 @@ Rules at every width:
 - Status changes and action results are announced (`role="status"` or `role="alert"`).
 - `prefers-reduced-motion` disables map marker gliding, camera easing and transitions (implemented).
 - Text resizes to 200% without loss of content.
+
+## 13. Entity navigation (owner requirement, 22 December 2026)
+
+Every mention of an associated entity that has a detail view the current user may open is a link to that view. This covers vehicles, customers, resellers, drivers, GPS devices, SIM cards, subscriptions, invoices, alerts and imports.
+
+**Targets** (the existing routes; no new data paths):
+
+| Entity | Platform | Reseller | Business and Personal |
+|---|---|---|---|
+| Vehicle | `/platform/vehicles/:id/actions` | `/reseller/vehicles/:id` (`detailPaths.resellerVehicle`) | `/vehicles?vehicle=:id` |
+| Customer | `/platform/customers/:id` | `/reseller/customers/:id` | Not applicable (own account: `/account`) |
+| Reseller | `/platform/resellers/:id` | Not applicable | Not applicable |
+| GPS device | `/platform/devices?deviceId=:id` | `/reseller/inventory?deviceId=:id` where supported | `/devices` filtered to the device |
+| SIM | `/platform/connectivity` SIM detail | `/reseller/sims` SIM detail | Not shown |
+| Subscription and invoice | `/platform/billing?tab=…&tenantId=…` (the most specific filter available) | Not applicable | `/billing` (Administrator only) |
+
+**Rules:**
+- **Link form.** A link uses the entity's own name or identifier as its text ("Fixture Logistics", "SNA-101"), never "Click here". It looks like a link (accent colour, underline on hover and focus).
+- **Context and back navigation.** The link carries the origin as navigation state. The target page's back link then reads "Back to Courier Van" (the origin) when there is one, and falls back to the directory ("Back to Customer Directory") on a direct visit. Browser Back always works, because detail views are real routes.
+- **Scope.**
+  - Links are rendered only where the current role can open the target.
+  - A Viewer sees the vehicle link but no administration links.
+  - Tenant users never see Platform or Reseller routes.
+  - Hiding a link is presentation only; the server keeps enforcing authorization and tenant isolation exactly as today.
+- **Archived, deleted or unauthorized targets.**
+  - An archived record opens in its archived state with a clear label.
+  - A record that no longer exists, or that the user may not see, shows "This customer is not available. It may have been removed, or you may not have access." plus a back link.
+  - The message never says which of the two applies, and never shows a name, ID or preview the server did not return to this user.
+- **No leaks.** URLs contain only identifiers the user already received from the server. Search suggestions and hover previews follow the same rule.
+- **Separators.** Adjacent links are separated by spacing and a middle dot or are laid out as a list (audit D-25).
+
+## 14. Time presentation (owner direction, 22 December 2026)
+
+Times are stored and exchanged in UTC (the database, APIs, audit records and financial records are unchanged). Presentation is always Pakistan time, Asia/Karachi:
+
+| Surface | Label | Example |
+|---|---|---|
+| Application (every screen) | PKT | "22 Dec 2026, 2:15 PM PKT"; dates alone: "22 Dec 2026" (no label needed) |
+| Column headers and filter captions | PKT | "Event Time (PKT)", "Dates use PKT" |
+| Emails and exports (CSV, Excel, PDF) | PKT (GMT+5) | "22 Dec 2026, 2:15 PM PKT (GMT+5)"; export column header "Event Time (PKT, GMT+5)" |
+
+The application currently shows three forms: "GMT+5" on 33 screens, "PKT" on 5, and "2026-12-22 · Asia/Karachi" on dashboards (audit 8.3). The shared formatter is changed once in Phase 3, so the label cannot drift again. This is a presentation change only.
+
+## Revision history
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 22 December 2026 (Phase 0) | Current tokens recorded. Proposed foundation. Brand sections pending, referencing the three concepts (A Route Monogram recommended) and the concept palette |
+| 1.0 | 22 December 2026 (Phase 2) | Owner direction applied. Brand identity rewritten around the approved SNA Technologies logo and its derived assets. Brand palette derived from the logo, with measured contrast. Artwork decision and illustration style specified. Entity navigation (13) and time presentation (14) added. The concept content of 0.1 is withdrawn; its record is in `WC_15_DESIGN_AUDIT_AND_PLAN.md` section 5 and Git history |
