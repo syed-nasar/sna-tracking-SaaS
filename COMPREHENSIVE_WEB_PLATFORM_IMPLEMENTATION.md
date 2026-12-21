@@ -1202,3 +1202,65 @@ No open defect remains. Every defect found during C–F (the Data Import overflo
 ### DEMO-READY-01
 
 Engineering for Batches C–G is complete locally. DEMO-READY-01 (product familiarization and client demo readiness) can begin as the next owner-led milestone on the local environment. A demo on AWS, with real email or with physical trackers depends on the pending gates in `deployment/DEPLOYMENT_READINESS.md` §15.
+
+<a id="web-closure-01"></a>
+## WEB-CLOSURE-01: final web engineering reconciliation and closure (21 December 2026)
+
+The Product Owner approved this assignment on 21 December 2026, with decisions WC-D01 to WC-D10 recorded in the register. The checkpoint is `AUTONOMOUS_EXECUTION_CHECKPOINT.md`. Evidence is kept outside the repository in `D:\Excluded\CRM\sna-fleet\web-closure-20261221\`. Product Owner acceptance is not claimed for any item.
+
+### WC-01 Live tracking map (WC-D04)
+
+- **Orientation.** North Up and Heading Up sit in a compact Map Options menu, so the toolbar stays on one line.
+  - Heading Up turns the map frame to the followed vehicle's course.
+  - The heading is smoothed with 8° hysteresis. An invalid course holds the last bearing, and turns take the shortest path.
+  - A compass shows the bearing and resets the map to north.
+  - Moving the map returns it to North Up and pauses follow. **Resume Follow** restores both.
+- **Rotation without a plugin.** No paid or GPL plugin is used; `leaflet-rotate` was rejected because it is GPL-3.0. Map gestures are disabled while the map is rotated, and the overlay zoom buttons and the attribution stay readable.
+- **Marker motion.** Every visible marker glides between recorded fixes over 80% of the fix interval, between 0.4 and 4 s. Markers stop on the latest fix and never extrapolate. Reduced motion disables the glide. When following, the camera pans linearly with the marker.
+- **Clustering.** Nearby vehicles are grouped with `leaflet.markercluster` 2.0.0 (MIT).
+  - Each cluster has a status ring and an accessible label: "N vehicles: x moving …".
+  - Clustering stops at zoom 16, and each user can turn it off.
+  - The selected vehicle is never clustered.
+- **Dark map.** The OpenStreetMap layer is inverted with a CSS filter. No CARTO, Stadia or Mapbox dark style is used, because those need paid or separately approved terms.
+
+### WC-02 Trip playback
+
+- **Interpolation.** Between recorded fixes the marker moves smoothly for viewing only. It is labelled "Interpolated between recorded fixes" and is never presented as recorded telemetry. Gaps are not bridged when they last longer than 5 minutes, cross a segment change, or imply more than 65 m/s.
+- **Speeds.** 1, 2, 4, 8, 16, 32 and 64×.
+- **Stops.** Stops of at least 2 minutes within 40 m are detected. They appear as numbered markers with durations and are listed for seeking.
+- **Direction arrows.** Arrows adapt to the zoom level: between 12 and 60 arrows, 72–140 px apart. A defect that hid all arrows on dense routes was fixed.
+- **Navigation.** Recenter and follow work during playback, and times are shown in Karachi time across midnight.
+
+### WC-03 Unified operational workspace (WC-D05)
+
+- **Operator capabilities.** `/api/platform/vehicles/:id/...` and `/api/reseller/vehicles/:id/...` now share the following, under the operator's own identity:
+  - Photo upload and removal, through the customer's content-checked path. No URL is ever accepted, and Step 33.9.8 stays deferred.
+  - Installation history, the installed tracker's SIM, and alerts.
+  - An activity trail combining Platform audit, Reseller audit, tracker events and security events. A reseller never sees Platform entries.
+  - Trips, stops and route playback within the installation windows.
+- **Platform write actions.** SNA Platform can now edit and archive vehicles, and install, replace, transfer or remove trackers.
+  - Each write revalidates the Platform session inside its transaction and follows the customer's rules.
+  - Writes are recorded in `platform_audit_logs`, and so are history views and exports.
+- **Workspace tabs.** The workspace has six keyboard-navigable tabs: Overview, Tracking and Playback, GPS and SIM, Alerts and Activity, Sharing and Security, and Diagnostics.
+- **Entry points.**
+  - Device Inventory customer and vehicle names link to the customer record and the vehicle workspace.
+  - Customer GPS devices link to their vehicle.
+  - Customer registration numbers link to the vehicle workspace.
+  - The Platform customer record links to the customer's vehicles, using a new customer filter in the Vehicle Directory.
+- **Customer roles** are unchanged.
+
+### WC-04 GPS diagnostics history (WC-D03)
+
+- **Default view.** The diagnostics tab opens on the retained communication history; no capture is needed.
+  - Filters: period, record type and direction.
+  - Views: Summary, HEX, ASCII and decoded.
+  - Paging to older records, and CSV and JSON export.
+  - Availability indicators: raw packets for 72 hours, connection and error events for 30 days, and automatic deletion off.
+- **Live capture.** Start Capture remains available below the history.
+- **Provider contract.** Providers gain an optional `history` capability. A provider without it reports history as unsupported.
+- **Retention policy.** `gps-diagnostics-retention.js` holds 72-hour, 30-day and 7-day windows.
+  - Overrides are bounded. Invalid values fall back to the defaults and are reported.
+  - Enforcement is disabled.
+  - Raw logging is reported as disabled and is never switched on.
+- **Privacy.** History covers only the current installation, so a tracker's earlier owner stays private. Identifiers are masked and scrubbed. The first page of each view and every export are audited.
+- **Synthetic data only.** The mock provider generates deterministic history with silent periods and CRC errors. No real raw logging was enabled and Traccar was not changed.
