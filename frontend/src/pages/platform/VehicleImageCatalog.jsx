@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { platformApi } from "../../services/api";
 import { Button, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import { VEHICLE_ICONS, vehicleIconSvg } from "../../components/vehicle-icon-catalog";
+import { vehicleIllustrationSvg } from "../../components/vehicle-illustrations";
 
 // IMG-CATALOG-01 / PO Decision 8: provenance and licensing records for vehicle imagery. Vehicles without an
 // authorized upload show their category illustration. Records only: nothing is fetched or scraped, and the
@@ -80,7 +81,9 @@ export default function VehicleImageCatalog() {
       <thead><tr className="text-muted"><th className="p-2">Image</th><th className="p-2">Kind</th><th className="p-2">Source and licence</th><th className="p-2">Acquired</th><th className="p-2">Status</th><th className="p-2"><span className="sr-only">Actions</span></th></tr></thead>
       <tbody>{state.rows.map(row => <tr key={row.id} className="border-t border-line" data-catalog-entry={row.id}>
         <td className="p-2"><span className="flex items-center gap-2">
-          {row.kind === "category_illustration" && <span aria-hidden="true" className="inline-grid size-8 place-items-center rounded-md bg-accent-soft text-accent" dangerouslySetInnerHTML={{ __html: vehicleIconSvg(row.category, 22) }} />}
+          {row.kind === "category_illustration" && <span className="flex items-center gap-1" data-catalog-art={row.category}>
+            <span aria-hidden="true" className="block w-16" dangerouslySetInnerHTML={{ __html: vehicleIllustrationSvg(row.category) }} />
+            <span aria-hidden="true" className="inline-grid size-7 place-items-center rounded-full bg-accent-soft text-accent" dangerouslySetInnerHTML={{ __html: vehicleIconSvg(row.category, 18) }} /></span>}
           <span className="grid"><b className="font-semibold">{row.title}</b><span className="text-muted">{[VEHICLE_ICONS[row.category]?.label, row.make, row.model].filter(Boolean).join(" · ")}</span></span></span></td>
         <td className="p-2">{kindLabel(row.kind)}</td>
         <td className="p-2"><span className="grid"><span>{row.author}</span><span className="text-muted">{row.licenceUrl ? <a className="text-accent" href={row.licenceUrl} target="_blank" rel="noreferrer noopener">{row.licence}</a> : row.licence}</span></span></td>

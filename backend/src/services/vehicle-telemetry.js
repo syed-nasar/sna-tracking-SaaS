@@ -39,4 +39,16 @@ function scopedLatestPositions(positions, vehicles, now = Date.now()) {
   return latest;
 }
 
-module.exports = {providerTime,validProviderFix,trackerContact,scopedLatestPositions};
+// WC-12: the telemetry fields operator views may show. Booleans and finite numbers only; anything else is dropped.
+const TELEMETRY_FIELDS = {rssi:"number",batteryLevel:"number",battery:"number",power:"number",charge:"boolean",ignition:"boolean",sat:"number",motion:"boolean"};
+function telemetryAttributes(attributes) {
+  const result = {};
+  if (!attributes || typeof attributes !== "object") return result;
+  for (const [key, type] of Object.entries(TELEMETRY_FIELDS)) {
+    const value = attributes[key];
+    if (type === "boolean" ? typeof value === "boolean" : Number.isFinite(value)) result[key] = value;
+  }
+  return result;
+}
+
+module.exports = {providerTime,validProviderFix,trackerContact,scopedLatestPositions,telemetryAttributes};

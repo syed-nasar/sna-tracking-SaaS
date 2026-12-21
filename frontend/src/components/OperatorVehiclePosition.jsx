@@ -4,6 +4,7 @@ import L from "leaflet";
 import { EnterpriseTileLayer } from "./EnterpriseMap";
 import { RefreshButton, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
+import VehicleTelemetryFacts from "./VehicleTelemetryFacts";
 
 // PO Decision 4 tracking access: the latest valid position of a customer vehicle, read-only. The server
 // records every view under the operator's identity.
@@ -44,6 +45,9 @@ export default function OperatorVehiclePosition({ client, base, vehicleId }) {
         <span>Position time: {formatTimestamp(position.fixTime)}</span>
         {position.speedKmh != null && <span>Speed: {position.speedKmh} km/h</span>}
       </div>
+      {/* WC-12: whitelisted tracker telemetry; connectivity is inferred only from the position age. */}
+      <VehicleTelemetryFacts className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3" omit={["speed"]}
+        vehicle={{ installed: true, gpsStatus: live ? "online" : undefined, position }} now={current.receivedAt} />
       <div className="relative isolate z-0 h-72 overflow-hidden rounded-lg border border-line">
         <MapContainer key={`${position.latitude},${position.longitude}`} center={[position.latitude, position.longitude]} zoom={15}
           className="h-full w-full" aria-label="Vehicle location map">
