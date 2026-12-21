@@ -27,7 +27,8 @@ export const resellerGroups = [
       details: [{ path: detailPaths.resellerVehicle, title: "Vehicle Workspace" }] },
     { to: "/reseller/inventory", label: "GPS Inventory", icon: Cpu },
     { to: "/reseller/sims", label: "SIM Cards", icon: Signal, operator: true },
-    { to: "/reseller/imports", label: "Data Import", icon: FileUp },
+    // WC-15 D-23: operator page with its own route in App.jsx (DataImport), not a ResellerWorkspace section.
+    { to: "/reseller/imports", label: "Data Import", icon: FileUp, operator: true },
   ] },
   { name: "Account", items: [
     { to: "/reseller/settings", label: "Settings & Branding", icon: Palette },

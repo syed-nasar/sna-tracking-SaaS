@@ -124,7 +124,7 @@ function FuelPurchases({ canWrite }) {
         <div className="flex flex-wrap items-end gap-2"><Button type="submit">Apply Filters</Button>
           <Button type="button" disabled={exportBusy||!result} onClick={download}>Export CSV</Button></div>
       </form>
-      <p className="text-sm text-muted">Fill dates use the Asia/Karachi calendar.</p>
+      <p className="text-sm text-muted">Fill dates use the PKT calendar.</p>
     </section>
     {editor && <form className={panel} onSubmit={save} aria-label="Fuel purchase form">
       <h2 className="font-semibold">{editor.id?"Correct Fuel Purchase":"Record Fuel Purchase"}</h2>

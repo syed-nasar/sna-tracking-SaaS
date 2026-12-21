@@ -1,5 +1,6 @@
 export const APPLICATION_TIME_ZONE = "Asia/Karachi";
-export const APPLICATION_TIME_LABEL = "GMT+5";
+// WC-15 (owner direction, 22 December 2026): the application labels Pakistan time "PKT"; emails and exports use "PKT (GMT+5)".
+export const APPLICATION_TIME_LABEL = "PKT";
 
 const calendar = new Intl.DateTimeFormat("en-CA", {
   timeZone: APPLICATION_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",

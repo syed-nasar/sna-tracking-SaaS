@@ -1,4 +1,4 @@
-import { APPLICATION_TIME_ZONE } from "../services/application-time.js";
+import { APPLICATION_TIME_LABEL, APPLICATION_TIME_ZONE } from "../services/application-time.js";
 
 const statuses = {
   lifecycle: {
@@ -84,10 +84,12 @@ export function formatTimestamp(value, { timeZone = APPLICATION_TIME_ZONE, local
   if (!(value instanceof Date) && typeof value !== "string" && typeof value !== "number") return "Unavailable";
   const instant = new Date(value);
   if (!Number.isFinite(+instant)) return "Unavailable";
-  return new Intl.DateTimeFormat(locale, {
+  const parts = new Intl.DateTimeFormat(locale, {
     timeZone, year: "numeric", month: "short", day: "numeric", hour: seconds ? "2-digit" : "numeric",
     minute: "2-digit", second: seconds ? "2-digit" : undefined, timeZoneName: "short",
-  }).format(instant);
+  }).formatToParts(instant);
+  // Pakistan time is labelled PKT in the application (WC-15); other zones keep their standard name.
+  return parts.map(({ type, value: part }) => type === "timeZoneName" && timeZone === APPLICATION_TIME_ZONE ? APPLICATION_TIME_LABEL : part).join("");
 }
 
 export function paginationDetails({ offset = 0, limit, total, hasMore, returned }) {
@@ -99,4 +101,15 @@ export function paginationDetails({ offset = 0, limit, total, hasMore, returned 
     counted, page, pages, start: rows > 0 ? offset + 1 : null, end: rows > 0 ? offset + rows : null,
     canPrevious: offset > 0, canNext: counted ? offset + limit < total : Boolean(hasMore),
   };
+}
+
+// WC-15 (D-09): service uptime in words ("Up 3 days 4 h"); a missing or invalid value reads "Not reported".
+export function formatUptime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "Not reported";
+  const total = Math.floor(seconds);
+  const days = Math.floor(total / 86400), hours = Math.floor((total % 86400) / 3600), minutes = Math.floor((total % 3600) / 60);
+  if (days) return `Up ${days} ${days === 1 ? "day" : "days"}${hours ? ` ${hours} h` : ""}`;
+  if (hours) return `Up ${hours} h${minutes ? ` ${minutes} min` : ""}`;
+  if (minutes) return `Up ${minutes} min`;
+  return "Up less than a minute";
 }

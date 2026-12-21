@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import { resellerGroups } from "../components/workspace-navigation";
 import { BackLink, Button, ConfirmDialog, PageHeader, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
@@ -21,7 +21,7 @@ import { OperatorInstallationHistory, OperatorVehicleActivity, OperatorVehicleCo
 // stay with the reseller's customer onboarding.
 const CONFIG = {
   platform: { client: platformApi, api: "/platform/vehicles", path: id => `/platform/vehicles/${id}/actions`, back: "/platform/vehicles", backLabel: "Back to Vehicle Directory", gps: true, edit: true,
-    customer: id => `/platform/customers/${id}`, subscriptions: () => "/platform/billing?tab=tracking" },
+    customer: id => `/platform/customers/${id}`, subscriptions: id => `/platform/billing?tab=tracking&tenantId=${encodeURIComponent(id)}` },
   reseller: { client: resellerApi, api: "/reseller/vehicles", path: id => `/reseller/vehicles/${id}`, back: "/reseller/vehicles", backLabel: "Back to Customer Vehicles", gps: true, edit: true, add: true, fleet: true,
     customer: id => `/reseller/customers/${id}`, subscriptions: id => `/reseller/customers/${id}` },
 };
@@ -107,7 +107,14 @@ function WorkspaceTabs({ section, onChange }) {
   </div>;
 }
 
+// WC-15 entity navigation: links carry their origin so the target can offer "Back to <origin>" (design system section 13).
+function originBack(location, fallback, fallbackLabel) {
+  const from = location.state?.from;
+  return from?.to && from?.label ? [from.to, `Back to ${from.label}`] : [fallback, fallbackLabel];
+}
+
 function VehicleActions({ config, id }) {
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requested = params.get("section");
   const section = SECTIONS.some(([key]) => key === requested) ? requested : "overview";
@@ -139,11 +146,36 @@ function VehicleActions({ config, id }) {
       setEditing({ busy: false, error: error.response?.data?.message || "The vehicle could not be updated." });
     }
   }
-  if (!state) return <StateNotice loading>Loading vehicle</StateNotice>;
-  if (state.error) return <StateNotice error>{state.error}</StateNotice>;
+  const [backTo, backLabel] = originBack(location, config.back, config.backLabel);
+  const back = <BackLink to={backTo}>{backLabel}</BackLink>;
+  if (!state) return <>{back}<StateNotice loading>Loading vehicle</StateNotice></>;
+  if (state.error) return <>{back}<StateNotice error>{state.error}</StateNotice></>;
+  const here = { to: location.pathname + location.search, label: state.name };
+  const statusText = state.archived ? "Archived" : state.status === "inactive" ? "Inactive" : "Active";
   return <div className="grid gap-4">
-    <p className="text-sm text-muted break-words">{state.customer.name} · {state.customer.customerType === "personal" ? "Personal customer" : "Business customer"}
-      {state.registrationNumber ? ` · ${state.registrationNumber}` : ""}</p>
+    {back}
+    {/* WC-15 (D-11): the vehicle's own identity leads; its customer is one click away and can return here. */}
+    <header className="wc15-entity-header">
+      <div className="min-w-0">
+        <p className="wc15-eyebrow">Vehicle Workspace</p>
+        <h1 className="wc15-entity-title">{state.name}</h1>
+        <p className="wc15-entity-meta">
+          {state.registrationNumber && <span className="wc15-plate">{state.registrationNumber}</span>}
+          {[state.make, state.model].filter(Boolean).join(" ") && <span>{[state.make, state.model].filter(Boolean).join(" ")}</span>}
+          <StatusBadge tone={state.archived ? "neutral" : state.status === "inactive" ? "caution" : "positive"}>{statusText}</StatusBadge>
+        </p>
+        <p className="wc15-entity-meta">
+          <span className="text-muted">Customer</span>
+          <Link className="wc15-entity-link" to={config.customer(state.customer.id)} state={{ from: here }}>{state.customer.name}</Link>
+          <span className="text-muted">{state.customer.customerType === "personal" ? "Personal customer" : "Business customer"}</span>
+          <Link className="wc15-entity-link" to={config.subscriptions(state.customer.id)} state={{ from: here }}>Tracking Subscriptions</Link>
+        </p>
+      </div>
+      {config.edit && !state.archived && <div className="wc15-page-actions">
+        <Button variant="danger" onClick={() => setArchiving({ busy: false })}>Archive Vehicle</Button>
+        <Button variant="primary" onClick={() => { setSaved(false); setEditing({ busy: false, error: null }); }}>Edit Vehicle</Button>
+      </div>}
+    </header>
     <WorkspaceTabs section={section} onChange={choose} />
     <div id={`vehicle-panel-${section}`} role="tabpanel" aria-labelledby={`vehicle-tab-${section}`} className="grid gap-4">
     {section === "overview" && <>
@@ -151,18 +183,12 @@ function VehicleActions({ config, id }) {
     <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Vehicle details">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Vehicle Details</h2>
-        {config.edit && !state.archived && <span className="flex flex-wrap gap-2"><Button onClick={() => { setSaved(false); setEditing({ busy: false, error: null }); }}>Edit Vehicle</Button>
-          <Button variant="danger" onClick={() => setArchiving({ busy: false })}>Archive Vehicle</Button></span>}
       </div>
       <dl className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
         {[["Name", state.name], ["Registration", state.registrationNumber], ["Make and model", [state.make, state.model].filter(Boolean).join(" ")],
           ["Status", state.archived ? "Archived" : state.status === "inactive" ? "Inactive" : "Active"]].map(([label, value]) =>
           <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="break-words font-medium">{value || "Not recorded"}</dd></div>)}
       </dl>
-      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <Link className="text-accent" to={config.customer(state.customer.id)}>Customer: {state.customer.name}</Link>
-        <Link className="text-accent" to={config.subscriptions(state.customer.id)}>Tracking subscriptions</Link>
-      </p>
       {saved && <p role="status" className="text-positive">Vehicle details saved.</p>}
       {editing && <OperatorVehicleDialog vehicle={state} busy={editing.busy} error={editing.error} onSubmit={save} onClose={() => setEditing(null)} />}
       {archiving?.error && <p role="alert" className="text-sm text-negative">{archiving.error}</p>}
@@ -201,11 +227,9 @@ export default function OperatorVehicles({ kind }) {
   const { session } = useAuth();
   const config = CONFIG[kind];
   const content = <main className="mx-auto grid max-w-6xl gap-4 p-4 sm:p-6">
-    {id && <BackLink to={config.back}>{config.backLabel}</BackLink>}
-    <PageHeader title={id ? "Vehicle Workspace" : "Customer Vehicles"}
-      description={id ? "Manage this customer vehicle's details, photo, tracker, SIM, tracking history, alerts, sharing, security and diagnostics. Every action is recorded under your name."
-        : config.add ? "Choose a customer vehicle to manage, or open a customer to add a vehicle."
-        : "Choose a customer vehicle to manage."} />
+    {!id && <PageHeader title="Customer Vehicles"
+      description={config.add ? "Choose a customer vehicle to manage, or open a customer to add a vehicle."
+        : "Choose a customer vehicle to manage."} />}
     {id ? <VehicleActions key={id} config={config} id={id} /> : <VehicleList config={config} />}
   </main>;
   if (kind === "platform") return content;

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { Panel, SectionHeading } from "./EnterpriseUi";
 import { formatElapsedMinutes, formatTimestamp } from "./design-system-format";
-import { APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../services/application-time";
+import { APPLICATION_TIME_LABEL, APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../services/application-time";
 import { tenantApi } from "../services/api";
 import { UtilizationHeadline } from "./OperationalUtilization";
 
@@ -98,7 +98,7 @@ export default function DailyOperations({vehicles,vehicleListReady,personal}) {
   return <Panel className="min-w-0 space-y-4" aria-label="Daily operations">
     <div>
       <SectionHeading>{personal ? "Daily Activity" : "Daily Fleet Activity"}</SectionHeading>
-      <p className="text-sm text-muted"><time dateTime={day}>{day}</time> · {APPLICATION_TIME_ZONE}</p>
+      <p className="text-sm text-muted"><time dateTime={day}>{new Date(day+"T00:00:00Z").toLocaleDateString("en-GB",{timeZone:"UTC",day:"numeric",month:"short",year:"numeric"})}</time> · {APPLICATION_TIME_LABEL}</p>
     </div>
     <div className="grid gap-5 lg:grid-cols-2">
       <TripSnapshot day={day} vehicles={vehicles} ready={vehicleListReady} />

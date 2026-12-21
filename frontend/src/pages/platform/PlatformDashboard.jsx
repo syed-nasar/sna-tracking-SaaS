@@ -1,17 +1,14 @@
-import { Activity, ArrowUpRight, BarChart3, Building2, CalendarDays, ClipboardList, Cpu, History, Layers3, Radio, RefreshCw, ShieldAlert, Truck, Unplug, Users } from "lucide-react";
+import { Activity, ArrowUpRight, BarChart3, Building2, CalendarDays, CircleCheck, ClipboardList, Cpu, History, Layers3, Radio, ShieldAlert, Truck, Unplug, Users } from "lucide-react";
 import { Link } from "react-router-dom";
 import { AnalyticsPanel, CountColumns, CountDonut, CountStack, CoverageRing } from "../../components/AnalyticsCharts";
 import { countDistribution } from "../../components/analytics-data";
-import { MetricCard, PageHeader, StateNotice } from "../../components/WorkspaceUi";
+import { MetricCard, PageHeader, RefreshButton, StateNotice } from "../../components/WorkspaceUi";
+import BrandIllustration from "../../components/BrandIllustration";
 import { kpiLabel } from "../../components/design-system-format";
 import ConnectivitySummary from "./connectivity/ConnectivitySummary";
 import { useConnectivityGet } from "./connectivity/connectivity-data";
 import { BillingReport } from "../billing/BillingOverview";
 import { date,usePlatformRead } from "./platform-operations-data";
-import customerArt from "../../assets/enterprise/customers.webp?no-inline";
-import vehicleArt from "../../assets/enterprise/vehicle.webp?no-inline";
-import trackerArt from "../../assets/enterprise/gps-tracker.webp?no-inline";
-import resellerArt from "../../assets/enterprise/reseller-building.webp?no-inline";
 import networkArt from "../../assets/enterprise/fleet-network.webp?no-inline";
 
 const paths = {
@@ -39,10 +36,11 @@ const provisioningStates = [
   ["legacy","Unverified Legacy Mapping","neutral"],
 ];
 const primary = [
-  ["customers","total",Users,"accent","active","Active",customerArt],
-  ["vehicles","total",Truck,"info","active","Active",vehicleArt],
-  ["gps","total",Cpu,"special","installed","Installed",trackerArt],
-  ["resellers","active",Building2,"positive","total","Total",resellerArt],
+  // WC-15: original SNA Fleet illustrations replace the photographic KPI artwork.
+  ["customers","total",Users,"accent","active","Active",<BrandIllustration subject="customers"/>],
+  ["vehicles","total",Truck,"info","active","Active",<BrandIllustration subject="vehicle"/>],
+  ["gps","total",Cpu,"special","installed","Installed",<BrandIllustration subject="tracker"/>],
+  ["resellers","active",Building2,"positive","total","Total",<BrandIllustration subject="resellers"/>],
 ];
 const number = new Intl.NumberFormat();
 const metric = value => Number.isSafeInteger(value) && value>=0 ? number.format(value) : null;
@@ -130,6 +128,24 @@ function Analysis({ data, connectivity }) {
   </div>;
 }
 
+function NeedsAttention({ data, connectivity }) {
+  const sim = connectivity?.data;
+  const items = [
+    ["Failed provisioning requests", data.provisioning?.counts?.failed, href("provisioning","failed")],
+    ["Provisioning conflicts to review", data.provisioning?.counts?.conflict, href("provisioning","conflict")],
+    ["Faulty GPS devices", data.gps?.faulty, href("gps","faulty")],
+    ["SIM cards expired", sim?.expired, "/platform/connectivity"],
+    ["SIM cards expiring soon", sim?.expiringSoon, "/platform/connectivity"],
+    ["Suspended customers", data.customers?.suspended, href("customers","suspended")],
+    ["Suspended resellers", data.resellers?.suspended, href("resellers","suspended")],
+  ].filter(([,count])=>Number.isSafeInteger(count)&&count>0);
+  return <AnalyticsPanel title="Needs Attention" icon={ShieldAlert} className="wc15-attention">
+    {items.length ? <ul className="wc15-attention-list">
+      {items.map(([label,count,to])=><li key={label}><Link to={to}><b>{number.format(count)}</b><span>{label}</span><ArrowUpRight size={14} aria-hidden="true"/></Link></li>)}
+    </ul> : <p className="wc15-attention-clear"><CircleCheck size={16} aria-hidden="true"/> Nothing needs attention right now.</p>}
+  </AnalyticsPanel>;
+}
+
 const destinations=[
   [ClipboardList,"Operations Center","/platform/operations"],
   [Activity,"System Health","/platform/health"],
@@ -150,14 +166,12 @@ export default function PlatformDashboard() {
           <CalendarDays size={16} aria-hidden="true"/>
           <div><span>Summary Generated</span><time dateTime={result.data.generatedAt}>{date(result.data.generatedAt)}</time></div>
         </div>}
-        <button type="button" className="ds-button dashboard-refresh" onClick={result.refresh} disabled={result.loading}>
-          <RefreshCw size={20} aria-hidden="true"/> Refresh Summary
-        </button>
+        <RefreshButton compact busy={result.loading} onRefresh={result.refresh}>Refresh Summary</RefreshButton>
       </div>
     </PageHeader>
     </div>
     {result.error && <StateNotice error>{result.error}</StateNotice>}
-    <div className="analysis-primary-grid">
+    <div className="analysis-primary-grid wc15-metrics">
       {primary.map(([domain,key,icon,tone,support,suffix,artwork])=>{
         const count=metric(result.data?.[domain]?.[support]);
         return <MetricCard key={domain} variant="primary" icon={icon} tone={tone} artwork={artwork} to={href(domain,key)}
@@ -165,6 +179,7 @@ export default function PlatformDashboard() {
           description={count===null?undefined:`${suffix}: ${count}`}/>;
       })}
     </div>
+    {result.data && <NeedsAttention data={result.data} connectivity={connectivity}/>}
     {result.data && <Analysis data={result.data} connectivity={connectivity}/>}
     {!result.data && <div className="analysis-service-grid">
       <ConnectivitySummary {...connectivity} compact />

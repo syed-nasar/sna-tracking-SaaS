@@ -29,7 +29,9 @@ export function MetricCard({ title, value, description, icon: Icon, busy, tone =
   const Component = to ? Link : "div";
   return <Component {...(to ? { to } : {})} aria-busy={busy || undefined}
     className={`ds-panel ds-metric block h-full ${to ? "hover:border-accent-line hover:bg-field" : ""}`} data-variant={variant} data-tone={tone}>
-    {artwork && <img className="ds-metric-artwork" src={artwork} alt="" draggable={false}/>}
+    {artwork && (typeof artwork === "string"
+      ? <img className="ds-metric-artwork" src={artwork} alt="" draggable={false}/>
+      : <span className="ds-metric-artwork ds-metric-artwork-svg" aria-hidden="true">{artwork}</span>)}
     <div className="ds-metric-head flex items-center justify-between gap-3">
       <p className="text-sm font-medium text-muted">{title}</p>
       {Icon && <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tones[tone] ?? tones.neutral}`}>
@@ -119,7 +121,14 @@ export function Button({ variant = "secondary", type = "button", className = "",
   return <button {...props} type={type} data-variant={variant} className={`ds-button ${className}`} />;
 }
 
-export function RefreshButton({ busy, onRefresh, children = "Refresh", variant = "primary" }) {
+// WC-15: `compact` renders the design-system form (secondary icon action; the label stays available to assistive
+// technology and as a tooltip). The primary default remains for screens not yet redesigned.
+export function RefreshButton({ busy, onRefresh, children = "Refresh", variant = "primary", compact = false }) {
+  if (compact) return <Button className="ds-refresh wc15-refresh" variant="secondary" disabled={busy} title={typeof children === "string" ? children : undefined}
+    aria-busy={busy || undefined} onClick={onRefresh}>
+    <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
+    <span className="sr-only">{children}</span>
+  </Button>;
   return <Button className={variant === "primary" ? "dashboard-refresh ds-refresh" : "ds-refresh"} variant={variant} disabled={busy}
     aria-busy={busy || undefined} onClick={onRefresh}>
     <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />

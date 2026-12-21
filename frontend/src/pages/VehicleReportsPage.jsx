@@ -143,7 +143,7 @@ function Overview({result}) {
     </div>
     {trend.length>0&&<section className={panel}>
       <h2 className="font-semibold">Daily GPS distance and trip count</h2>
-      <p className="text-sm text-muted">Trips are grouped by their start date in {timezone}.</p>
+      <p className="text-sm text-muted">Trips are grouped by their start date in PKT.</p>
       <ul className="mt-3 grid gap-2">
         {trend.map(d=><li key={d.day} className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 text-sm sm:grid-cols-[7rem_minmax(0,1fr)_13rem]">
           <span>{d.day}</span>
@@ -540,12 +540,12 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       {draft.vehicles.length>0&&<div className="flex items-center gap-2 text-sm text-muted">
         <span>{draft.vehicles.length} selected</span><button type="button" className="control" onClick={()=>update("vehicles",[])}>Clear Selection</button>
       </div>}
-      <p className="text-sm text-muted">Select up to 10 vehicles. Leaving the selection empty includes all vehicles when the fleet fits that limit. Dates use {timezone}.</p>
+      <p className="text-sm text-muted">Select up to 10 vehicles. Leaving the selection empty includes all vehicles when the fleet fits that limit. Dates use PKT.</p>
       {vehicles?.more&&<p className="text-sm text-caution">Showing the first 100 matches. Search by name or registration to narrow the list.</p>}
       {vehicleError&&<p role="alert">{vehicleError}</p>}
       {!vehicles&&!vehicleError&&<StateNotice loading>Loading vehicles…</StateNotice>}
       </>}
-      {vehicleId && <p className="text-sm text-muted">Dates use {timezone}.</p>}
+      {vehicleId && <p className="text-sm text-muted">Dates use PKT.</p>}
       <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button>
         <RefreshButton busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
           onRefresh={()=>setRevision(v=>v+1)} /></div>

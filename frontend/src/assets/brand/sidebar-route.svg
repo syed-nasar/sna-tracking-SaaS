@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" fill="none">
+  <!-- WC-15: original SNA Fleet sidebar artwork (replaces the photographic truck). Navy planes, one brand-blue route. -->
+  <path d="M-6 104 C 40 86, 78 112, 122 96 S 196 72, 248 84" stroke="#0198FB" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+  <path d="M-6 112 C 44 98, 82 120, 128 106 S 200 86, 248 94" stroke="#0198FB" stroke-width="1" stroke-linecap="round" opacity=".25"/>
+  <g opacity=".95">
+    <path d="M52 58 h96 l8 7 v22 h-112 v-22 z" fill="#1B2A3D"/>
+    <path d="M56 62 h88 v5 h-88 z" fill="#22344B"/>
+    <path d="M160 64 h30 l18 15 v8 h-48 z" fill="#1B2A3D"/>
+    <path d="M165 68 h21 l10 9 h-31 z" fill="#243A54"/>
+    <circle cx="74" cy="90" r="8" fill="#0B1520"/><circle cx="74" cy="90" r="3.2" fill="#1B3A5C"/>
+    <circle cx="126" cy="90" r="8" fill="#0B1520"/><circle cx="126" cy="90" r="3.2" fill="#1B3A5C"/>
+    <circle cx="186" cy="90" r="8" fill="#0B1520"/><circle cx="186" cy="90" r="3.2" fill="#1B3A5C"/>
+    <path d="M196 72 l8 -5 l8 5 v9 l-8 5 l-8 -5 z" fill="#0198FB" opacity=".85"/>
+  </g>
+</svg>

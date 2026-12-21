@@ -318,7 +318,8 @@ function BrandContrast({ color }) {
 export default function ResellerWorkspace({platform=false,onboard=false}){
   const {session}=useAuth();
   const {id}=useParams();
-  const {pathname,hash}=useLocation();
+  const {pathname,hash,state:navigationState}=useLocation();
+  const origin=navigationState?.from;
   const [params,setParams]=useSearchParams();
   const sections=[["overview","Overview"],["administrators","Administrators"],["customers","Customers"],
     ["inventory","GPS Inventory"],["branding","Branding"],["domains","Domains"],["activity","Activity"]];
@@ -348,6 +349,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const [lifecycleDialog,setLifecycleDialog]=useState(false);
   const [resend,setResend]=useState(false);
   const [registering,setRegistering]=useState(false);
+  const [creatingReseller,setCreatingReseller]=useState(false);
   function filterBy(key,value){
     const next=new URLSearchParams(params);
     if (key!=="offset") next.delete("offset");
@@ -378,12 +380,13 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const data=main?.data;
   const content=<main className={platform?"mx-auto grid max-w-6xl gap-4 p-4 sm:p-6":
     `reseller-page mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6 ${detailUrl&&!settings?"reseller-dashboard-page":""}`}>
-    {(customer||(detailUrl&&(platform||settings)))&&<BackLink to={platform?"/platform/resellers":customer?"/reseller/customers":"/reseller/dashboard"}>
-      {platform?"Back to Reseller Directory":customer?"Back to Customer Directory":"Back to Reseller Dashboard"}
+    {(customer||(detailUrl&&(platform||settings)))&&<BackLink to={customer&&origin?.to?origin.to:platform?"/platform/resellers":customer?"/reseller/customers":"/reseller/dashboard"}>
+      {customer&&origin?.label?`Back to ${origin.label}`:platform?"Back to Reseller Directory":customer?"Back to Customer Directory":"Back to Reseller Dashboard"}
     </BackLink>}
     <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller Details":"Reseller Dashboard"}
       description={list?"Manage reseller organizations and administrator access.":customers?"Search and manage customers assigned to your organization.":customer?"Review the customer account and administrator invitation.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":platform?"Review reseller settings, administrators, and inventory.":"Monitor customer accounts and GPS stock across your workspace."}>
-      {resourceUrl && <RefreshButton variant={list || customers ? "secondary" : "primary"} busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
+      {resourceUrl && <RefreshButton compact={list} variant={list || customers ? "secondary" : "primary"} busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
+      {list && <Button variant="primary" disabled={busy} onClick={()=>setCreatingReseller(true)}>Add Reseller</Button>}
       {customers && <Link to="/reseller/customers/new" className="ds-button" data-variant="primary">Create Customer</Link>}
       {inventory && <Button variant="primary" disabled={busy} onClick={()=>setRegistering(true)}>Register GPS Device</Button>}
     </PageHeader>
@@ -392,9 +395,29 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     {manual?.path===pathname&&<ManualInvitation key={manual.invitation.id} invitation={manual.invitation} platform={platform}/>}
     {main?.error&&<StateNotice error onRetry={()=>setVersion(value=>value+1)}>{main.error}</StateNotice>}
     {!main&&resourceUrl&&<StateNotice loading>Loading…</StateNotice>}
-    {list&&<Form title="Create reseller" description="Register a reseller organization and its first administrator." fields={[["slug","Reseller slug"],...orgFields,["admin_name","Administrator name"],["admin_email","Administrator email"]]}
-      disabled={busy} label="Create reseller" variant="primary" submit={({admin_name,admin_email,...org})=>operate(async()=>
-        (await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data,null,"Reseller created successfully.")} />}
+    {list&&creatingReseller&&<Modal labelId="add-reseller-title" descriptionId="add-reseller-description" busy={busy} onClose={()=>setCreatingReseller(false)}>
+      <form className="grid gap-4 p-5" onSubmit={async event=>{
+        event.preventDefault();
+        const {admin_name,admin_email,...org}=Object.fromEntries(new FormData(event.currentTarget));
+        const saved=await operate(async()=>(await client.post(base,{...org,administrator:{full_name:admin_name,email:admin_email}})).data,
+          null,"Reseller created successfully.");
+        if(saved)setCreatingReseller(false);
+      }}>
+        <div><h2 id="add-reseller-title" className="text-lg font-semibold">Add Reseller</h2>
+          <p id="add-reseller-description" className="text-sm text-muted">Register the reseller organization and invite its first administrator.</p></div>
+        {error&&<p role="alert" className="text-sm text-negative">{error}</p>}
+        <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-sm font-semibold">Organization</legend>
+          {[["slug","Reseller Slug"],["legal_name","Legal Name"],["display_name","Display Name"],["contact_email","Contact Email"],["contact_phone","Contact Phone"]].map(([key,name])=>
+            <label key={key} className="grid gap-1 text-sm">{name}<input name={key} className={field} maxLength={500} disabled={busy}/></label>)}
+        </fieldset>
+        <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-sm font-semibold">First Administrator</legend>
+          <label className="grid gap-1 text-sm">Full Name<input name="admin_name" className={field} maxLength={500} disabled={busy}/></label>
+          <label className="grid gap-1 text-sm">Email<input name="admin_email" type="email" className={field} maxLength={500} disabled={busy}/></label>
+        </fieldset>
+        <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} onClick={()=>setCreatingReseller(false)}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy} aria-busy={busy||undefined}>Add Reseller</Button></div>
+      </form>
+    </Modal>}
     {list&&<Panel className="ds-results-stack">
       <FilterBar as="form" role="search" onSubmit={e=>{e.preventDefault();setQuery(search);setOffset(0);}}>
         <label className="grid min-w-0 grow gap-1 text-sm">Search<input className="field-control" value={search} onChange={e=>setSearch(e.target.value)} /></label>

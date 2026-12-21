@@ -4,6 +4,9 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../context/auth-context";
 import { useBrand } from "../context/brand";
 import BrandMark from "./BrandMark";
+import snaLogoDark from "./auth/sna-logo-dark.png";
+import snaMarkDark from "../assets/brand/sna-mark-dark.png";
+import "./wc15-foundation.css";
 import NotificationBell from "./NotificationBell";
 import ThemeSelector from "./ThemeSelector";
 import HeaderDisclosure from "./HeaderDisclosure";
@@ -128,7 +131,9 @@ export default function AppShell({ children, title, workspace, workspaceLabel, e
   const identity = profile?.fullName || profile?.full_name || (platform ? "Platform Administrator" : "Account");
   const role = platform ? "Platform Administrator" : reseller ? "Reseller Administrator" : roleLabels[profile?.role];
   const brandName = identityBrand?.display_name || "SNA Fleet";
-  const brand = (compact, mobile = false) => (
+  // WC-15: without a reseller brand the shell carries the approved SNA Technologies logo (full lock-up, or the
+  // compact mark when collapsed). A reseller brand keeps its existing white-label rendering unchanged.
+  const brand = (compact, mobile = false) => identityBrand ? (
     <Link to={home} onClick={mobile ? closeDrawer : undefined}
       className={`flex min-w-0 items-center gap-2.5 ${compact ? "justify-center" : ""}`} aria-label={`${brandName} Home`}>
       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-action"><BrandMark brand={identityBrand} size={18} /></span>
@@ -136,6 +141,15 @@ export default function AppShell({ children, title, workspace, workspaceLabel, e
         <span title={brandName} className="workspace-brand-name block truncate text-sm font-semibold tracking-tight">{brandName}</span>
         <span title={platform?"Fleet Management":workspace} className="block truncate text-xs text-muted">{platform?"Fleet Management":workspace}</span>
       </span>}
+    </Link>
+  ) : (
+    <Link to={home} onClick={mobile ? closeDrawer : undefined}
+      className={`flex min-w-0 items-center ${compact ? "justify-center" : ""}`} aria-label="SNA Fleet Home">
+      {compact ? <img className="sna-brand-mark" src={snaMarkDark} alt="" />
+        : <span className="sna-brand-lockup">
+          <img className="sna-brand-logo" src={snaLogoDark} alt="SNA Technologies" />
+          <span className="sna-brand-product"><strong>SNA Fleet</strong><span>Fleet Intelligence</span></span>
+        </span>}
     </Link>
   );
 

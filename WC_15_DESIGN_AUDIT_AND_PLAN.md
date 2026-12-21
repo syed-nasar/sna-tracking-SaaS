@@ -451,3 +451,76 @@ Next: Phase 3, the seven representative screens:
 7. Personal Customer dashboard.
 
 Each will be delivered with the shared shell (logo, navy sidebar, PKT, Refresh hierarchy, entity links) and with before/after captures in Light and Dark at 1440 and 390 px. The phase then **stops for owner approval**.
+
+## 10. Phase 3: seven representative screens (22 December 2026)
+
+Status: **Implemented and Tested; Awaiting owner review.** This is not owner acceptance. Per the owner's instruction, the design is **not** rolled out beyond these screens until the owner approves them.
+
+### 10.1 Scope boundary
+
+- **Page-level redesign** is limited to the seven screens below and the D-23 fix.
+- **App-wide by nature:** a few shared foundation pieces show on every screen. Redesigning only seven pages cannot avoid this:
+  - the shell brand lock-up (approved logo, "SNA Fleet · Fleet Intelligence") and the navy sidebar. White-label reseller workspaces are excluded by the selector and keep their own branding;
+  - the action colour #0067C5 and accent tokens (`frontend/src/components/wc15-foundation.css`);
+  - the favicon and app icons (`/brand/sna-icon-*.png`, fixing D-24). The old files are kept, not deleted;
+  - the PKT label from the shared formatter. Storage, APIs and the backend email label "PKT (GMT+5)" are unchanged.
+- **Opt-in components:** the compact Refresh (`RefreshButton compact`) and SVG tile artwork are used only on the redesigned screens. Other screens keep their current primary Refresh until the rollout.
+
+### 10.2 Screens
+
+| # | Screen | Changes |
+|---|---|---|
+| 1 | Platform dashboard | Faceted tile illustrations replace the photographic art; calm brand tiles; compact Refresh beside the freshness stamp; new **Needs Attention** panel (failed or conflicting provisioning, faulty GPS, expired or expiring SIMs, suspended customers or resellers), each linking to the filtered list. The page-title globe is kept, as approved |
+| 2 | Platform reseller directory | **Add Reseller** is the single primary action and opens a dialog with two fieldsets (Organization, First Administrator), replacing the inline form. The request payload is unchanged. Refresh is compact |
+| 3 | Unified vehicle workspace | Entity header: eyebrow, vehicle name, plate, make and model, and status. Linked **Customer** (with origin state, so the customer page offers "Back to Courier Van"). **Tracking Subscriptions** is now scoped to the customer (`/platform/billing?tab=tracking&tenantId=…`). Edit Vehicle is primary; Archive Vehicle is the danger action. The back link honours the origin |
+| 4 | System Health | Summary banner (all healthy, or which services need attention) with counts and last-checked time. Per-service cards with plain status lines, human uptime ("Up 3 h 12 min", or "Uptime not reported"), and technical facts under **Technical Details**. Compact Refresh Probes |
+| 5 | Audit Logs | Four primary filters (From, Through, Domain, Action). The rest sit under **More Filters**, which opens automatically when one of them is active. Clear All Filters and Apply Filters (primary). Columns: Event Time (PKT) first, Action with domain, Resource, linked Customer (with origin), Initiator, Outcome badge, and expandable Details. Below 48 rem the table becomes labelled cards, so there is no horizontal page scroll |
+| 6 | GPS tracking (Business and Personal) | Compact Refresh; scope line shortened; map caption explanation moved to a tooltip; small status text raised to at least 12 px (D-12). The roster links are unchanged because tests assert the exact link set; the vehicle-name link (D-26) stays in the rollout |
+| 7 | Personal Customer dashboard | **My Vehicle** card leads the page: the vehicle illustration (via the map-icon category), plate, model, status and GPS badges, primary **Track My Vehicle**, then Trip History, Alerts and Vehicle Details. Each opens the vehicle workspace section directly. The tiles use personal wording with the illustration set, and form a 2×2 grid on phones. Each dashboard vehicle card links to Vehicle Details. The plan-capacity panel is removed for Personal (D-27); it remains on Billing. The Business dashboard is unchanged |
+| D-23 | Reseller Data Import | `operator: true` on the `/reseller/imports` navigation item, so the dedicated Data Import route is no longer shadowed. The page now renders Data Import |
+
+Defects found and fixed during Phase 3:
+- the customer back link read the global `window.origin` instead of the router state;
+- the Audit card mode kept the table's 900 px minimum width and overflowed at 390 px.
+
+### 10.3 Evidence
+
+On `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\`:
+- `after\`: 41 captures, Light and Dark at 1440 and 390 px, plus 820 px on key screens.
+- `phase3-comparison.html`: side-by-side before and after for each screen and variant.
+- `phase3-tests\`: browser suite outputs.
+
+The before captures are the Phase 1 set in `before\`.
+
+### 10.4 Tests
+
+| Check | Result |
+|---|---|
+| Frontend unit | 61/61 (includes the new `formatUptime` test; the PKT expectation is updated) |
+| Backend unit | 86/86 |
+| ESLint, Vite build | Clean |
+| Browser: DEFAULT, SNA_BATCH_C, SNA_UVW, SNA_RESPONSIVE_A11Y, STEP435_CUSTOMER_VISUAL, STEP435_TRACKING_VISUAL, WC01_MAP, WC02_PLAYBACK, WC03_WORKSPACE, WC04_PREVIEWS | All pass |
+
+Test expectations were changed only where the design intentionally changed, and are kept equally strict:
+- "GMT+5" becomes "PKT" in application UI assertions;
+- "Create reseller" becomes "Add Reseller" (still asserted primary);
+- the audit lookup test opens More Filters first;
+- the vehicle-details link check now looks in the entity header and additionally asserts the customer-scoped subscriptions URL;
+- the KPI overlap check measures the artwork element (image or SVG).
+
+### 10.5 Limitations
+
+- Captures use the browser-test fixtures, not production data. Some values show "Unavailable" because a fixture omits them, for example reseller counts and audit resources. Reseller Data Import shows its loading state because the fixture does not serve that endpoint.
+- The customer "Back to …" label needs in-app navigation state, so the sweep cannot capture it. It is covered by code review and the origin fallback.
+- The logo is still the approved PNG; no vector original is available.
+
+### 10.6 Remaining WC-15 scope (not dropped)
+
+These follow owner approval of the representative screens:
+- D-22: graceful access-denied and not-found pages instead of silent redirects.
+- D-26: the remaining entity-navigation gaps in section 8.7 (tracking roster names, devices, reseller screens, alerts, My Vehicles cards, Business dashboard rows).
+- D-18: role-appropriate Manager and Viewer dashboards and the ReadOnlyBadge.
+- D-25: link separators.
+- D-27 for Viewer.
+- Roll-out of the compact Refresh, the illustration set and the page patterns to every other screen; redrawing the remaining dashboard and sidebar artwork in one style.
+- Consolidated verification and `WC_15_FINAL_REPORT.md`.

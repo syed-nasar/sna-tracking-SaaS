@@ -48,7 +48,7 @@ test("formats instants in explicit timezones across daylight-saving transitions"
   const options = { locale: "en-US", timeZone: "America/New_York" };
   assert.match(formatTimestamp("2026-11-01T05:30:00Z", options), /1:30.*EDT/);
   assert.match(formatTimestamp("2026-11-01T06:30:00Z", options), /1:30.*EST/);
-  assert.match(formatTimestamp("2026-11-01T06:30:00Z", { locale: "en-US" }), /11:30.*GMT\+5/);
+  assert.match(formatTimestamp("2026-11-01T06:30:00Z", { locale: "en-US" }), /11:30.*PKT$/);
   assert.equal(formatTimestamp("2026-11-01"), "Unavailable");
   assert.equal(formatTimestamp(null), "Unavailable");
 });
@@ -71,4 +71,14 @@ test("audit labels preserve context, known acronyms and readable unknown actions
   assert.equal(auditActionLabel("provider_mapping_linked","gps_device"),"Provider Mapping Linked");
   assert.equal(auditActionLabel("network.api_resumed"),"Network API Resumed");
   assert.equal(auditActionLabel("<script>"),"Unrecognized Action");
+});
+
+test("WC-15 uptime reads as a duration and a missing value is Not reported", async () => {
+  const { formatUptime } = await import("../src/components/design-system-format.js");
+  assert.equal(formatUptime(30), "Up less than a minute");
+  assert.equal(formatUptime(25 * 60), "Up 25 min");
+  assert.equal(formatUptime(4 * 3600 + 10 * 60), "Up 4 h 10 min");
+  assert.equal(formatUptime(3 * 86400 + 4 * 3600 + 59), "Up 3 days 4 h");
+  assert.equal(formatUptime(86400), "Up 1 day");
+  for (const value of [undefined, null, -1, NaN, "12"]) assert.equal(formatUptime(value), "Not reported");
 });

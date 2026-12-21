@@ -597,12 +597,12 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
             <span>Last Successful Refresh</span><time dateTime={lastSuccess ?? undefined}>{lastSuccess?formatTimestamp(lastSuccess):"Awaiting Data"}</time>
           </div></div>
           <label className="tracking-auto"><input type="checkbox" role="switch" checked={automatic} onChange={event=>setAutomatic(event.target.checked)}/>Auto Refresh <small>{automatic?"15 seconds":"Paused"}</small></label>
-          <RefreshButton busy={busy} onRefresh={() => void refresh()} />
+          <RefreshButton compact busy={busy} onRefresh={() => void refresh()} />
         </div>
       </CustomerPageHeader>
 
       {!vehicleId && <FleetSummary vehicles={vehicles} loaded={loaded} positionUnavailable={positionUnavailable}/>}
-      <p className="tracking-scope">{vehicleId ? "Selected vehicle" : "All authorized vehicles"}{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position","vehicles with GPS positions")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position","vehicles without GPS positions")}`:""}. Connectivity and motion are separate.</p>
+      <p className="tracking-scope">{vehicleId ? "Selected vehicle" : "All authorized vehicles"}{loaded&&!positionUnavailable?` · ${formatCount(vehicles.filter(vehicle=>vehicle.position).length,"vehicle with a GPS position","vehicles with GPS positions")} · ${formatCount(vehicles.filter(vehicle=>!vehicle.position).length,"vehicle without a GPS position","vehicles without GPS positions")}`:""}.</p>
       {(error||positionError) && <p role="alert" className="tracking-warning">{error||positionError}{error&&loaded?" Showing the last successful vehicle data.":""}</p>}
 
       <div className="tracking-grid" ref={workspace} data-roster={listOpen} data-expanded={expanded}
@@ -736,7 +736,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
             {vehicleId && selected && <Button disabled={!following && !canFollow} onClick={() => setFollowId(following ? null : selected.id)}>
               {following ? "Stop Following" : pausedVehicle ? "Resume Follow" : "Follow Vehicle"}
             </Button>}
-            <span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible &middot; Markers glide between recorded fixes and stop on the latest one{headingUp?" · Heading up: moving the map returns to north up":""}</span>
+            <span title={`Search, paging and list collapse leave map markers visible. Markers glide between recorded fixes and stop on the latest one.${headingUp?" Heading up: moving the map returns to north up.":""}`}>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")}{headingUp?" · Heading up":""}</span>
             {selected&&!selectedVisible&&!listOpen&&<div className="tracking-selection-notice"><span>Selected: <strong>{nameOf(selected)}</strong></span>
               <Button ref={selectionDetailsFallback} onClick={event=>openDetails(event.currentTarget)}>Vehicle Details</Button></div>}
             <span role="status">{following?(canFollow?"Following Vehicle":"Follow Paused"):""}</span></div>

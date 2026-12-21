@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { ActionFeedback, FormField, Panel, SectionHeading } from "../../components/EnterpriseUi";
 import { BackLink, Button, Modal, PageHeader, RefreshButton, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import { date as formatDate, label } from "./platform-operations-data";
@@ -45,7 +45,9 @@ function CustomerTypeBadge({ type }) {
 
 export default function TenantDetails() {
   const { id } = useParams();
-  return <CustomerDetails key={id} id={id} />;
+  // WC-15 entity navigation: return to the record the user came from (for example a vehicle), else the directory.
+  const origin = useLocation().state?.from;
+  return <CustomerDetails key={id} id={id} origin={origin} />;
 }
 
 function profileFields(item) {
@@ -57,7 +59,7 @@ function profileFields(item) {
   };
 }
 
-function CustomerDetails({ id }) {
+function CustomerDetails({ id, origin }) {
   const [tenant, setTenant] = useState(null);
   const lifecycleRequest = useRef(null);
   const detailRequest = useRef(null);
@@ -303,7 +305,7 @@ function CustomerDetails({ id }) {
   return (
     <main className="min-h-[calc(100dvh-4rem)] bg-canvas px-5 py-10 text-ink sm:px-8">
       <div className="mx-auto max-w-5xl">
-        <BackLink to="/platform/customers">Back to Customer Directory</BackLink>
+        <BackLink to={origin?.to ?? "/platform/customers"}>{origin?.label ? `Back to ${origin.label}` : "Back to Customer Directory"}</BackLink>
 
         <PageHeader title={tenant?.name || "Customer Details"} description={tenant
           ? `Review account, fleet, and administrator information for ${tenant.slug}.`

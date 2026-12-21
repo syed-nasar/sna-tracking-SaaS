@@ -35,7 +35,7 @@ export function DataTable({ columns, rows, empty = "No records found.", rowKey =
       <tbody>{rows.map(row=><tr key={rowKey(row)} className="border-b border-line">
         {columns.map(([title,render])=>title===rowHeader
           ? <th key={title} scope="row" className="font-medium">{render(row)}</th>
-          : <td key={title}>{render(row)}</td>)}
+          : <td key={title} data-label={title}>{render(row)}</td>)}
       </tr>)}</tbody>
     </table>
   </div>;

@@ -1073,7 +1073,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       const sweep=async(role,routes,{tablet=[]}={})=>{
         // WC15_LINKS: one Light desktop pass for the entity-navigation inventory (links and entity mentions per screen).
         const variants=process.env.WC15_LINKS?[["light",1440,900]]:[["light",1440,900],["dark",1440,900],["light",390,844],["dark",390,844]];
+        // WC15_ONLY: comma-separated role:route pairs, to re-capture only the representative screens.
+        const only=process.env.WC15_ONLY?process.env.WC15_ONLY.split(","):null;
         for(const route of routes){
+          if(only&&!only.includes(role+":"+route))continue;
           for(const [theme,width,height] of variants) await capture(role,route,theme,width,height);
           if(tablet.includes(route)&&!process.env.WC15_LINKS) await capture(role,route,"light",820,1180);
         }
@@ -1735,8 +1738,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await viewport(1440,900);
       // UVW-14 / WC-03: the Platform opens the vehicle details in the same workspace, with links to the customer and subscriptions.
       await ev("document.getElementById('vehicle-tab-overview').click()");
-      await wait("platform vehicle details",`!!document.querySelector('section[aria-label="Vehicle details"]')`+" && "+has("Tracking subscriptions")
-        +` && [...document.querySelectorAll('section[aria-label="Vehicle details"] a')].some(a=>a.getAttribute('href').startsWith('/platform/customers/'))`);
+      // WC-15 Phase 3: the customer and subscription links moved to the entity header above the tabs.
+      await wait("platform vehicle details",`!!document.querySelector('section[aria-label="Vehicle details"]')`+" && "+has("Tracking Subscriptions")
+        +` && [...document.querySelectorAll('.wc15-entity-header a')].some(a=>a.getAttribute('href').startsWith('/platform/customers/'))`
+        +` && [...document.querySelectorAll('.wc15-entity-header a')].some(a=>/^\\/platform\\/billing\\?tab=tracking&tenantId=\\d+$/.test(a.getAttribute('href')))`);
       // WC-D05 (21 December 2026): SNA Platform may now edit, archive and manage the tracker, under its own audited identity.
       assert.equal(await ev(button("Edit Vehicle")+"!==undefined"),true);
 
@@ -2110,7 +2115,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       tenantVehicles[0].gpsInstalledAt=new Date(Date.now()-600000).toISOString();
       customerReportMode="active";
       await clickSection("Trips & Playback");
-      await wait("scoped report","document.querySelector('main tbody tr')?.innerText.includes('GMT+5')");
+      await wait("scoped report","document.querySelector('main tbody tr')?.innerText.includes('PKT')");
       assert.equal(reportRequests.at(-1).query.vehicleId,"1");
       assert.equal(reportRequests.at(-1).query.timezone,"Asia/Karachi");
       await ev("[...document.querySelectorAll('main button')].find(button=>button.textContent.trim()==='View Route').click()");
@@ -2135,7 +2140,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await seekTo("timeline.max");
       await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4') && "+playbackIcon+"?.dataset.interpolated==='false'");
       await clickSection("Installation History");
-      await wait("installation history in Karachi","document.querySelector('[aria-label=\"Installation history\"]')?.innerText.includes('GMT+5')");
+      await wait("installation history in Karachi","document.querySelector('[aria-label=\"Installation history\"]')?.innerText.includes('PKT')");
       await clickSection("Live Tracking");
       await wait("scoped tracking","document.querySelectorAll('.tracking-leaflet-marker').length===1");
       await wait("historical live trail","!!document.querySelector('.tracking-map path[stroke=\"#0891b2\"]')");
@@ -2186,7 +2191,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         assert.equal(await ev("Intl.DateTimeFormat().resolvedOptions().timeZone"), timezone);
         await seed("platform");
         await go(auditRoute);
-        await wait("Karachi audit fixture", "document.querySelector('.ds-audit-table tbody tr')?.innerText.includes('GMT+5')");
+        await wait("Karachi audit fixture", "document.querySelector('.ds-audit-table tbody tr')?.innerText.includes('PKT')");
         assert.equal(auditFilters.fromInstant,"2026-12-17T19:00:00.000Z");
         assert.equal(auditFilters.until,"2026-12-18T19:00:00.000Z");
         auditDisplays.push(await ev("document.querySelector('.ds-audit-table tbody td').innerText"));
@@ -2205,7 +2210,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         const applyReports="[...document.querySelectorAll('main button')].find(button=>button.textContent.trim()==='Apply Filters')";
         await wait("report filters ready",`!!(${applyReports})`);
         await ev(`(${applyReports}).click()`);
-        await wait("Karachi report fixture","document.querySelector('main tbody tr')?.innerText.includes('GMT+5')");
+        await wait("Karachi report fixture","document.querySelector('main tbody tr')?.innerText.includes('PKT')");
         assert.equal(reportRequests.at(-1).query.timezone,"Asia/Karachi");
         reportDisplays.push(await ev("document.querySelector('main tbody tr').innerText"));
       }
@@ -2467,7 +2472,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             if(!nav)return {fits:content.scrollWidth<=content.clientWidth};
             const table=document.querySelector('.ds-results-stack .ds-table-frame');
             const [previous,next]=[...nav.querySelectorAll('button')].filter(button=>/^(Previous|Next)$/.test(button.textContent));
-            const create=[...document.querySelectorAll('button')].find(button=>button.textContent==='Create reseller');
+            const create=[...document.querySelectorAll('button')].find(button=>button.textContent==='Add Reseller');
             return {fits:content.scrollWidth<=content.clientWidth, gap:nav.getBoundingClientRect().top-table.getBoundingClientRect().bottom,
               previousDisabled:previous.disabled,nextEnabled:!next.disabled,border:getComputedStyle(next).borderTopWidth,
               primary:create.dataset.variant, sameHeight:previous.offsetHeight===next.offsetHeight};
@@ -2493,8 +2498,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await go("/login");
       await loginPage();
       assert.equal(await ev("document.title"),"SNA Fleet Management","Generic login uses the SNA Fleet title");
-      assert.equal(await ev("document.querySelector('link[rel=icon]').href.endsWith('/sna-favicon-32.png')"),true,"Generic login uses the SNA Fleet favicon");
-      const faviconLoaded=await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(true);image.onerror=()=>resolve(false);image.src='/sna-favicon-32.png';})",awaitPromise:true,returnByValue:true});
+      assert.equal(await ev("document.querySelector('link[rel=icon]').href.endsWith('/brand/sna-icon-32.png')"),true,"Generic login uses the SNA Fleet favicon");
+      const faviconLoaded=await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>{const image=new Image();image.onload=()=>resolve(true);image.onerror=()=>resolve(false);image.src='/brand/sna-icon-32.png';})",awaitPromise:true,returnByValue:true});
       assert.equal(faviconLoaded.result.value,true,"Default SNA favicon resource loads");
       const setTheme=async theme=>ev(`(()=>{const select=document.querySelector('select[aria-label="Color theme"]');
         if(select){select.value=${JSON.stringify(theme)};select.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
@@ -2838,7 +2843,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("customer branding "+slug,`document.title===${JSON.stringify(slug+" | SNA Fleet Management")}`);
       await wait("favicon for "+slug,slug==="fleetorbit"
         ? "document.querySelector('link[rel=icon]').href.includes('/brands/fleetorbit/assets/favicon')"
-        : "document.querySelector('link[rel=icon]').href.endsWith('/sna-favicon-32.png')");
+        : "document.querySelector('link[rel=icon]').href.endsWith('/brand/sna-icon-32.png')");
       assert.equal(await ev(platformLoginLink),false);
       await wait("branded administrator link "+slug,`!!document.querySelector('a[href="${adminPath}"]')`);
       await clickLoginLink("Reseller Administrator Login");
@@ -2976,7 +2981,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     await wait("reseller readiness",has("Platform provisioning required"));
     assert.equal(await ev(has("Reseller unverified fixture")+" && "+has("Available")),true);
     await ev(button("History")+".click()");
-    await wait("reseller history",has("Customer Allocation History")+" && "+has("5:00 AM GMT+5"));
+    await wait("reseller history",has("Customer Allocation History")+" && "+has("5:00 AM PKT"));
     assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('Reseller unverified fixture')"),true);
     await keyPress("Escape",27);
     await wait("reseller history closes","!document.querySelector('dialog[open]')");
@@ -4497,7 +4502,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             const heights=await ev(`Array.from(document.querySelectorAll('.analysis-lifecycle,.analysis-customers,.analysis-fleet'),
               e=>Math.round(e.getBoundingClientRect().height))`);
             assert.equal(new Set(heights).size,1);
-            await wait("summary timestamp includes GMT+5",`document.querySelector('.analysis-freshness time').innerText.includes('GMT+5')`);
+            await wait("summary timestamp includes PKT",`document.querySelector('.analysis-freshness time').innerText.includes('PKT')`);
             const charts=[["Business","Personal"],["Direct SNA","Reseller-Owned"]];
             const amounts=[["7 (70%)","3 (30%)"],["8 (80%)","2 (20%)"]];
             for(const [chart,labels] of charts.entries()){
@@ -4792,7 +4797,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         if(name==="inventory"){
           await wait("history button",`!!${button("History")}`);
           await ev(button("History")+".click()");
-          await wait("history drawer data",has("Customer Allocation History")+" && "+has("GMT+5"));
+          await wait("history drawer data",has("Customer Allocation History")+" && "+has("PKT"));
           await screenshot("reseller-inventory-history-dark");
           await keyPress("Escape",27);
         }
@@ -4802,7 +4807,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           const historyNext="[...document.querySelectorAll('dialog[open] button')].find(button=>button.textContent==='Next')";
           assert.equal(await ev(activity+".querySelectorAll('li').length"),5);
           assert.equal(await ev(activity+".querySelector('ul').innerText"),dashboardActivity);
-          assert.deepEqual(await ev(`[...${activity}.querySelectorAll('time')].map(time=>[time.dateTime,time.textContent.includes('GMT+5')])`),
+          assert.deepEqual(await ev(`[...${activity}.querySelectorAll('time')].map(time=>[time.dateTime,time.textContent.includes('PKT')])`),
             Array.from({length:5},()=>["2026-01-01T00:00:00Z",true]));
           for(const theme of ["light","dark"]){
             await setTheme(theme);
@@ -5035,7 +5040,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
               await wait("dashboard error theme",`document.documentElement.dataset.theme==='${theme}'`);
               assert.equal(await ev(`${gpsMetric}.textContent==='Unavailable' && ${gpsMetric}.dataset.valueKind==='text'`),true);
               const fits=await ev(`(()=>{const value=${gpsMetric};const range=new Range();range.selectNodeContents(value);
-                return range.getBoundingClientRect().right < value.parentElement.querySelector('img').getBoundingClientRect().left;})()`);
+                return range.getBoundingClientRect().right < value.parentElement.querySelector('.ds-metric-artwork').getBoundingClientRect().left;})()`);
               assert.equal(fits,true);
               await screenshot(type+"-gps-unavailable-"+theme);
             }
@@ -5102,7 +5107,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             await screenshot(type+"-populated-billing");
             customerBillingMode="empty";
             await go("/alerts/events/1");
-            await wait("alert detail data",has("Fixture Alert")+" && "+has("GMT+5"));
+            await wait("alert detail data",has("Fixture Alert")+" && "+has("PKT"));
             await screenshot(type+"-alert-details");
             await go("/billing/invoices/1/print");
             await wait("canonical customer invoice",has("FIXTURE-001")+" && "+has("Print Invoice"));
@@ -5491,7 +5496,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       ["dashboard","Current Provisioning Distribution"],["customers","Directory fixture"],["customers/9","Ownership and Fleet"],
       ["vehicles?gps=installed","Vehicle fixture"],["resellers","Fixture Reseller"],["resellers/8?section=inventory","GPS Inventory Assignment"],
       ["devices","000-browser-fixture"],["devices?deviceId=10","Device Details"],["connectivity","Fixture SIM"],["operations","Unverified Legacy Mapping"],
-      ["health","GPS Provisioning Worker"],["audit","Event Time (GMT+5)"],["billing","PKR 900.00"],
+      ["health","GPS Provisioning Worker"],["audit","Event Time (PKT)"],["billing","PKR 900.00"],
       ["alerts","Geofence Synchronization"],["tenants/new","Customer Type"],
     ];
     for(const [route,marker] of platformViews) {
@@ -5524,6 +5529,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});
       el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
     await wait("audit directory filters","document.querySelectorAll('main [role=combobox]').length===2");
+    // WC-15 Phase 3: the directory selectors live under More Filters, which a user opens first.
+    await ev("document.querySelector('main .wc15-more-filters > summary').click()");
+    await wait("more filters open","document.querySelector('main .wc15-more-filters').open");
     await typeCombobox(0,"9087");
     await wait("exact historical customer lookup",has("Customer ID #9087"));
     await keyPress("ArrowDown",40);
