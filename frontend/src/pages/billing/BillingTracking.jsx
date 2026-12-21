@@ -23,10 +23,10 @@ function TrackingDetails({ id, onChanged }) {
   const { data: sub, error } = useBillingGet(path, undefined, revision);
   const write = useBillingWrite(() => { setRevision(value => value + 1); setForm(null); onChanged(); });
   const state = sub ? serviceStatus(sub) : null;
-  const renewal = sub?.term_ends_on && state !== "expired" && state !== "cancelled" ? [["renew", "Renew term"]] : [];
+  const renewal = sub?.term_ends_on && state !== "expired" && state !== "cancelled" ? [["renew", "Renew Term"]] : [];
   const actions = state === "expired" ? [["cancel", "Cancel"]]
-    : sub?.status === "active" ? [["suspend", "Suspend"], ["cancel", "Cancel"], ["replace", "Replace device"], ["transfer", "Move to vehicle"], ...renewal]
-      : sub?.status === "suspended" ? [["resume", "Resume"], ["cancel", "Cancel"], ["replace", "Replace device"], ["transfer", "Move to vehicle"], ...renewal] : [];
+    : sub?.status === "active" ? [["suspend", "Suspend"], ["cancel", "Cancel"], ["replace", "Replace Device"], ["transfer", "Move to Vehicle"], ...renewal]
+      : sub?.status === "suspended" ? [["resume", "Resume"], ["cancel", "Cancel"], ["replace", "Replace Device"], ["transfer", "Move to Vehicle"], ...renewal] : [];
   return <Panel>
     <h2 className="break-words text-lg font-semibold">{sub ? `${sub.tenant_name} · Tracking #${sub.id}` : "Tracking subscription"}</h2>
     <ReadState data={sub} error={error} />

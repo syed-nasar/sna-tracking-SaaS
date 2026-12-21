@@ -6,7 +6,8 @@ export const platformRoot = "/platform/billing";
 export const tenantRoot = "/billing";
 // WC-D01: billing calendar days follow Asia/Karachi (PKT). Stored dates are shown unchanged.
 export const businessDay = () => applicationDay();
-export const title = (value) => value?.replaceAll("_"," ") ?? "—";
+// WC-11: statuses and lifecycle values display in Title Case, matching the Platform labels ("Past Due", "Suspended").
+export const title = (value) => value == null ? "—" : String(value).replaceAll("_"," ").replace(/\b[a-z]/g, letter => letter.toUpperCase());
 export function money(value,currency) {
   if (value == null) return "—";
   const [whole,fraction=""] = String(value).split(".");

@@ -83,4 +83,13 @@ test("WC-07: templates escape content, keep text and HTML in step, and use Pakis
     assert.ok(out.html.includes("PKT (GMT+5)") && out.text.includes("PKT (GMT+5)"));
     assert.ok(!/UTC/.test(out.text));
   }
+  // A branded preview carries the reseller name in the subject and wording, exactly as branded delivery does.
+  for (const [kind, build] of Object.entries(content.PREVIEWS)) {
+    const branded = build("TrackNova Systems");
+    assert.match(branded.subject, /TrackNova Systems/, kind + " subject");
+    const out = renderEmail(branded.template, { name: "TrackNova Systems" });
+    assert.ok(!out.text.includes("SNA Fleet"), kind + " has no SNA wording when branded");
+    assert.doesNotMatch(build().subject, /TrackNova/, kind + " default preview is unbranded");
+  }
+  assert.match(content.PREVIEWS.company_invitation("TrackNova Systems").template.action.url, /\/r\/example\/accept-invitation/);
 });

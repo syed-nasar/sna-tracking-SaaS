@@ -167,6 +167,29 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
         records: page.records, nextBefore: page.nextBefore ? new Date(page.nextBefore).toISOString() : null });
     });
   }
+  // WC-07 email previews: the real template content and renderer, with a synthetic reseller brand. Nothing is sent.
+  const { PREVIEWS } = require("../src/services/email-content");
+  const { renderEmail } = require("../src/services/email-templates");
+  const previewBrand = { name: "TrackNova Systems", primaryColor: "#184c76", supportEmail: "support@tracknova.example", supportPhone: "+92 21 0000 0000" };
+  const previewRequests = [];
+  app.get("/api/platform/ops/email", (_req, res) => res.json({
+    status: { mode: "simulated", realDelivery: false, ready: true, rateLimitPerMinute: 30, simulatedMessages: 1, issues: [] },
+    workflows: [["alert", "Alert notification", "An alert for a vehicle when the user turned email alerts on"],
+      ["company_invitation", "Customer user invitation", "Platform, reseller or company administrator invites a user"],
+      ["reseller_invitation", "Reseller administrator invitation", "Platform invites a reseller administrator"]].map(([key, label, trigger]) => ({ key, label, trigger,
+      retries: "Up to 5 attempts with exponential back-off for temporary failures", deduplication: "One outbox row and a fixed Message-ID per notification",
+      audit: key === "alert" ? "Delivery status on the outbox row" : "Queued and attempted deliveries are audited" })),
+    outbox: { alert: { simulated: 1 } },
+    simulated: [{ messageId: "<fixture@sna.example>", subject: "Speed alert: Courier Van 07", at: "2026-12-21T09:30:00.000Z", to: ["[redacted]"] }],
+  }));
+  app.get("/api/platform/resellers", (_req, res) => res.json({ items: [{ id: 8, display_name: "TrackNova Systems" }], total: 1 }));
+  app.get("/api/platform/ops/email/previews/:kind", (req, res) => {
+    previewRequests.push({ kind: req.params.kind, resellerId: req.query.resellerId ?? null, auth: req.get("Authorization") ?? null });
+    if (!Object.hasOwn(PREVIEWS, req.params.kind)) return res.status(404).json({ message: "Unknown email template." });
+    const message = PREVIEWS[req.params.kind](req.query.resellerId ? previewBrand.name : null);
+    const rendered = renderEmail(message.template, req.query.resellerId ? previewBrand : {});
+    res.json({ kind: req.params.kind, subject: message.subject, html: rendered.html, text: rendered.text, synthetic: true });
+  });
   app.use("/api", (_req, res) => res.json([]));
   app.use(express.static(dist));
   app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
@@ -212,7 +235,7 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
     };
     const wait = async (label, expression, attempts = 160) => {
       for (let i = 0; i < attempts; i++) { if (await ev(expression)) return; await sleep(75); }
-      throw Error(label + " timed out: " + JSON.stringify({ path: await ev("location.pathname"), body: await ev("document.body.innerText.slice(0,300)"), pageErrors }));
+      throw Error(label + " timed out: " + JSON.stringify({ path: await ev("location.pathname"), body: await ev("document.body.innerText.slice(0,300)"), main: await ev("document.querySelector('main')?.innerText.slice(0,400) ?? null"), pageErrors }));
     };
     const shot = async (name, options = {}) => {
       if (!evidence) return;
@@ -502,6 +525,46 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       assert.ok(operatorRequests.some(request => request.kind === "reseller" && request.path.startsWith("/1/history/trips/")));
       assert.ok(historyRequests.some(request => request.query.kind === "error" && request.query.before === undefined));
       assert.ok(historyRequests.some(request => request.query.before), "older records page with a cursor");
+      assert.deepEqual(pageErrors, [], "no page exceptions");
+    }
+
+    if (runs("WC04_PREVIEWS")) {
+      // WC-07 branded email template previews on the Platform Email Delivery page (simulated mode; nothing is sent).
+      await viewport(1440, 900);
+      await signIn("platform");
+      await go("/platform/email");
+      await wait("email page", "document.body.innerText.includes('Template Previews') && document.body.innerText.includes('No real delivery')");
+      await wait("default alert preview", "!!document.querySelector('iframe[title$=\" preview\"]')?.srcdoc && !!document.querySelector('[data-email-subject]')?.textContent");
+      assert.ok(await ev("document.querySelector('iframe[title$=\" preview\"]').srcdoc.includes('SNA')"), "default brand in the alert preview");
+      assert.ok(await ev("document.body.innerText.includes('Simulated Outbox') && document.body.innerText.includes('Speed alert: Courier Van 07')"));
+      await theme("light"); await sleep(400);
+      await ev("document.getElementById('email-preview-title').scrollIntoView({block:'start'}); true"); await sleep(300);
+      await shot("wc07-email-alert-default-light-1440");
+      const select = (index, value) => ev(`(()=>{const s=document.querySelectorAll('#email-preview-title ~ div select')[${index}];s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()`);
+      await select(0, "company_invitation");
+      await select(1, "8");
+      await wait("branded invitation preview", "document.querySelector('iframe[title$=\" preview\"]')?.srcdoc.includes('TrackNova Systems') && document.querySelector('iframe[title$=\" preview\"]').srcdoc.includes('#184c76')");
+      assert.equal(await ev("document.querySelector('[data-email-subject]').textContent"), "Activate your TrackNova Systems account", "branded subject");
+      assert.ok(await ev("!document.querySelector('iframe[title$=\" preview\"]').srcdoc.includes('SNA Fleet')"), "no SNA wording in a branded email");
+      await theme("dark"); await sleep(400);
+      await ev("document.getElementById('email-preview-title').scrollIntoView({block:'start'}); true"); await sleep(300);
+      await shot("wc07-email-invitation-tracknova-dark-1440");
+      await click("[...document.querySelectorAll('[aria-label=\"Preview format\"] button')].find(b=>b.textContent==='Plain Text')");
+      await wait("plain text", "document.querySelector('pre[aria-label=\"Plain text email\"]')?.textContent.includes('TrackNova Systems')");
+      assert.ok(await ev("!/<[a-z]/i.test(document.querySelector('pre[aria-label=\"Plain text email\"]').textContent)"), "plain text contains no markup");
+      await shot("wc07-email-invitation-plain-text-dark-1440");
+      await select(0, "reseller_invitation");
+      await click("[...document.querySelectorAll('[aria-label=\"Preview format\"] button')].find(b=>b.textContent==='HTML')");
+      await wait("reseller invitation preview", "document.querySelector('iframe[title$=\" preview\"]')?.srcdoc.includes('TrackNova Systems')");
+      await theme("light"); await viewport(390, 844, true); await sleep(800);
+      assert.ok(await ev("document.documentElement.scrollWidth<=innerWidth+1"), "email page fits 390 px");
+      const frameBox = await ev("(()=>{const f=document.querySelector('iframe[title$=\" preview\"]').getBoundingClientRect();const s=document.querySelector('[aria-labelledby=\"email-preview-title\"]').getBoundingClientRect();return {frameLeft:Math.round(f.left),frameRight:Math.round(f.right),sectionLeft:Math.round(s.left),sectionRight:Math.round(s.right),width:innerWidth};})()");
+      assert.ok(frameBox.frameRight <= frameBox.sectionRight + 1 && frameBox.frameLeft >= frameBox.sectionLeft - 1, "preview frame stays inside its panel at 390 px: " + JSON.stringify(frameBox));
+      await ev("document.getElementById('email-preview-title').scrollIntoView({block:'start'}); true"); await sleep(300);
+      await shot("wc07-email-reseller-invitation-mobile-390");
+      await viewport(1440, 900);
+      assert.deepEqual([...new Set(previewRequests.map(request => request.kind))].sort(), ["alert", "company_invitation", "reseller_invitation"]);
+      assert.ok(previewRequests.every(request => /^Bearer /.test(request.auth ?? "")), "every preview request is authenticated");
       assert.deepEqual(pageErrors, [], "no page exceptions");
     }
   } finally {

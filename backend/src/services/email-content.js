@@ -51,11 +51,14 @@ function resellerInvitationEmail(recipient, link) {
 
 // Synthetic examples for previews. No real customer, token or address is used.
 const PREVIEW_AT = new Date("2026-12-21T19:30:00Z");
+// Each preview takes the selected reseller brand name (null for SNA) and passes it through the same field the delivery
+// worker fills from the database, so a branded preview shows the subject and wording a branded customer receives.
 const PREVIEWS = {
-  alert: () => alertEmail({ type: "overspeed", occurred_at: PREVIEW_AT, display_name: null }),
-  company_invitation: () => companyInvitationEmail({ full_name: "Ayesha Khan", role: "tenant_admin", name: "Example Logistics",
-    brand_name: null, expires_at: new Date("2026-12-28T19:30:00Z") }, "https://fleet.example.invalid/accept-invitation#token=preview"),
-  reseller_invitation: () => resellerInvitationEmail({ full_name: "Bilal Ahmed", display_name: "Example Reseller",
+  alert: (brandName = null) => alertEmail({ type: "overspeed", occurred_at: PREVIEW_AT, display_name: brandName }),
+  company_invitation: (brandName = null) => companyInvitationEmail({ full_name: "Ayesha Khan", role: "tenant_admin", name: "Example Logistics",
+    brand_name: brandName, expires_at: new Date("2026-12-28T19:30:00Z") },
+    `https://fleet.example.invalid/${brandName ? "r/example/" : ""}accept-invitation#token=preview`),
+  reseller_invitation: (brandName = null) => resellerInvitationEmail({ full_name: "Bilal Ahmed", display_name: brandName || "Example Reseller",
     expires_at: new Date("2026-12-28T19:30:00Z") }, "https://fleet.example.invalid/r/example/activate-admin#token=preview"),
 };
 

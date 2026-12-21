@@ -1675,7 +1675,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("suspend form","!!document.querySelector('input[name=\"reason\"][minlength=\"3\"]')");
       await setField('input[name="reason"][minlength="3"]',"Customer paused service");
       await ev(`document.querySelector('input[name="reason"][minlength="3"]').form.requestSubmit()`);
-      await wait("suspended",`[...document.querySelectorAll('[aria-label="Tracking subscriptions"] li')].some(li=>li.innerText.includes('suspended'))`);
+      await wait("suspended",`[...document.querySelectorAll('[aria-label="Tracking subscriptions"] li')].some(li=>li.innerText.includes('Suspended'))`);
       assert.deepEqual(batchC.trackingChanges,[{action:"suspend",reason:"Customer paused service"}]);
       // Batch C C1: the bulk transition starts from an explicit customer, date and reason; nothing is previewed or changed before that.
       await wait("transition panel",has("Transition Installed Trackers")+" && "+`!!document.querySelector('form[aria-label="Preview subscription transition"] input[name="startsOn"][min]')`);

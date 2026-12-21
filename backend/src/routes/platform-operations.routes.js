@@ -66,7 +66,7 @@ router.get("/email/previews/:kind", async (req, res) => {
   }
   try {
     const { brand, logo } = await emailBrand(resellerId ?? null);
-    const message = build();
+    const message = build(brand.name ?? null);
     const rendered = renderEmail(message.template, brand);
     // The preview inlines the logo; delivered email attaches it by Content-ID instead.
     const html = logo ? rendered.html.replace("cid:sna-brand-logo", "data:image/png;base64," + logo.content.toString("base64")) : rendered.html;
