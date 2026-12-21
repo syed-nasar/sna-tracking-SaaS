@@ -1392,10 +1392,29 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await go("/vehicles?vehicle=1");
       await wait("vehicle workspace","document.querySelector('#vehicle-workspace-title')?.textContent==='Courier Van'");
 
-      // VEH-ICON-01: automatic suggestion, then an authorized override.
-      await wait("suggested map icon",has("Map icon: Van")+" && "+has("Suggested from the make and model"));
-      await setField('select:has(option[value="truck"])',"truck");
-      await wait("map icon override",has("Map icon: Truck")+" && "+has("Chosen for this vehicle."));
+      // VEH-ICON-01 / WC-06: automatic suggestion, then an authorized override through the image-based selector.
+      const types="document.querySelector('[role=\"radiogroup\"][aria-label=\"Vehicle types\"]')";
+      await wait("suggested vehicle type",has("Vehicle type: Van")+" && "+has("Suggested from the make and model")+
+        " && !!document.querySelector('[aria-label=\"Vehicle appearance\"] [data-illustration=\"van\"][role=\"img\"]')");
+      await ev("[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==='Change Vehicle Type').click()");
+      await wait("vehicle type selector opens on the current choice",`!!${types} && document.activeElement?.dataset.value===''`+
+        ` && ${types}.querySelectorAll('[role="radio"]').length===21 && ${types}.querySelector('[role="radio"][aria-checked="true"]')?.dataset.value===''`);
+      // Keyboard: arrows move the choice and the preview follows; Escape cancels without saving.
+      await ev(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))`);
+      await wait("arrow key choice",`document.activeElement?.dataset.value==='car' && !!document.querySelector('[aria-label="Vehicle type preview"] [data-illustration="car"]')`);
+      await shot("vehicle-type-selector-light-1440");
+      await ev(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
+      await wait("selector cancelled",`!${types} && document.activeElement?.textContent==='Change Vehicle Type'`);
+      assert.deepEqual(batchC.iconPuts,[]);
+      // Plain-word search, then choose and save.
+      await ev("document.activeElement.click()");
+      await wait("selector reopened","!!"+types);
+      await setField('[aria-label="Vehicle appearance"] input[type="search"]',"dropside");
+      await wait("search narrows",`[...${types}.querySelectorAll('[role="radio"]')].map(b=>b.dataset.value).join()==='truck' && ${has("1 type shown")}`);
+      await ev(`${types}.querySelector('[data-value="truck"]').click()`);
+      await wait("truck preview",`!!document.querySelector('[aria-label="Vehicle type preview"] [data-illustration="truck"]') && document.querySelectorAll('[aria-label="Vehicle type preview"] [aria-label^="Map icon heading"]').length===3`);
+      await ev("[...document.querySelectorAll('main button')].find(b=>b.textContent.trim()==='Save Vehicle Type').click()");
+      await wait("map icon override",has("Vehicle type: Truck")+" && "+has("Chosen for this vehicle."));
       assert.deepEqual(batchC.iconPuts,[{icon:"truck"}]);
       // The same icon identifies the vehicle in lists: the vehicle table and the Live Tracking roster.
       await go("/vehicles");
@@ -1586,12 +1605,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
 
       // Decision 4: a Platform administrator acts on the vehicle under its own identity.
       await seed("platform");
-      await go("/platform/vehicles/1/actions");
-      await wait("operator vehicle actions",has("Vehicle Actions")+" && "+has("Fixture Logistics")+" && "+has("You are acting for this customer under your own name")
+      // WC-03: the workspace is tabbed; sharing and security sit on their own tab.
+      await go("/platform/vehicles/1/actions?section=sharing");
+      await wait("operator vehicle actions",has("Vehicle Workspace")+" && "+has("Fixture Logistics")+" && "+has("You are acting for this customer under your own name")
         +" && "+has("has not allowed its service provider")+" && "+has("Fixture Admin (SNA Platform)"));
       assert.ok(batchC.operatorRequests.length>=3 && batchC.operatorRequests.every(value=>/^Bearer /.test(value??"")),JSON.stringify(batchC.operatorRequests));
       assert.equal(await ev(button("Immobilize")+".disabled"),true);
       // Decision 4 tracking access: the operator sees the latest position, labelled as an audited view.
+      await ev("document.getElementById('vehicle-tab-tracking').click()");
       await wait("operator position",has("Current Location")+" && "+has("Speed: 42 km/h")+" && "+has("recorded under your identity")
         +" && document.querySelector('section[aria-label=\"Current vehicle location\"] .leaflet-marker-icon')!==null");
       assert.ok(batchC.positionViews.some(view=>view.scope==="platform"&&view.id==="1"&&/^Bearer /.test(view.auth??"")));
@@ -1599,10 +1620,12 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await viewport(width,height); await setTheme(theme); await wait("operator actions fit "+width,fits(width)); await shot(`operator-actions-${theme}-${width}`);
       }
       await viewport(1440,900);
-      // UVW-14: the Platform reads the vehicle details in the same workspace, with links to the customer and subscriptions.
+      // UVW-14 / WC-03: the Platform opens the vehicle details in the same workspace, with links to the customer and subscriptions.
+      await ev("document.getElementById('vehicle-tab-overview').click()");
       await wait("platform vehicle details",`!!document.querySelector('section[aria-label="Vehicle details"]')`+" && "+has("Tracking subscriptions")
         +` && [...document.querySelectorAll('section[aria-label="Vehicle details"] a')].some(a=>a.getAttribute('href').startsWith('/platform/customers/'))`);
-      assert.equal(await ev(button("Edit Vehicle")+"===undefined"),true);
+      // WC-D05 (21 December 2026): SNA Platform may now edit, archive and manage the tracker, under its own audited identity.
+      assert.equal(await ev(button("Edit Vehicle")+"!==undefined"),true);
 
       // C6: Data Import shows the dependency order, history and a report whose failed rows can be retried.
       await go("/platform/imports");
@@ -1768,7 +1791,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         ` && document.querySelector('[aria-label="Customer vehicles"]').textContent.includes("Reseller customer fixture")`);
       assert.ok(batchC.resellerVehicleQueries.some(query=>query.tenantId==="8"),JSON.stringify({queries:batchC.resellerVehicleQueries}));
       await ev(`[...document.querySelectorAll('[aria-label="Customer vehicles"] a')].find(a=>a.textContent.trim()==="Courier Van").click()`);
-      await wait("reseller vehicle actions",at("/reseller/vehicles/1")+" && "+has("Current Location")+" && "+has("GPS Tracker")+" && "+has("No tracker is installed."));
+      await wait("reseller vehicle workspace",at("/reseller/vehicles/1")+" && "+has("Vehicle Details"));
+      await ev("document.getElementById('vehicle-tab-tracking').click()");
+      await wait("reseller vehicle position",has("Current Location"));
+      await ev("document.getElementById('vehicle-tab-gps').click()");
+      await wait("reseller vehicle actions",has("GPS Tracker")+" && "+has("No tracker is installed."));
       assert.ok(batchC.positionViews.some(view=>view.scope==="reseller"&&view.id==="1"&&/^Bearer /.test(view.auth??"")));
       await ev(`(()=>{const s=document.querySelector('section[aria-label="GPS tracker installation"] select');s.value="501";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
       await wait("install enabled",button("Install Tracker")+"?.disabled===false");
@@ -1796,6 +1823,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       }
       await viewport(1440,900);
       // VEH-ON-BEHALF-01: edit the vehicle's details, then add a vehicle for the customer.
+      await ev("document.getElementById('vehicle-tab-overview').click()");
       await wait("edit vehicle offered",button("Edit Vehicle")+"!==undefined && "+has("Vehicle Details"));
       await ev(button("Edit Vehicle")+".click()");
       await wait("vehicle edit dialog","!!document.querySelector('dialog form[aria-label=\"Edit customer vehicle\"]')");
@@ -1805,9 +1833,12 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("vehicle saved",has("Vehicle details saved.")+" && "+has("Courier Van North")+" && !document.querySelector('dialog[open]')");
       assert.deepEqual(batchC.resellerVehicleWrites[0],{method:"PATCH",id:"1",
         body:{name:"Courier Van North",registrationNumber:"SNA-101",make:"Toyota",model:"Hiace",status:"inactive"}});
-      await wait("operator map icon",has("Map icon: Van")+" && "+has("Suggested from the make and model"));
-      await setField('[aria-label="Vehicle map icon"] select',"pickup");
-      await wait("operator map icon override",has("Map icon: Pickup")+" && "+has("Chosen for this vehicle."));
+      await wait("operator map icon",has("Vehicle type: Van")+" && "+has("Suggested from the make and model"));
+      await ev("[...document.querySelectorAll('[aria-label=\"Vehicle appearance\"] button')].find(b=>b.textContent.trim()==='Change Vehicle Type').click()");
+      await wait("operator vehicle types","!!document.querySelector('[aria-label=\"Vehicle types\"] [data-value=\"pickup\"]')");
+      await ev("document.querySelector('[aria-label=\"Vehicle types\"] [data-value=\"pickup\"]').click()");
+      await ev("[...document.querySelectorAll('[aria-label=\"Vehicle appearance\"] button')].find(b=>b.textContent.trim()==='Save Vehicle Type').click()");
+      await wait("operator map icon override",has("Vehicle type: Pickup")+" && "+has("Chosen for this vehicle."));
       assert.deepEqual(batchC.operatorIconPuts.map(({id,body})=>({id,body})),[{id:"1",body:{icon:"pickup"}}]);
       assert.match(batchC.operatorIconPuts[0].auth??"",/^Bearer /);
       // VEH-ON-BEHALF-01: group, fleet number and driver for the vehicle.
@@ -1821,6 +1852,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         {method:"PATCH",path:"/api/reseller/customers/8/fleet/vehicles/1/details",body:{groupId:"71",fleetNumber:"F-12"}},
         {method:"PUT",path:"/api/reseller/customers/8/fleet/vehicles/1/driver",body:{driverId:"61"}}]);
       // GPS-TRACE-01: a bounded, simulated diagnostic capture of the installed tracker.
+      await ev("document.getElementById('vehicle-tab-diagnostics').click()");
       const diagPanel="document.querySelector('[aria-label=\"GPS diagnostics\"]')";
       await wait("diagnostics panel",diagPanel+"?.innerText.includes('Simulated — synthetic data') && "+diagPanel+".innerText.includes('••••1234')");
       await setField('form[aria-label="Start diagnostic capture"] select[name="durationMinutes"]',"15");
@@ -1847,6 +1879,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.deepEqual(batchC.diag.exports,["csv"]);
       assert.equal(await ev("!document.querySelector('[aria-label=\"GPS diagnostics\"] [role=alert]')"),true,"export completed without an error");
       // VEH-ON-BEHALF-01: archival on behalf needs explicit confirmation.
+      await ev("document.getElementById('vehicle-tab-overview').click()");
+      await wait("archive offered",button("Archive Vehicle")+"!==undefined");
       await ev(button("Archive Vehicle")+".click()");
       await wait("archive confirmation",`document.querySelector('dialog[open]')?.innerText.includes("Its tracker is removed with its history kept")`);
       await shot("reseller-vehicle-archive-light-1440");
@@ -1962,20 +1996,20 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("manual zoom pauses follow","!"+follow+".checked");
       await ev(follow+".click()");
       await wait("follow enabled again",follow+".checked");
-      // VEH-ICON-01: the vehicle icon sits inside the playback marker, rotated only with a reliable recorded heading,
-      // and is hidden where the playback marker overlaps the start or end marker.
+      // VEH-ICON-01 / WC-02: the vehicle icon is the playback marker, drawn above the start and end markers and rotated
+      // only with a reliable recorded heading or the bearing of travel between two bridgeable fixes.
       const playbackIcon="document.querySelector('.trip-playback-icon')";
       const seekTo=value=>ev(`(()=>{const timeline=document.querySelector('[aria-label="Playback timeline"]');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(timeline,${value});
         timeline.dispatchEvent(new Event('input',{bubbles:true}));})()`);
-      assert.equal(await ev("!"+playbackIcon),true,"no icon over the start marker");
+      assert.equal(await ev(playbackIcon+".dataset.interpolated"),"false","the marker starts on the first recorded fix");
       await seekTo("Number(timeline.min)+60000");
       await wait("playback icon at a moving fix","document.querySelector('.trip-playback-readout').innerText.includes('2 of 4') && "+playbackIcon+"?.dataset.heading==='45'");
       assert.equal(await ev(playbackIcon+".dataset.icon"),"car","generic icon when no map icon is available");
-      assert.equal(await ev(playbackIcon+".style.transform"),"rotate(45deg)");
+      assert.equal(await ev(playbackIcon+".firstElementChild.style.transform"),"rotate(45deg)");
       assert.equal(await ev("getComputedStyle("+playbackIcon+".closest('.leaflet-marker-icon')).pointerEvents"),"none");
       await seekTo("timeline.max");
-      await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4') && !"+playbackIcon);
+      await wait("seek reaches actual last fix","document.querySelector('.trip-playback-readout').innerText.includes('4 of 4') && "+playbackIcon+"?.dataset.interpolated==='false'");
       await clickSection("Installation History");
       await wait("installation history in Karachi","document.querySelector('[aria-label=\"Installation history\"]')?.innerText.includes('GMT+5')");
       await clickSection("Live Tracking");
@@ -3064,7 +3098,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       for(const type of ["business","personal"]){
         profiles.tenant={...profiles.tenant,customerType:type,role:"tenant_admin",resellerSlug:type==="personal"?"tracknova":null};
         tenantBrand=type==="personal"?fixtureBrand("tracknova"):null;
-        await seed("tenant");await go("/tracking");
+        // WC-01 groups nearby vehicles by default; this layout baseline measures the two individual markers.
+        await seed("tenant");await ev("localStorage.setItem('sna.tracking.cluster','off')");await go("/tracking");
         await wait("tracking markers","document.querySelectorAll('.tracking-leaflet-marker').length===2");
         const unselected=await ev(dimensions);
         if(process.env.STEP435_TRACKING_BASELINE){
@@ -3136,12 +3171,12 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await wait("selected row restored after filter","document.querySelector('.tracking-row[data-selected=true]')?.dataset.vehicleId==='100'");
         }
 
-        await ev("document.querySelector('.tracking-overlay-control summary').click()");
+        await ev("document.querySelector('.tracking-geofence-control summary').click()");
         await wait("capped geofences are identified",has("Additional geofences may exist"));
-        await ev("document.querySelector('.tracking-overlay-control input').click()");
+        await ev("document.querySelector('.tracking-geofence-control input').click()");
         await wait("disabled selected-vehicle geofences can be shown",has("Geofences (2)"));
-        await ev("document.querySelector('.tracking-overlay-control input').click()");
-        await ev("document.querySelector('.tracking-overlay-control summary').click()");
+        await ev("document.querySelector('.tracking-geofence-control input').click()");
+        await ev("document.querySelector('.tracking-geofence-control summary').click()");
         await ev(button("Collapse Vehicle List")+".click()");
         assert.equal(await ev("document.querySelector('#tracking-vehicle-panel').hidden && document.querySelectorAll('.tracking-leaflet-marker').length===2"),true);
         assert.equal(await ev("!!document.querySelector('.tracking-map-caption .tracking-selection-notice')"),true,
@@ -3930,10 +3965,13 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         const wideStartShape=await ev(markerShape);
         await ev(button("Play")+".click()");
         await wait(type+" playback active before route switch",has("Playing recorded positions"));
-        await wait(type+" wide interval advances the clock while holding the fix",
+        // WC-02: between two bridgeable recorded fixes the vehicle moves (interpolated, labelled as such) while the
+        // last recorded fix and the recorded-fix marker stay on the actual telemetry.
+        await wait(type+" wide interval advances the clock and interpolates between recorded fixes",
           `${clock}>Date.parse('2026-01-01T10:00:00Z')+150 && ${recorded}==='2026-01-01T10:00:00.000Z'`);
         assert.equal(await ev(markerShape),wideStartShape);
-        assert.equal(await ev(has("Holding the last recorded fix until")),true);
+        await wait(type+" interpolation is labelled",has("Interpolated between recorded fixes"));
+        assert.equal(await ev(has("Holding the last recorded fix until")),false);
         await ev(button("Mileage")+".click()");
         await wait(type+" route playback unmounted","!document.querySelector('.trip-route-workspace') && "+`document.querySelector('button[aria-pressed="true"]')?.textContent.trim()==='Mileage'`);
         await cdp("Runtime.evaluate",{expression:"new Promise(resolve=>setTimeout(resolve,150))",awaitPromise:true});

@@ -954,6 +954,82 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         await request(iconPath,{...tenantAuth,method:"PUT",body:{}});
         assert.equal((await request(op("platform","/map-icon"),platformAuth)).override,null);
 
+        // ---- WC-03 / WC-D05: the unified operator workspace (photos, history, SIM, alerts, audit, trips, platform writes).
+        {
+          const {PNG:Png}=require("pngjs");
+          const photo=Png.sync.write(new Png({width:4,height:3}));
+          const photoForm=()=>{const body=new FormData();body.set("image",new Blob([photo],{type:"image/png"}),"operator.png");body.set("imageType","photo");return body;};
+          const opAudit=async(table,action)=>(await db(table==="platform"
+            ? "SELECT count(*)::integer AS n FROM platform_audit_logs WHERE action=$1 AND resource_id=$2"
+            : "SELECT count(*)::integer AS n FROM reseller_audit WHERE action=$1 AND target_id=$2",[action,customerVehicle.id])).n;
+          // Photographs through the customer's own upload rules, attributed to the operator.
+          await request(op("reseller","/image"),{...otherResellerAuth,body:photoForm(),expected:404});
+          await request(op("reseller","/image"),{...tenantAuth,body:photoForm(),expected:401});
+          await request(op("platform","/image"),{...platformAuth,body:(()=>{const body=new FormData();body.set("image",new Blob([Buffer.from("not an image")]),"x.png");return body;})(),expected:400});
+          // A separate administrator of the same reseller writes here, so the shared per-operator write limit is not consumed.
+          const workspaceEmail=`workspace-${nonce}@example.test`;
+          // Its session token is issued directly, so the shared reseller sign-in limit is not consumed either.
+          const workspaceAdmin=await db("INSERT INTO reseller_admins(reseller_id,full_name,email,password_hash) VALUES($1,'Workspace Fixture',$2,$3) RETURNING id::text,token_version",[a.id,workspaceEmail,hash]);
+          const workspaceAuth={token:require("../src/services/resellers").resellerToken(workspaceAdmin)};
+          const placed=await request(op("reseller","/image"),{...workspaceAuth,body:photoForm()});
+          assert.ok(placed.imageUrl);
+          assert.deepEqual(await request(op("platform","/image"),platformAuth),photo);
+          assert.deepEqual(await request(vehiclePath+"/image",viewerAuth),photo);
+          assert.equal(await opAudit("reseller","vehicle.image_replaced"),1);
+          await request(op("platform","/image"),{...platformAuth,method:"DELETE"});
+          assert.equal(await opAudit("platform","vehicle.image_removed"),1);
+          await request(op("reseller","/image"),{...resellerAuth,expected:404});
+          // Installation history, connectivity and alerts, scoped to the customer.
+          const opHistory=await request(op("platform","/installation-history"),platformAuth);
+          assert.deepEqual(opHistory,await request(vehiclePath+"/installation-history",tenantAuth));
+          await request(op("reseller","/installation-history"),{...otherResellerAuth,expected:404});
+          const opConnectivity=await request(op("reseller","/connectivity"),resellerAuth);
+          assert.deepEqual(opConnectivity,await request("/connectivity/vehicles/"+customerVehicle.id,tenantAuth));
+          await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
+            VALUES($1,1,$2,'Workspace','overspeed','warning','Workspace alert',now())`,[business.id,customerVehicle.id]);
+          await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)
+            VALUES($1,1,NULL,'Other','overspeed','warning','Other tenant alert',now())`,[otherBusiness.id]);
+          const opAlerts=await request(op("reseller","/alerts"),resellerAuth);
+          assert.ok(opAlerts.items.some(row=>row.message==="Workspace alert"));
+          assert.equal(opAlerts.items.some(row=>row.message==="Other tenant alert"),false);
+          await request(op("reseller","/alerts"),{...otherResellerAuth,expected:404});
+          // Trips and stops: the operator scope, the path vehicle only, no trip categories; each view is audited.
+          const priorReports=reportFixture;
+          reportFixture=async()=>[];
+          const now=Date.now();
+          const window=`from=${new Date(now-3600000).toISOString()}&to=${new Date(now).toISOString()}&timezone=Asia%2FKarachi`;
+          assert.deepEqual((await request(op("reseller","/history/trips?"+window),resellerAuth)).rows,[]);
+          assert.ok(Array.isArray((await request(op("platform","/history/stops?"+window),platformAuth)).rows));
+          await request(op("platform","/history/mileage?"+window),{...platformAuth,expected:400});
+          await request(op("platform","/history/trips?"+window+"&category=business"),{...platformAuth,expected:400});
+          await request(op("platform","/history/trips?"+window+"&tenantId="+otherBusiness.id),{...platformAuth,expected:400});
+          await request(op("reseller","/history/trips?"+window),{...otherResellerAuth,expected:404});
+          await request(op("platform","/history/trips/"+"a".repeat(64)+"?"+window),{...platformAuth,expected:404});
+          await request(op("platform","/history/trips/not-a-trip?"+window),{...platformAuth,expected:404});
+          assert.equal(await opAudit("reseller","vehicle.history_viewed"),1);
+          assert.equal(await opAudit("platform","vehicle.history_viewed"),1);
+          reportFixture=priorReports;
+          // Platform write actions (WC-D05) use the customer's rules and are recorded in the Platform audit log.
+          const originalMake=(await request(op("platform"),platformAuth)).make;
+          const renamed=await request(op("platform"),{...platformAuth,method:"PATCH",body:{make:"Platform make"}});
+          assert.equal(renamed.make,"Platform make");
+          await request(op("platform"),{...platformAuth,method:"PATCH",body:{imageUrl:"https://example.test/x.png"},expected:400});
+          assert.equal(await opAudit("platform","vehicle.updated"),1);
+          const gpsView=await request(op("platform","/gps-device"),platformAuth);
+          assert.ok("installed" in gpsView && Array.isArray(gpsView.available));
+          await request(op("platform","/gps-device"),{...platformAuth,method:"PUT",body:{traccarDeviceId:"abc"},expected:400});
+          await request("/platform/vehicles",{...platformAuth,body:{tenantId:"999999999",name:"Nowhere"},expected:404});
+          // The activity trail: Platform sees every source; a reseller never sees Platform entries.
+          const platformTrail=await request(op("platform","/audit"),platformAuth);
+          assert.ok(platformTrail.items.some(row=>row.source==="platform"&&row.action==="vehicle.updated"));
+          assert.ok(platformTrail.items.some(row=>row.source==="reseller"&&row.action==="vehicle.image_replaced"));
+          const resellerTrail=await request(op("reseller","/audit"),resellerAuth);
+          assert.equal(resellerTrail.items.some(row=>row.source==="platform"),false);
+          assert.ok(resellerTrail.items.some(row=>row.action==="vehicle.image_replaced"));
+          await request(op("reseller","/audit"),{...otherResellerAuth,expected:404});
+          await request(op("platform"),{...platformAuth,method:"PATCH",body:{make:originalMake}});
+        }
+
         // ---- GPS-TRACE-01: bounded, audited diagnostic captures with the mock provider (synthetic data only).
         const diag=op("reseller","/diagnostics");
         const identifier=(await db(`SELECT d.unique_identifier FROM vehicles v JOIN gps_devices d
@@ -962,6 +1038,32 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         assert.deepEqual([overviewBefore.provider.name,overviewBefore.provider.simulated,overviewBefore.limits.maxDurationMinutes],["mock",true,30]);
         assert.equal(overviewBefore.device.identifier,`••••${identifier.slice(-4)}`);
         assert.ok(overviewBefore.dependencies.length>=3);
+        // WC-04 / WC-D03: retained communication history without a capture, since the current installation only.
+        assert.deepEqual([overviewBefore.retention.rawPacketHours,overviewBefore.retention.eventDays,overviewBefore.retention.captureDays,
+          overviewBefore.retention.enforcement,overviewBefore.retention.rawLogging,overviewBefore.history.supported],[72,30,7,"disabled","disabled",true]);
+        const installedAt=Date.parse((await db("SELECT gps_installed_at FROM vehicles WHERE id=$1",[customerVehicle.id])).gps_installed_at);
+        const historyAudits=async action=>(await db("SELECT count(*)::integer AS n FROM reseller_audit WHERE action=$1 AND target_id=$2",[action,customerVehicle.id])).n;
+        const monthAgo=new Date(Date.now()-29*86400000).toISOString();
+        const historyView=await request(diag+"/history?from="+encodeURIComponent(monthAgo),resellerAuth);
+        assert.equal(historyView.simulated,true);
+        assert.equal(historyView.availability.installed,true);
+        assert.ok(Date.parse(historyView.availability.events.retainedFrom)>=installedAt && Date.parse(historyView.availability.rawPackets.retainedFrom)>=installedAt);
+        assert.ok(historyView.records.every(row=>Date.parse(row.occurredAt)>=installedAt),"nothing from before this installation");
+        assert.equal(JSON.stringify(historyView).includes(identifier),false,"identifiers never appear in history");
+        assert.equal(await historyAudits("vehicle.diagnostics_history_viewed"),1);
+        if(historyView.nextBefore){await request(diag+"/history?from="+encodeURIComponent(monthAgo)+"&before="+encodeURIComponent(historyView.nextBefore),resellerAuth);}
+        assert.equal(await historyAudits("vehicle.diagnostics_history_viewed"),1,"paging is not audited again");
+        for(const bad of ["kind=raw","direction=none","limit=500","from=yesterday","tenantId="+otherBusiness.id,"from="+encodeURIComponent(new Date(Date.now()-60*86400000).toISOString())]){
+          await request(diag+"/history?"+bad,{...resellerAuth,expected:400});
+        }
+        await request(diag+"/history",{...otherResellerAuth,expected:404});
+        await request(diag+"/history",{...tenantAuth,expected:401});
+        const historyCsv=String(await request(diag+"/history/export?format=csv",resellerAuth));
+        assert.match(historyCsv,/^# Synthetic diagnostic history/);
+        assert.equal(historyCsv.includes(identifier),false);
+        await request(diag+"/history/export?format=xml",{...resellerAuth,expected:400});
+        assert.equal(await historyAudits("vehicle.diagnostics_history_exported"),1);
+        assert.ok((await request(op("platform","/diagnostics/history?kind=connection"),platformAuth)).records.every(row=>row.kind==="connection"));
         await request(diag,{...otherResellerAuth,expected:404});
         await request(diag,{...tenantAuth,expected:401});
         const capturePath=diag+"/captures";
@@ -1468,7 +1570,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal(subscriptions.data.some(row=>"device_lifecycle" in row),false);
       await request(`/reseller/customers/${otherBusiness.id}/tracking-subscriptions`,{...resellerA,expected:404});
       // Batch C C2: lifecycle changes for an assigned customer, effective today, no terms or pricing, attributed to the reseller.
-      const subDay=(await db("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+      const subDay=(await db("SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS day")).day;
       const subTracker=880000+Math.floor(Math.random()*90000);
       const subDevice=await db(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,reseller_id,status,lifecycle_status)
         VALUES($1,$2,$3,$4,'assigned','installed') RETURNING id::text AS id`,[subTracker,`sub-${nonce}`,business.id,a.id]);
