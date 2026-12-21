@@ -29,7 +29,7 @@ async function report(query) {
       WHERE p.paid_on BETWEEN $1 AND $2 AND ($3::bigint IS NULL OR p.tenant_id=$3)
       UNION ALL
       SELECT p.currency,-p.amount FROM billing_payment_reversals r JOIN billing_payments p ON p.id=r.payment_id
-      WHERE (r.created_at AT TIME ZONE 'UTC')::date BETWEEN $1 AND $2 AND ($3::bigint IS NULL OR p.tenant_id=$3)
+      WHERE (r.created_at AT TIME ZONE 'Asia/Karachi')::date BETWEEN $1 AND $2 AND ($3::bigint IS NULL OR p.tenant_id=$3)
     ), received AS (SELECT currency,sum(amount) AS collected FROM ledger GROUP BY currency)
     SELECT currency,COALESCE(invoiced,0)::numeric(32,4) AS invoiced,
       COALESCE(collected,0)::numeric(32,4) AS collected,
@@ -37,11 +37,11 @@ async function report(query) {
     FROM amounts FULL OUTER JOIN received USING(currency) ORDER BY currency`,[start,end,tenantId]),
     pool.query(`SELECT count(*) FILTER(WHERE status IN ('active','past_due','trialing'))::int AS active,
       count(*) FILTER(WHERE status IN ('active','past_due','trialing') AND
-        next_bill_on <= ${b.UTC_TODAY}+notice_days)::int AS upcoming
+        next_bill_on <= ${b.TODAY}+notice_days)::int AS upcoming
       FROM billing_subscriptions WHERE ($1::bigint IS NULL OR tenant_id=$1)`,[tenantId]),
     pool.query(`SELECT s.id,s.tenant_id,t.name AS tenant_name,s.next_bill_on::text,s.renewal_mode
       FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id
-      WHERE s.status IN ('active','past_due','trialing') AND next_bill_on<=${b.UTC_TODAY}+notice_days
+      WHERE s.status IN ('active','past_due','trialing') AND next_bill_on<=${b.TODAY}+notice_days
         AND ($1::bigint IS NULL OR s.tenant_id=$1) ORDER BY s.next_bill_on,s.id LIMIT 25`,[tenantId]),
   ]);
   return { from:start,to:end,currencies:financial.rows,...subscriptions.rows[0],renewals:upcoming.rows };

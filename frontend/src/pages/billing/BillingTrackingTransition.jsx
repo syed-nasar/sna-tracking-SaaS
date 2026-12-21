@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Button, DataList, Feedback, Input, Panel, TenantLookup } from "./BillingUi";
-import { dataFrom, money, useBillingWrite, utcDay } from "./billing-data";
+import { dataFrom, money, useBillingWrite, businessDay } from "./billing-data";
 
 // Batch C C1: owner-controlled transition of trackers that are already installed. Nothing is activated
 // automatically: the owner chooses the customer, an explicit start date (today or later, so nothing is billed
@@ -19,8 +19,8 @@ function TransitionPreview({ preview, excluded, toggle }) {
   return <div className="space-y-3 border-t border-line pt-4" aria-label="Transition preview">
     <h3 className="font-semibold">Preview for {data.tenant.name}</h3>
     <DataList values={[
-      ["Service start (UTC)", data.startsOn],
-      ["Service term ends (UTC)", data.termEndsOn ?? "Open-ended"],
+      ["Service start (PKT)", data.startsOn],
+      ["Service term ends (PKT)", data.termEndsOn ?? "Open-ended"],
       ["Active subscriptions on the start date", `${data.impact.activeBefore} → ${data.impact.activeAfter}`],
       ...(billing.warning ? [] : [
         ["Billing plan", `${billing.planName} (${billing.includedDevices} device${billing.includedDevices === 1 ? "" : "s"} included)`],
@@ -84,8 +84,8 @@ export default function BillingTrackingTransition({ onDone }) {
         ...(values.termEndsOn ? { termEndsOn: values.termEndsOn } : {}) });
     }}>
       <TenantLookup required activeOnly onChange={value => { setTenant(value); setPreview(null); setResult(null); }} />
-      <Input name="startsOn" label="Service start date (UTC, today or later)" type="date" value={utcDay()} min={utcDay()} required />
-      <Input name="termEndsOn" label="Service term ends (UTC, optional)" type="date" min={utcDay()} />
+      <Input name="startsOn" label="Service start date (PKT, today or later)" type="date" value={businessDay()} min={businessDay()} required />
+      <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" min={businessDay()} />
       <Input name="reason" label="Reason or commercial approval reference" required minLength={3} maxLength={500} />
       <div className="md:col-span-2"><Button disabled={write.busy || !tenant}>Preview Transition</Button></div>
     </form>

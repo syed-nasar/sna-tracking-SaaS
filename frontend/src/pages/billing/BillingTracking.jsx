@@ -2,7 +2,7 @@ import { useState } from "react";
 import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { Lookup } from "../platform/connectivity/connectivity-ui";
 import { Button, DataList, Feedback, History, Input, Pagination, Panel, ReadState, Select, TenantLookup } from "./BillingUi";
-import { dataFrom, platformRoot, title, useBillingGet, useBillingWrite, utcDay } from "./billing-data";
+import { dataFrom, platformRoot, title, useBillingGet, useBillingWrite, businessDay } from "./billing-data";
 import BillingTrackingTransition from "./BillingTrackingTransition";
 
 // PO Decision 1: only explicit, active GPS tracking subscriptions are billable. Installing a device, keeping spare
@@ -35,8 +35,8 @@ function TrackingDetails({ id, onChanged }) {
       <DataList values={[["Status", <StatusBadge key="status" tone={TONE[state]}>{title(state)}</StatusBadge>],
         ["GPS device", `${sub.device_name || sub.device_identifier} (${title(sub.device_lifecycle)})`],
         ["Vehicle", sub.vehicle_name ? `${sub.vehicle_name}${sub.vehicle_archived ? " (archived, still billed until cancelled)" : ""}` : "—"],
-        ["Service start (UTC)", sub.starts_on], ["Service end (UTC)", sub.ends_on],
-        ["Service term ends (UTC)", sub.term_ends_on ?? "Open-ended"]]} />
+        ["Service start (PKT)", sub.starts_on], ["Service end (PKT)", sub.ends_on],
+        ["Service term ends (PKT)", sub.term_ends_on ?? "Open-ended"]]} />
       {actions.length > 0 && <div className="flex flex-wrap gap-2">{actions.map(([key, label]) =>
         <Button key={key} type="button" disabled={write.busy} onClick={() => setForm(key)}>{label}</Button>)}</div>}
       {form && <form className="space-y-3 border-t border-line pt-4" onSubmit={event => {
@@ -51,8 +51,8 @@ function TrackingDetails({ id, onChanged }) {
           name="deviceId" label="Replacement GPS device (installed, without a subscription)" required />}
         {form === "transfer" && <Lookup apiRoot={platformRoot} path="/tracking-subscriptions/vehicles" params={{ tenantId: sub.tenant_id }}
           name="vehicleId" label="Vehicle" required />}
-        {form === "cancel" && <Input name="endsOn" label="Service end date (UTC)" type="date" value={state === "expired" ? sub.term_ends_on : utcDay()} />}
-        {form === "renew" && <Input name="termEndsOn" label="New term end date (UTC)" type="date" min={sub.term_ends_on} required />}
+        {form === "cancel" && <Input name="endsOn" label="Service end date (PKT)" type="date" value={state === "expired" ? sub.term_ends_on : businessDay()} />}
+        {form === "renew" && <Input name="termEndsOn" label="New term end date (PKT)" type="date" min={sub.term_ends_on} required />}
         <Input name="reason" label="Reason" required minLength={3} maxLength={500} />
         <p className="text-sm text-muted">{form === "cancel" ? "Periods already invoiced stay invoiced. The device stays in inventory and on the vehicle."
           : form === "replace" ? "The same subscription continues on the new device, so the customer is not billed twice."
@@ -100,8 +100,8 @@ export default function BillingTracking({ initialTenant }) {
         <TenantLookup required activeOnly onChange={setTenant} />
         {tenant && <Lookup key={tenant.id} apiRoot={platformRoot} path="/tracking-subscriptions/eligible-devices" params={{ tenantId: tenant.id }}
           name="deviceId" label="Installed GPS device without a subscription" required />}
-        <Input name="startsOn" label="Service start date (UTC)" type="date" value={utcDay()} max={utcDay()} required />
-        <Input name="termEndsOn" label="Service term ends (UTC, optional)" type="date" min={utcDay()} />
+        <Input name="startsOn" label="Service start date (PKT)" type="date" value={businessDay()} max={businessDay()} required />
+        <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" min={businessDay()} />
         <Input name="reason" label="Reason or order reference" required minLength={3} maxLength={500} />
         <div className="flex flex-wrap gap-2"><Button primary disabled={write.busy || !tenant}>Activate</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>

@@ -187,7 +187,7 @@ async function generateDue(body, admin, source = "platform_batch") {
   const { limit } = v.fields(body,{ limit:v.integer(1,50) },["limit"]);
   const { rows } = await pool.query(
     `SELECT s.id,s.next_bill_on::text FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id
-      WHERE s.renewal_mode='automatic' AND s.status IN ('trialing','active','past_due') AND s.next_bill_on<=${b.UTC_TODAY}
+      WHERE s.renewal_mode='automatic' AND s.status IN ('trialing','active','past_due') AND s.next_bill_on<=${b.TODAY}
       AND t.status='active' ORDER BY s.next_bill_on,s.id LIMIT $1`, [limit]
   );
   const results = [];

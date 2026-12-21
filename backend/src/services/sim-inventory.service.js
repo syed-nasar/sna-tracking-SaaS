@@ -21,9 +21,11 @@ const simFields = {
   supplierReference: ["supplier_reference", v.text(150)], purchaseCost: ["purchase_cost", v.money],
   currency: ["currency", v.pattern(/^[A-Z]{3}$/, (s) => s.toUpperCase())], notes: ["notes", v.text(2000)],
 };
-const today = "(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date";
+// WC-D01: SIM days follow the Asia/Karachi calendar. Period boundaries entered as dates are stored at
+// 00:00 UTC (05:00 PKT the same day), so their Karachi calendar date is unchanged.
+const today = "(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Karachi')::date";
 const effectiveEnd = "COALESCE(p.superseded_at, p.expires_at)";
-const daysLeft = `((${effectiveEnd} AT TIME ZONE 'UTC')::date - ${today})`;
+const daysLeft = `((${effectiveEnd} AT TIME ZONE 'Asia/Karachi')::date - ${today})`;
 const masked = (sql) => `CASE WHEN ${sql} IS NOT NULL THEN '••••' || right(${sql}, 4) END`;
 const currentPlan = `LEFT JOIN LATERAL (
     SELECT * FROM sim_plan_periods
@@ -40,8 +42,8 @@ const inventoryFrom = `FROM sim_cards s
 const inventoryFields = `s.id, s.label, s.lifecycle, s.operator_id AS "operatorId", o.name AS "operatorName",
   ${masked("s.iccid")} AS "maskedIccid", ${masked("s.imsi")} AS "maskedImsi", ${masked("s.msisdn")} AS "maskedMsisdn",
   s.form_factor AS "formFactor", s.customer_label AS "customerLabel", s.customer_notes AS "customerNotes",
-  (s.purchased_at AT TIME ZONE 'UTC')::date::text AS "purchasedAt",
-  (s.activated_at AT TIME ZONE 'UTC')::date::text AS "activatedAt",
+  (s.purchased_at AT TIME ZONE 'Asia/Karachi')::date::text AS "purchasedAt",
+  (s.activated_at AT TIME ZONE 'Asia/Karachi')::date::text AS "activatedAt",
   s.created_at AS "createdAt", s.updated_at AS "updatedAt",
   a.id AS "assignmentId", a.device_id AS "deviceId", COALESCE(d.device_name, d.unique_identifier) AS "deviceName",
   planned.id AS "latestPeriodId", p.terms->>'name' AS "planName", p.starts_at AS "planStartsAt",

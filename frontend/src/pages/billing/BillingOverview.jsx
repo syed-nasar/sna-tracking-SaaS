@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, CreditCard, ReceiptText } from "lucide-react";
 import { Button,DataList,Feedback,Input,Pagination,Panel,ReadState,Select,TenantLookup } from "./BillingUi";
-import { dataFrom,money,title,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
+import { dataFrom,money,title,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
 
 export function BillingReport({ onCustomer,compact = false }) {
   const [query,setQuery] = useState({});
@@ -19,8 +19,8 @@ export function BillingReport({ onCustomer,compact = false }) {
     </header>
     {!compact && <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input name="from" label="Report Start (UTC)" type="date" />
-        <Input name="to" label="Report End (UTC)" type="date" />
+        <Input name="from" label="Report Start (PKT)" type="date" />
+        <Input name="to" label="Report End (PKT)" type="date" />
       </div>
       <TenantLookup blank="All customers" onChange={setCustomer} />
       <div className="flex flex-wrap gap-2"><Button>Apply Report Filters</Button>
@@ -29,7 +29,7 @@ export function BillingReport({ onCustomer,compact = false }) {
     </form>}
     <ReadState {...result} />
     {report && <>
-      <p className="text-sm text-muted">{report.from} to {report.to} UTC · Balances as of now</p>
+      <p className="text-sm text-muted">{report.from} to {report.to} PKT · Balances as of now</p>
       {compact?<dl className="dashboard-billing-metrics">
         <div><ReceiptText aria-hidden="true" size={20}/><dt>Active Subscriptions</dt><dd>{report.active ?? "Unavailable"}</dd></div>
         <div><CalendarDays aria-hidden="true" size={20}/><dt>Renewals Due or Upcoming</dt><dd>{report.upcoming ?? "Unavailable"}</dd></div>
@@ -52,7 +52,7 @@ export function BillingReport({ onCustomer,compact = false }) {
         {report.renewals.length===0 && <p className="text-sm text-muted">No renewals within the configured notice windows.</p>}
         <ul className="divide-y divide-line text-sm">
           {report.renewals.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span className="break-words">{row.tenant_name} · {row.next_bill_on} UTC · {title(row.renewal_mode)}</span>
+            <span className="break-words">{row.tenant_name} · {row.next_bill_on} PKT · {title(row.renewal_mode)}</span>
             <Button type="button" onClick={() => onCustomer({ id:row.tenant_id,name:row.tenant_name })}>View Invoices</Button>
           </li>)}
         </ul>
@@ -84,8 +84,8 @@ export function BillingLicenses() {
         <Select name="deployment" label="Deployment" choices={[["hosted","Hosted"],["self_hosted","Self-hosted"]]} />
         <Input name="deviceLimit" label="Device limit" type="number" min="1" />
         <Input name="userLimit" label="User limit" type="number" min="1" />
-        <Input name="startsOn" label="Start UTC" type="date" value={utcDay()} required />
-        <Input name="endsOn" label="End UTC" type="date" />
+        <Input name="startsOn" label="Start (PKT)" type="date" value={businessDay()} required />
+        <Input name="endsOn" label="End (PKT)" type="date" />
         <Input name="notes" label="Internal notes" maxLength={500} />
       </div>
       <Button primary disabled={write.busy}>Save license metadata</Button>

@@ -1,7 +1,7 @@
 import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select,TenantLookup,VersionLookup } from "./BillingUi";
-import { dataFrom,money,title,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
+import { dataFrom,money,title,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
 
 const states = ["draft","trialing","active","past_due","suspended","cancelled","expired"];
 const actions = {
@@ -32,8 +32,8 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
     <ReadState data={sub} error={error} />
     <Feedback {...write} />
     {sub && <>
-      <DataList values={[["Plan",sub.plan_name],["Status",<StatusBadge domain="subscription" status={sub.effective_status} />],["Start (UTC)",sub.starts_on],
-        ["Next Billing Date (UTC)",sub.next_bill_on],["Trial Ends",sub.trial_ends_on],["Grace Through",sub.grace_until],
+      <DataList values={[["Plan",sub.plan_name],["Status",<StatusBadge domain="subscription" status={sub.effective_status} />],["Start (PKT)",sub.starts_on],
+        ["Next Billing Date (PKT)",sub.next_bill_on],["Trial Ends",sub.trial_ends_on],["Grace Through",sub.grace_until],
         ["Base price",money(sub.effective_base,sub.currency)],["Extra device",money(sub.effective_excess,sub.currency)],
         ["Device / user limits",`${sub.device_limit ?? "Unspecified"} / ${sub.user_limit ?? "Unspecified"}`],
         ["Billing warning",title(sub.entitlements.warning)]]} />
@@ -54,7 +54,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
       <div className="flex flex-wrap gap-2">
         {["draft","trialing","active","past_due","suspended"].includes(sub.status) &&
           <Button onClick={() => setEditingTerms((value) => !value)}>Change plan or pricing</Button>}
-        {["trialing","active","past_due"].includes(sub.status) && sub.next_bill_on <= utcDay() &&
+        {["trialing","active","past_due"].includes(sub.status) && sub.next_bill_on <= businessDay() &&
           <Button primary disabled={write.busy} onClick={() => write.submit("post",path+"/invoices",
             { periodStart:sub.next_bill_on },(invoice) => onInvoice(invoice.id))}>Generate due invoice</Button>}
       </div>
@@ -62,7 +62,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
         event.preventDefault();
         void write.submit("post",path+"/terms",{ ...dataFrom(event),effectiveOn:sub.next_bill_on },() => setEditingTerms(false));
       }}>
-        <p className="text-sm text-muted">Changes take effect at the next unbilled period start, {sub.next_bill_on} UTC.</p>
+        <p className="text-sm text-muted">Changes take effect at the next unbilled period start, {sub.next_bill_on} PKT.</p>
         <TermsInputs revision={revision} busy={write.busy} />
         <Button primary disabled={write.busy}>Approve new terms</Button>
       </form>}
@@ -115,7 +115,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
         void write.submit("post","/subscriptions",dataFrom(event),(sub) => { setCreating(false); setSelected(sub.id); });
       }}>
         <TenantLookup required activeOnly />
-        <Input name="startsOn" label="Start date (UTC)" type="date" value={utcDay()} required />
+        <Input name="startsOn" label="Start date (PKT)" type="date" value={businessDay()} required />
         <Select name="renewalMode" label="Renewal mode" choices={modes} />
         <Input name="noticeDays" label="Renewal notice days" type="number" min="0" max="365" value="7" required />
         <TermsInputs revision={revision} busy={write.busy} />
@@ -127,7 +127,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
         {result.data?.data.map((row) => <li key={row.id} className="py-2">
           <button className="w-full break-words text-left font-semibold hover:text-accent"
             onClick={() => { setSelected(row.id);setCreating(false); }}>{row.tenant_name} · #{row.id}</button>
-          <p className="text-sm text-muted">{row.plan_name} · <StatusBadge domain="subscription" status={row.effective_status} /> · {row.next_bill_on} UTC</p>
+          <p className="text-sm text-muted">{row.plan_name} · <StatusBadge domain="subscription" status={row.effective_status} /> · {row.next_bill_on} PKT</p>
         </li>)}
       </ul>
       <Pagination result={result.data} offset={query.offset} onChange={(offset) => setQuery({ ...query,offset })}

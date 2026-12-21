@@ -3,7 +3,7 @@ import { useRef,useState } from "react";
 import { Link,useParams } from "react-router-dom";
 import { useBrand } from "../../context/brand";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,ReasonForm,Select,TenantLookup } from "./BillingUi";
-import { dataFrom,money,title,useBillingGet,useBillingWrite,useRequestKey,utcDay } from "./billing-data";
+import { dataFrom,money,title,useBillingGet,useBillingWrite,useRequestKey,businessDay } from "./billing-data";
 
 const lineKinds = ["hardware_sale","hardware_rental","connectivity","discount","tax","adjustment"];
 const statuses = ["draft","issued","partially_paid","paid","overdue","void"];
@@ -44,7 +44,7 @@ function InvoiceContent({ invoice, print = false }) {
   return <div className="space-y-4">
     <DataList values={[
       ["Customer",invoice.tenant_name],["Status",title(invoice.status)],["Currency",invoice.currency],
-      ["Issue Date (UTC)",invoice.issued_on],["Due Date (UTC)",invoice.due_on],
+      ["Issue Date (PKT)",invoice.issued_on],["Due Date (PKT)",invoice.due_on],
       ["Service Period",invoice.period_start ? `${invoice.period_start} to ${invoice.period_end} (exclusive)` : null],
       ["Corrects Invoice",invoice.corrects_invoice_id && `#${invoice.corrects_invoice_id}`],
     ]} />
@@ -77,7 +77,7 @@ function Payments({ invoice,revision,write,platform }) {
     <ReadState {...result} empty={result.data?.data.length===0} emptyText="No payments recorded." />
     <ul className="divide-y divide-line text-sm">
       {result.data?.data.map((payment) => <li key={payment.id} className="space-y-2 break-words py-2">
-        <p>{money(payment.amount,payment.currency)} · {payment.paid_on} UTC · {title(payment.method)}
+        <p>{money(payment.amount,payment.currency)} · {payment.paid_on} PKT · {title(payment.method)}
           {payment.reversed_at ? " · Reversed" : ""}</p>
         {platform && <>
           {payment.external_reference && <p className="text-muted">Reference {payment.external_reference}</p>}
@@ -125,8 +125,8 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
           <form className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
             event.preventDefault(); void write.submit("post",path+"/finalize",dataFrom(event));
           }}>
-            <Input name="issuedOn" label="Issue Date (UTC)" type="date" value={utcDay()} required />
-            <Input name="dueOn" label="Due date (UTC, optional)" type="date" />
+            <Input name="issuedOn" label="Issue Date (PKT)" type="date" value={businessDay()} required />
+            <Input name="dueOn" label="Due date (PKT, optional)" type="date" />
             <Button primary disabled={write.busy}>Finalize invoice</Button>
           </form>
         </>}
@@ -139,7 +139,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
             });
           }}>
             <Input name="amount" label={`Payment amount (${invoice.currency})`} inputMode="decimal" required />
-            <Input name="paidOn" label="Payment date (UTC)" type="date" value={utcDay()} required />
+            <Input name="paidOn" label="Payment date (PKT)" type="date" value={businessDay()} required />
             <Select name="method" label="Payment method" choices={[["cash","Cash"],["bank_transfer","Bank transfer"],["cheque","Cheque"],["other","Other"]]} />
             <Input name="externalReference" label="External reference" maxLength={120} />
             <Input name="notes" label="Internal payment notes" maxLength={500} />

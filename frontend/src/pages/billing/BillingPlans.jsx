@@ -1,7 +1,7 @@
 import { RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select } from "./BillingUi";
-import { dataFrom,money,useBillingGet,useBillingWrite,utcDay } from "./billing-data";
+import { dataFrom,money,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
 import { formatCount } from "../../components/design-system-format";
 
 function PlanDetails({ plan,onChanged }) {
@@ -38,7 +38,7 @@ function PlanDetails({ plan,onChanged }) {
     }}>
       <h3 className="font-semibold">New effective-dated price</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input name="effectiveOn" label="Effective date (UTC)" type="date" value={utcDay()} required />
+        <Input name="effectiveOn" label="Effective date (PKT)" type="date" value={businessDay()} required />
         <Input name="intervalMonths" label="Billing interval (months)" type="number" min="1" max="60" value="1" required />
         <Input name="currency" label="Currency code" value="PKR" maxLength={3} required />
         <Input name="basePrice" label="Base price" inputMode="decimal" required />

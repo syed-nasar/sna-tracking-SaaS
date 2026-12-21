@@ -1,3 +1,4 @@
+import { applicationDay } from "../services/application-time";
 import { formatCount } from "./design-system-format";
 import { StatusBadge } from "./WorkspaceUi";
 import SimCustomerDetails from "./SimCustomerDetails";
@@ -14,7 +15,7 @@ export default function SimConnectivityPanel({ sim, error, canEdit, save }) {
     {sim.maskedSimReference && <div><dt className="text-muted">SIM Reference</dt><dd>{sim.maskedSimReference}</dd></div>}
     {sim.planName && <div><dt className="text-muted">Connectivity Plan</dt><dd className="break-words">{sim.planName}</dd></div>}
     {sim.expiresAt && <div><dt className="text-muted">Planned Expiry</dt>
-      <dd>{sim.expiresAt.slice(0, 10)} UTC · {sim.daysRemaining <= 0 ? "Expired" : `${formatCount(sim.daysRemaining, "day")} remaining`}</dd></div>}
+      <dd>{applicationDay(new Date(sim.expiresAt)) ?? sim.expiresAt.slice(0, 10)} PKT · {sim.daysRemaining <= 0 ? "Expired" : `${formatCount(sim.daysRemaining, "day")} remaining`}</dd></div>}
     <div><dt className="text-muted">Carrier Status and Usage</dt><dd>Not integrated</dd></div>
     {sim.simId && <SimCustomerDetails sim={sim} canEdit={canEdit} save={save} />}
   </dl>;

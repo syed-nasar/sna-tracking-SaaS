@@ -1,3 +1,4 @@
+import { applicationDay } from "../services/application-time";
 import { useEffect, useId, useState } from "react";
 import { DataTable, Panel, SectionHeading } from "../components/EnterpriseUi";
 import { Button, Modal, StateNotice, StatusBadge } from "../components/WorkspaceUi";
@@ -59,7 +60,7 @@ const SUBSCRIPTION_ACTIONS = {
   transfer: { title: "Move to Another Vehicle", note: "The service follows the tracker to the chosen vehicle of this customer.", button: "Move" },
 };
 const statusText = value => value ? value[0].toUpperCase() + value.slice(1) : "—";
-const utcToday = () => new Date().toISOString().slice(0, 10);
+const businessToday = () => applicationDay();
 
 function SubscriptionDialog({ path, dialog, busy, onSubmit, onClose }) {
   const labelId = useId();
@@ -97,7 +98,7 @@ function SubscriptionDialog({ path, dialog, busy, onSubmit, onClose }) {
           <option value="" disabled>Select</option>
           {choices.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>}
-      {dialog.kind === "activate" && <input type="hidden" name="startsOn" value={utcToday()} />}
+      {dialog.kind === "activate" && <input type="hidden" name="startsOn" value={businessToday()} />}
       <label className="grid gap-1 text-sm">Reason or order reference
         <input name="reason" className="control w-full min-w-0" required minLength={3} maxLength={500} autoFocus={!listPath} /></label>
       <div className="flex flex-wrap justify-end gap-2">

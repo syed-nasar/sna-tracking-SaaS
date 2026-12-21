@@ -35,11 +35,11 @@ export default function CustomerBillingPage() {
           {subscriptions.error && <Button onClick={() => retrySubscription(value => value + 1)}>Retry Subscription</Button>}
           {sub && <DataList values={[
             ["Plan",sub.plan_name],["Status",<StatusBadge domain="subscription" status={sub.effective_status}>{title(sub.effective_status)}</StatusBadge>],
-            ["Next Billing Date (UTC)",["active","trialing","past_due"].includes(sub.status) ? sub.next_bill_on : "—"],
+            ["Next Billing Date (PKT)",["active","trialing","past_due"].includes(sub.status) ? sub.next_bill_on : "—"],
             ["Price",money(sub.effective_base,sub.currency)],
             ...(!personal ? [["Included Devices",sub.included_devices],["User Limit",sub.user_limit]] : []),
-            ...(sub.trial_ends_on ? [["Trial ends (UTC)",sub.trial_ends_on]] : []),
-            ...(sub.grace_until ? [["Payment grace through (UTC)",sub.grace_until]] : []),
+            ...(sub.trial_ends_on ? [["Trial ends (PKT)",sub.trial_ends_on]] : []),
+            ...(sub.grace_until ? [["Payment grace through (PKT)",sub.grace_until]] : []),
             ...(sub.entitlements.warning ? [["Billing notice",title(sub.entitlements.warning)]] : []),
           ]} />}
           {sub && ["active","trialing","past_due"].includes(sub.status) && sub.days_to_renewal <= sub.notice_days &&
@@ -54,7 +54,7 @@ export default function CustomerBillingPage() {
           <ul className="divide-y divide-line" aria-label="GPS tracking subscriptions">
             {tracking.data?.data?.map(row => <li key={row.id} className="break-words py-2 text-sm">
               <span className="font-semibold">{row.vehicle_name ?? "No vehicle"}</span> · {row.device_name || row.device_identifier} · <StatusBadge tone={{ active:"positive",suspended:"caution",cancelled:"neutral" }[row.status]}>{title(row.status)}</StatusBadge>
-              <span className="block text-muted">From {row.starts_on}{row.ends_on ? ` to ${row.ends_on}` : ""} (UTC)</span>
+              <span className="block text-muted">From {row.starts_on}{row.ends_on ? ` to ${row.ends_on}` : ""} (PKT)</span>
             </li>)}
           </ul>
           <Pagination result={tracking.data?.pagination ? tracking.data : null} offset={trackingOffset} onChange={setTrackingOffset} />
@@ -69,7 +69,7 @@ export default function CustomerBillingPage() {
                 <button className="w-full break-words text-left font-semibold hover:text-accent" onClick={() => setSelected(row.id)}>
                   {row.invoice_number}
                 </button>
-                <p className="text-sm text-muted">{row.issued_on} UTC · <StatusBadge domain="invoice" status={row.status} /> · {money(row.total,row.currency)}</p>
+                <p className="text-sm text-muted">{row.issued_on} PKT · <StatusBadge domain="invoice" status={row.status} /> · {money(row.total,row.currency)}</p>
               </li>)}
             </ul>
             <Pagination result={invoices.data} offset={offset} onChange={setOffset} />

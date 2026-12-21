@@ -1,9 +1,11 @@
 import { useEffect,useRef,useState } from "react";
 import { platformApi,tenantApi } from "../../services/api";
+import { applicationDay } from "../../services/application-time";
 
 export const platformRoot = "/platform/billing";
 export const tenantRoot = "/billing";
-export const utcDay = () => new Date().toISOString().slice(0,10);
+// WC-D01: billing calendar days follow Asia/Karachi (PKT). Stored dates are shown unchanged.
+export const businessDay = () => applicationDay();
 export const title = (value) => value?.replaceAll("_"," ") ?? "—";
 export function money(value,currency) {
   if (value == null) return "—";

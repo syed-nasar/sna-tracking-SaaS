@@ -1,3 +1,4 @@
+import { applicationDay } from "../../../services/application-time";
 import { useEffect, useState } from "react";
 import { platformApi } from "../../../services/api";
 
@@ -10,7 +11,10 @@ export function message(error, fallback) {
 }
 
 export function day(value) {
-  return value ? `${value.slice(0, 10)} UTC` : "Unrecorded";
+  if (!value) return "Unrecorded";
+  // Date-only values are calendar dates; timestamps are converted to the Karachi calendar day.
+  const shown = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : applicationDay(new Date(value)) ?? value.slice(0, 10);
+  return `${shown} PKT`;
 }
 
 export function useConnectivityGet(path, params, revision = 0, apiRoot = root) {

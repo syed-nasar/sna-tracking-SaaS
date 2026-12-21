@@ -1,3 +1,4 @@
+import { applicationDay } from "../services/application-time";
 import { useEffect, useState } from "react";
 import AppShell from "../components/AppShell";
 import SimCustomerDetails from "../components/SimCustomerDetails";
@@ -40,7 +41,7 @@ export default function ResellerSims() {
               <div><dt className="text-muted">GPS device</dt><dd className="break-words">{sim.deviceName}</dd></div>
               <div><dt className="text-muted">Operator</dt><dd>{sim.operatorName || "Unrecorded"}</dd></div>
               {sim.maskedSimReference && <div><dt className="text-muted">SIM reference</dt><dd>{sim.maskedSimReference}</dd></div>}
-              {sim.expiresAt && <div><dt className="text-muted">Planned expiry</dt><dd>{sim.expiresAt.slice(0, 10)} UTC</dd></div>}
+              {sim.expiresAt && <div><dt className="text-muted">Planned expiry</dt><dd>{applicationDay(new Date(sim.expiresAt)) ?? sim.expiresAt.slice(0, 10)} PKT</dd></div>}
               <SimCustomerDetails sim={sim} canEdit save={async body => replace((await resellerApi.patch(`/reseller/sims/${sim.simId}`, body)).data)} />
             </dl>
           </li>)}</ul>)}

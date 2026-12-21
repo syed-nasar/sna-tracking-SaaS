@@ -381,7 +381,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     await request(route+"/assignment","PUT",{action:"remove",deviceId:gps.id,expectedAssignmentId:null,reason:"Missing expectation"},400);
     await request(route+"/assignment","PUT",{action:"remove",deviceId:gps.id,expectedAssignmentId:placed.assignmentId,reason:"Fixture removal"},200);
     assert.equal((await json(route)).deviceId,null);
-    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const day=(await one("SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS day")).day;
     await request(route+"/periods","POST",{planId:plan.id,startDate:day,expectedPeriodId:null,requestKey:"fixture-sim-period"},201);
     const current=await json(route);
     await request(route+"/renewals","POST",{expectedPeriodId:current.latestPeriodId,requestKey:"fixture-sim-renewal"},201);
@@ -392,7 +392,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
 
   await t.test("billing plan version, subscription lifecycle, invoice and payment over HTTP",async()=>{
     const root="/platform/billing";
-    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const day=(await one("SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS day")).day;
     const plan=await request(root+"/plans","POST",{code:"COMPLETION",name:"Completion Plan",audience:"both"},201);
     await request(root+"/plans/"+plan.id,"PATCH",{name:"Completion Updated"},200);
     const version=await request(root+"/plans/"+plan.id+"/versions","POST",{
@@ -427,7 +427,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
 
   await t.test("PO Decision 1: only explicit active GPS tracking subscriptions are billable",async()=>{
     const root="/platform/billing";
-    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const day=(await one("SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS day")).day;
     const fleet=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Tracking Fleet','tracking-fleet','business') RETURNING id");
     const vehicle=async(n,archived=false)=>one(`INSERT INTO vehicles(tenant_id,traccar_device_id,name,gps_installed_at,archived_at)
       VALUES ($1,$2,$3,now()-interval '1 day',$4) RETURNING id`,[fleet.id,700+n,"Tracked "+n,archived?new Date().toISOString():null]);
@@ -491,7 +491,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
   await t.test("C1: subscription term, renewal, expiry and bulk transition with preview, idempotency and no backdating",async()=>{
     const root="/platform/billing",tracking=root+"/tracking-subscriptions",transitions=tracking+"/transitions";
     const dates=await one(`SELECT d::text AS day,(d-1)::text AS yesterday,(d+30)::text AS later,(d+367)::text AS far,(d-60)::text AS old
-      FROM (SELECT (now() AT TIME ZONE 'UTC')::date AS d) x`);
+      FROM (SELECT (now() AT TIME ZONE 'Asia/Karachi')::date AS d) x`);
     const fleet=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Transition Fleet','transition-fleet','business') RETURNING id");
     const device=async(n,installed=true,owner=fleet.id)=>{
       const row=await one(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,status,lifecycle_status) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
@@ -577,7 +577,7 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
   // billing write route with permitted and forbidden actors and states, and checks resulting state and audit.
   await t.test("Step 43.5.4.11 billing mutation matrix: actors, states, results and audit",async()=>{
     const root="/platform/billing";
-    const day=(await one("SELECT (now() AT TIME ZONE 'UTC')::date::text AS day")).day;
+    const day=(await one("SELECT (now() AT TIME ZONE 'Asia/Karachi')::date::text AS day")).day;
     const customerToken=(await json("/auth/login",null,"POST",{tenantSlug:"later-business",email:"customer@example.test",password})).accessToken;
     const writes=[["/plans","POST"],["/plans/1","PATCH"],["/plans/1/versions","POST"],["/licenses","POST"],["/licenses/1","PATCH"],
       ["/subscriptions","POST"],["/subscriptions/generate-due","POST"],["/subscriptions/1/status","PATCH"],["/subscriptions/1/schedule","PATCH"],

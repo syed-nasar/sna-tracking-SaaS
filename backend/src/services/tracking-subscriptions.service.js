@@ -35,8 +35,8 @@ function addDays(day, count) {
 }
 
 const serviceStatus = `CASE WHEN s.status<>'active' THEN s.status
-  WHEN s.term_ends_on IS NOT NULL AND s.term_ends_on < ${b.UTC_TODAY} THEN 'expired'
-  WHEN s.starts_on > ${b.UTC_TODAY} THEN 'scheduled' ELSE 'active' END`;
+  WHEN s.term_ends_on IS NOT NULL AND s.term_ends_on < ${b.TODAY} THEN 'expired'
+  WHEN s.starts_on > ${b.TODAY} THEN 'scheduled' ELSE 'active' END`;
 const projection = `s.id,s.tenant_id,t.name AS tenant_name,t.customer_type,s.device_id,d.unique_identifier AS device_identifier,
   d.device_name,d.lifecycle_status AS device_lifecycle,s.vehicle_id,veh.name AS vehicle_name,veh.archived_at IS NOT NULL AS vehicle_archived,
   s.status,${serviceStatus} AS service_status,s.starts_on::text,s.ends_on::text,s.term_ends_on::text,s.created_at`;

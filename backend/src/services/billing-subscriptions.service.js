@@ -77,17 +77,17 @@ const listing = `SELECT s.id,s.tenant_id,t.name AS tenant_name,s.status,s.starts
   v.grace_days,v.included_devices,v.interval_months,
   COALESCE(term.base_override,v.base_price) AS effective_base,
   COALESCE(term.excess_override,v.excess_price) AS effective_excess,
-  (s.next_bill_on-${b.UTC_TODAY}) AS days_to_renewal,
+  (s.next_bill_on-${b.TODAY}) AS days_to_renewal,
   CASE WHEN s.status IN ('active','past_due','trialing') AND
     (s.status='past_due' OR EXISTS(SELECT 1 FROM billing_invoice_balances i WHERE i.subscription_id=s.id
-      AND i.voided_at IS NULL AND i.due_on < ${b.UTC_TODAY} AND i.balance>0)) THEN 'past_due'
-    WHEN s.status='trialing' AND s.trial_ends_on <= ${b.UTC_TODAY} THEN 'active'
+      AND i.voided_at IS NULL AND i.due_on < ${b.TODAY} AND i.balance>0)) THEN 'past_due'
+    WHEN s.status='trialing' AND s.trial_ends_on <= ${b.TODAY} THEN 'active'
     ELSE s.status END AS effective_status,
   (SELECT min(i.due_on + COALESCE((i.generation_terms->>'graceDays')::integer,0)) FROM billing_invoice_balances i
-    WHERE i.subscription_id=s.id AND i.voided_at IS NULL AND i.due_on < ${b.UTC_TODAY} AND i.balance>0)::text AS grace_until
+    WHERE i.subscription_id=s.id AND i.voided_at IS NULL AND i.due_on < ${b.TODAY} AND i.balance>0)::text AS grace_until
   FROM billing_subscriptions s JOIN tenants t ON t.id=s.tenant_id
   LEFT JOIN LATERAL (SELECT * FROM billing_subscription_terms st WHERE st.subscription_id=s.id
-    AND st.effective_on <= GREATEST(s.starts_on, ${b.UTC_TODAY}) ORDER BY st.effective_on DESC,st.id DESC LIMIT 1) term ON TRUE
+    AND st.effective_on <= GREATEST(s.starts_on, ${b.TODAY}) ORDER BY st.effective_on DESC,st.id DESC LIMIT 1) term ON TRUE
   LEFT JOIN billing_plan_versions v ON v.id=term.plan_version_id LEFT JOIN billing_plans p ON p.id=v.plan_id`;
 
 function entitlements(subscription, date) {

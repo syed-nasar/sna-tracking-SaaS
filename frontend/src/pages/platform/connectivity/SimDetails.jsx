@@ -1,3 +1,4 @@
+import { applicationDay } from "../../../services/application-time";
 import { Button, StatusBadge } from "../../../components/WorkspaceUi";
 import { date } from "../platform-operations-data";
 import { auditActionLabel } from "../audit-action-label";
@@ -84,7 +85,7 @@ function PeriodForm({ sim, submit, busy }) {
       {kind === "plan" ? (
         <>
           <Lookup path="/plans" params={{ operatorId: sim.operatorId, active: "true" }} name="planId" label="Plan" required disabled={busy} />
-          <Input name="startDate" label="Start Date (UTC)" type="date" value={new Date().toISOString().slice(0, 10)} required />
+          <Input name="startDate" label="Start Date (PKT)" type="date" value={applicationDay()} required />
         </>
       ) : <p className="text-sm text-muted">The renewal starts at the last recorded expiry, or today if that period expired.</p>}
       <Input name="providerReference" label="Provider Reference" maxLength={150} />

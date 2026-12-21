@@ -2,7 +2,10 @@ const pool = require("../config/db");
 const { fail, transaction, InventoryError } = require("./gps-inventory.service");
 const v = require("./connectivity-validation");
 
-const UTC_TODAY = "(now() AT TIME ZONE 'UTC')::date";
+const { SQL_TODAY } = require("./application-time");
+
+// WC-D01: billing "today" is the Asia/Karachi calendar day; stored dates are not reinterpreted.
+const TODAY = SQL_TODAY;
 const currencies = new Set(Intl.supportedValuesOf("currency"));
 
 function handle(operation) {
@@ -70,7 +73,7 @@ function renewalDate(start, anchor, months) {
 }
 
 async function today(client = pool) {
-  return (await client.query(`SELECT ${UTC_TODAY}::text AS day`)).rows[0].day;
+  return (await client.query(`SELECT ${TODAY}::text AS day`)).rows[0].day;
 }
 
 async function audit(client, adminId, tenantId, resource, id, action, details = {}) {
@@ -89,7 +92,7 @@ async function lockTenant(client, id) {
 }
 
 module.exports = {
-  pool, v, fail, transaction, UTC_TODAY, handle, currency, money, currencyScale, optionalMoney, date,
+  pool, v, fail, transaction, TODAY, handle, currency, money, currencyScale, optionalMoney, date,
   features, renewalDate, today, audit, lockTenant,
   requestKey: v.pattern(/^[\w-]{8,80}$/, undefined, false),
 };

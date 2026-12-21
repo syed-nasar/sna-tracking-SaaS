@@ -139,7 +139,7 @@ async function trackingCapacity(client, tenantId) {
     `SELECT (SELECT version.device_limit
         FROM billing_subscriptions subscription
         JOIN LATERAL (SELECT plan_version_id FROM billing_subscription_terms
-          WHERE subscription_id=subscription.id AND effective_on<=GREATEST(subscription.starts_on,(NOW() AT TIME ZONE 'UTC')::date)
+          WHERE subscription_id=subscription.id AND effective_on<=GREATEST(subscription.starts_on,(NOW() AT TIME ZONE 'Asia/Karachi')::date)
           ORDER BY effective_on DESC,id DESC LIMIT 1) terms ON TRUE
         JOIN billing_plan_versions version ON version.id=terms.plan_version_id
         WHERE subscription.tenant_id=$1 AND subscription.status IN ('trialing','active','past_due','suspended')) AS authorized,

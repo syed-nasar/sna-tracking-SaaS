@@ -24,7 +24,7 @@ async function plans(query) {
   const { rows } = await pool.query(
     `SELECT p.*, current_version.id AS current_version_id FROM billing_plans p
      LEFT JOIN LATERAL (SELECT id FROM billing_plan_versions
-       WHERE plan_id=p.id AND effective_on<=${b.UTC_TODAY} ORDER BY effective_on DESC LIMIT 1) current_version ON TRUE
+       WHERE plan_id=p.id AND effective_on<=${b.TODAY} ORDER BY effective_on DESC LIMIT 1) current_version ON TRUE
      WHERE strpos(lower(concat_ws(' ',p.name,p.code)), $1)>0
        AND ($2::boolean IS NULL OR (p.archived_at IS NOT NULL)=$2)
      ORDER BY p.id DESC LIMIT $3 OFFSET $4`,

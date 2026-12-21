@@ -43,11 +43,11 @@ async function recordPeriod(simId, kind, body, adminId) {
     if (!plan) fail(404, "Connectivity plan not found.");
     if (!plan.is_active || !plan.operator_active) fail(409, "Choose a plan from an active operator.");
     if (plan.operator_id !== sim.operator_id) fail(409, "The plan and SIM must use the same operator.");
-    const { rows: [{ today }] } = await client.query("SELECT ((now() AT TIME ZONE 'UTC')::date)::text AS today");
+    const { rows: [{ today }] } = await client.query("SELECT ((now() AT TIME ZONE 'Asia/Karachi')::date)::text AS today");
     const latestEnd = latest ? utcDay(latest.effective_end) : null;
     const start = renewal ? (latestEnd > today ? latestEnd : today) : input.startDate;
     if (start < today || (latest && start <= utcDay(latest.starts_at))) {
-      fail(409, "Choose a UTC date on or after today and later than the last recorded period start.");
+      fail(409, "Choose a date (Pakistan time) on or after today and later than the last recorded period start.");
     }
     if (latest && start < latestEnd) {
       await client.query(
