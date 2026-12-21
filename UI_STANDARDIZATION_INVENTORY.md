@@ -34,3 +34,5 @@
 - **UI-IMP-01, UX02, UX03:** the original selector acceptance criteria (historical or disallowed selections) are not recoverable. Current behaviour is documented above.
 - **UX07–UX09, UX11:** the original redesign acceptance criteria for the detail screens need recovery from the owner.
 - **UX19:** unknown-route message wording needs owner criteria.
+
+WC-14 addition: billing statuses and lifecycle values (`billing-data.js` `title`) now display in Title Case, and the tracking subscription actions read Replace Device, Move to Vehicle and Renew Term.

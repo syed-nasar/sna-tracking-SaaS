@@ -9,8 +9,8 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 | Item | Value |
 |---|---|
 | Assignment | WEB-CLOSURE-01, workstreams WC-01 to WC-14 |
-| Current workstream | WC-01 to WC-13 implemented and verified locally; migrations 039 and 040 applied to the office database; WC-14 consolidated regression next |
-| Exact next task | WC-14: consolidated regression (backend and frontend unit, lint, build, PG Step 42, Step 43 and WC-09, all WC and legacy browser scenarios) and the mandatory evidence list; then the section 24 final report |
+| Current workstream | WEB-CLOSURE-01 engineering-complete: WC-01 to WC-14 done; final report `WEB_CLOSURE_01_FINAL_REPORT.md` delivered |
+| Exact next task | None in this assignment. Subsequent milestones (DEMO-READY-01 first) start only on the owner's instruction |
 
 ## Workstream plan
 
@@ -30,7 +30,7 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 | WC-11 | UI standardization inventory and fixes | Implemented: UI_STANDARDIZATION_INVENTORY.md (109 files); Title Case buttons, action-specific labels, customer terminology, plural fix, catalog empty state; UI-IMP-04/09 investigated (UI-IMP-09a follow-up) |
 | WC-12 | Telemetry fields (GSM, battery, power, altitude) | Implemented: telemetry facts (connectivity, last valid position, speed, heading, ignition, GSM dBm, battery, external power, altitude, satellites) with Unknown/Unavailable/Last known; operator telemetry whitelisted server-side |
 | WC-13 | Register and roadmap reconciliation, PERF-AWS-01, DEMO-READY-01 matrix | Implemented: 170-row status recount, stale statuses corrected, 144-row correction; load-test.js (api, ingest, db-stats); DEMO_READY_01_ACCEPTANCE_MATRIX.md |
-| WC-14 | Consolidated regression and final report | Pending |
+| WC-14 | Consolidated regression and final report | Done: unit 86/86 and 60/60, lint clean, PG 16/16, 21/21, 5/5, 13 browser scenarios pass; fresh evidence incl. new WC04_PREVIEWS; fixed branded email preview wording and billing Title Case; report delivered |
 
 ## Environment
 
@@ -57,7 +57,9 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 | `e3abb40`, `cab028b`, `7aa2b43`, `e0f22cd`, `bbace6f`, `da7fec9` | WC-05, WC-07, WC-06/WC-12, WC-01 to WC-04, regression coverage, register and checkpoint (pushed) |
 | `0e739cb`, `23bec37` | WC-08 brand contrast and readiness document; WC-09 history summaries and retention (pushed) |
 | `743e304` | WC-10 prepaid protection, imports and rollout view (pushed) |
-| next | WC-11 UI standardisation; WC-13 register, load-test tooling and DEMO-READY-01 matrix |
+| `d85ed7f`, `f77eb13` | WC-11 UI standardisation; WC-13 register, load-test tooling and DEMO-READY-01 matrix (pushed) |
+| `ca0a10e` | WC-14 fixes and email evidence scenario (final tested commit) |
+| next | Final report and checkpoint |
 
 ## Test results (WEB-CLOSURE-01)
 
@@ -66,6 +68,7 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 - Browser (WC runner): WC01_MAP (incl. marker popup and WC-12 telemetry dialog), WC02_PLAYBACK, WC03_WORKSPACE (incl. operator telemetry) pass.
 - After WC-08/WC-09: WC02_PLAYBACK (incl. 12-month summary panel), DEFAULT, SNA_UVW, SNA_BATCH_C, SNA_RESPONSIVE_A11Y pass.
 - Legacy browser: DEFAULT, SNA_BATCH_C (incl. WC-06 selector: keyboard, search, Escape, save), STEP435_TRACKING_VISUAL, STEP435_TRACKING_ONLY, STEP435_MAP_VISUAL, SNA_UVW, SNA_RESPONSIVE_A11Y pass. One SNA_BATCH_C run failed once at "guide closed" and passed on rerun (intermittent; recorded).
+- WC-14 final consolidated regression (21 December 2026): backend 86/86, frontend 60/60, lint clean, Vite build; PG Step 42 16/16, Step 43 21/21 (rerun on `ca0a10e`), WC-09 5/5; browser WC01_MAP, WC02_PLAYBACK, WC03_WORKSPACE, WC04_PREVIEWS, DEFAULT, SNA_BATCH_C, SNA_UVW, SNA_RESPONSIVE_A11Y, STEP435_TRACKING_VISUAL, STEP435_TRACKING_ONLY, STEP435_MAP_VISUAL, STEP435_CUSTOMER_VISUAL, STEP435_SHELL_SCREENSHOTS all pass. The first pass, run in parallel with the unit tests, failed STEP435_MAP_VISUAL and STEP435_CUSTOMER_VISUAL at their first sign-out; both passed alone (fixture timing under load). SNA_BATCH_C's status expectation was updated to the Title Case display.
 - Fixed during verification: clustered markers had no accessible name/keyboard handler until first selection (decorated on every add now); marker popup lost on selection.
 
 ## Remaining blockers

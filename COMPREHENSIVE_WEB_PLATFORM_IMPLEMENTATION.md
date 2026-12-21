@@ -1352,3 +1352,12 @@ Migrations 039 and 040 are additive. Each was applied to the office database aft
 - a rehearsal on a scratch cluster.
 
 The evidence is in `LOCAL_DATABASE_UPGRADE.md`. No subscription, invoice or financial record was created or changed.
+
+## WC-14 Consolidated verification (21 December 2026)
+
+Results, evidence paths and the section 24 report are in `WEB_CLOSURE_01_FINAL_REPORT.md`. Evidence review found two defects, both fixed in `ca0a10e`:
+
+- Email previews ignored the selected reseller brand in the subject and wording. Branded delivery already used it. The preview builders now take the brand name.
+- Billing statuses and lifecycle values displayed in lowercase, and three tracking actions were in sentence case. They now display in Title Case.
+
+A new browser scenario, WC04_PREVIEWS, captures the Email Delivery page with the real template renderer.
