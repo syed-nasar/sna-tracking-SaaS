@@ -11,6 +11,7 @@ import { BackLink, Button, ConfirmDialog, MetricCard, Modal, PageHeader, Refresh
 import { useAuth } from "../context/auth-context";
 import { brandAsset } from "../context/brand";
 import BrandMark from "../components/BrandMark";
+import { brandContrast } from "../components/brand-contrast";
 import { platformApi,resellerApi } from "../services/api";
 import CompanyOnboarding from "./platform/CompanyOnboarding";
 import { Paging, Table } from "./platform/PlatformOperationsUi";
@@ -269,6 +270,7 @@ function Settings({data,client,base,operate,busy,platform,section}){
         <strong className="min-w-0 break-words">{brand?.display_name||r.display_name}</strong>
       </div>
       <p className="text-sm text-muted">{brand?.welcome}</p>
+      <BrandContrast color={brand?.primary_color} />
       <Link className="text-accent" to={`/r/${r.slug}/login`}>Open customer sign-in</Link>
     </section>
     <section className={panel}><h2 className="font-semibold">{platform?"Brand images":"Brand Images"}</h2>
@@ -296,6 +298,21 @@ function Settings({data,client,base,operate,busy,platform,section}){
       </div>}
     </Form>}
   </>;
+}
+
+// WC-08: contrast of the brand colour where the product uses it.
+function BrandContrast({ color }) {
+  const result=brandContrast(color);
+  if(!result)return <p className="text-sm text-muted">No primary colour set: the default SNA colour is used.</p>;
+  return <div className="grid gap-2 text-sm" aria-label="Colour contrast" data-contrast={result.passes?"pass":"fail"}>
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="rounded-md px-3 py-1 font-semibold text-white" style={{backgroundColor:result.color}}>Sample Button</span>
+      <StatusBadge tone={result.passes?"positive":"caution"}>{result.passes?"Contrast checks pass":"Contrast needs attention"}</StatusBadge>
+    </div>
+    <ul className="grid gap-1">{result.checks.map(check=><li key={check.key} data-check={check.key}>
+      {check.passes?"Pass":"Below minimum"}: {check.label}, {check.ratio.toFixed(2)}:1 (minimum {check.minimum}:1)</li>)}</ul>
+    {!result.passes&&<p className="text-muted">Choose a darker or more saturated colour so buttons and links stay readable for all customers.</p>}
+  </div>;
 }
 
 export default function ResellerWorkspace({platform=false,onboard=false}){
