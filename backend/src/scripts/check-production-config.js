@@ -45,14 +45,19 @@ function validate(env) {
   if (env.ALLOW_DEV_INVITATION_TOKEN === "true") error("ALLOW_DEV_INVITATION_TOKEN", "must not be enabled in production.");
   if (env.ALLOW_MANUAL_INVITATION_TOKEN === "true") warn("ALLOW_MANUAL_INVITATION_TOKEN", "invitation tokens are shown to operators; use only without email delivery.");
 
-  const smtp = ["ALERT_SMTP_HOST", "ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_SMTP_FROM"].some(name => present(env[name]));
+  // WC-07: EMAIL_DELIVERY_MODE is disabled, simulated or smtp. Simulated mode never sends and must not reach production.
+  const mode = (env.EMAIL_DELIVERY_MODE ?? "").trim().toLowerCase();
+  if (mode && !["disabled", "simulated", "smtp"].includes(mode)) error("EMAIL_DELIVERY_MODE", "must be disabled, simulated or smtp.");
+  if (mode === "simulated") warn("EMAIL_DELIVERY_MODE", "simulated: messages are built but never delivered; use only for demonstrations.");
+  if (present(env.EMAIL_RATE_LIMIT_PER_MINUTE) && !integer(env.EMAIL_RATE_LIMIT_PER_MINUTE, 1, 600)) error("EMAIL_RATE_LIMIT_PER_MINUTE", "must be a whole number from 1 to 600.");
+  const smtp = mode === "smtp" || (mode !== "disabled" && mode !== "simulated" && ["ALERT_SMTP_HOST", "ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_SMTP_FROM"].some(name => present(env[name])));
   if (smtp) {
     if (!present(env.ALERT_SMTP_HOST)) error("ALERT_SMTP_HOST", "is required when email is configured.");
     if (!present(env.ALERT_SMTP_FROM)) error("ALERT_SMTP_FROM", "is required when email is configured.");
     if (present(env.ALERT_SMTP_PORT) && !integer(env.ALERT_SMTP_PORT, 1, 65535)) error("ALERT_SMTP_PORT", "must be a port number.");
     if (present(env.ALERT_SMTP_USER) !== present(env.ALERT_SMTP_PASSWORD)) error("ALERT_SMTP_USER", "and ALERT_SMTP_PASSWORD must be set together.");
     if (!/^[0-9a-f]{64}$/i.test(env.INVITATION_EMAIL_KEY ?? "")) error("INVITATION_EMAIL_KEY", "must be 64 hexadecimal characters when email is configured.");
-  } else {
+  } else if (mode !== "simulated") {
     warn("ALERT_SMTP_HOST", "email is not configured: alerts and invitations are not emailed (SMTP-DEMO-01 pending).");
   }
   if (present(env.INVITATION_EMAIL_KEY) && !/^[0-9a-f]{64}$/i.test(env.INVITATION_EMAIL_KEY)) error("INVITATION_EMAIL_KEY", "must be 64 hexadecimal characters.");

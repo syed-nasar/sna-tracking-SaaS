@@ -1,22 +1,30 @@
 const pool = require("../config/db");
+const { renderEmail } = require("./email-templates");
 
-const entities = {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
-const escape = value => value.replace(/[&<>"']/g,ch=>entities[ch]);
-
-async function brandedContent(resellerId, text, activationUrl) {
-  if (!resellerId) return {text};
-  const {rows:[asset]}=await pool.query("SELECT png FROM reseller_brand_assets WHERE reseller_id=$1 AND kind='logo'",[resellerId]);
-  const logo=asset?'<img src="cid:sna-brand-logo" alt="" width="96" style="object-fit:contain">':"";
-  const link=activationUrl?escape(activationUrl):null;
-  let body=escape(text);
-  if(link)body=body.replace(link,()=>`<a href="${link}">${link}</a>`);
+// WC-07 / WC-08: the reseller's brand (name, colour, support contacts, logo) is applied to customer email.
+async function emailBrand(resellerId, db = pool) {
+  if (!resellerId) return { brand: {}, logo: null };
+  const { rows: [reseller] } = await db.query(
+    "SELECT display_name,primary_color,support_email,support_phone FROM resellers WHERE id=$1", [resellerId]);
+  const { rows: [asset] } = await db.query("SELECT png FROM reseller_brand_assets WHERE reseller_id=$1 AND kind='logo'", [resellerId]);
   return {
-    text,
-    html:`<!doctype html><html><body>${logo}<div style="white-space:pre-wrap;font-family:Arial,sans-serif">${body}</div></body></html>`,
-    attachments:asset?[{filename:"brand.png",content:asset.png,contentType:"image/png",cid:"sna-brand-logo"}]:[],
+    brand: { name: reseller?.display_name, primaryColor: reseller?.primary_color, supportEmail: reseller?.support_email,
+      supportPhone: reseller?.support_phone, logo: Boolean(asset) },
+    logo: asset ? { filename: "brand.png", content: asset.png, contentType: "image/png", cid: "sna-brand-logo" } : null,
   };
 }
-async function sendBranded(mail,resellerId,message,link) {
-  await mail.sendMail({...message,...await brandedContent(resellerId,message.text,link)});
+
+async function brandedMessage(resellerId, message, db = pool) {
+  const { template, ...rest } = message;
+  const { brand, logo } = await emailBrand(resellerId, db);
+  const { html, text } = renderEmail(template, brand);
+  return { ...rest, text, html, attachments: logo ? [logo] : [] };
 }
-module.exports={sendBranded};
+
+// `message.template` holds the structured content (see email-templates.js); text and HTML are both rendered
+// from it so the two never disagree.
+async function sendBranded(mail, resellerId, message) {
+  await mail.sendMail(await brandedMessage(resellerId, message));
+}
+
+module.exports = { sendBranded, brandedMessage, emailBrand };

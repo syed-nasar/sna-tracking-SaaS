@@ -26,6 +26,7 @@ import PlatformCustomers from "./pages/platform/PlatformCustomers";
 import PlatformVehicles from "./pages/platform/PlatformVehicles";
 import PlatformOperations from "./pages/platform/PlatformOperations";
 import PlatformHealth from "./pages/platform/PlatformHealth";
+const PlatformEmail = lazy(() => import("./pages/platform/PlatformEmail"));
 import PlatformAudit from "./pages/platform/PlatformAudit";
 import TenantDetails from "./pages/platform/TenantDetails";
 import CompanyOnboarding from "./pages/platform/CompanyOnboarding";
@@ -156,6 +157,7 @@ export default function App() {
             <Route path={detailPaths.platformVehicle} element={<DeferredPage><OperatorVehicles key="platform-vehicle" kind="platform" /></DeferredPage>} />
             <Route path="/platform/operations" element={<PlatformOperations />} />
             <Route path="/platform/health" element={<PlatformHealth />} />
+            <Route path="/platform/email" element={<DeferredPage><PlatformEmail /></DeferredPage>} />
             <Route path="/platform/audit" element={<PlatformAudit />} />
             <Route path="/platform/alerts" element={<PlatformAlertDiagnostics />} />
             <Route path="/platform/tenants/new" element={<CompanyOnboarding />} />

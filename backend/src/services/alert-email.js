@@ -1,5 +1,6 @@
 const pool = require("../config/db");
-const { smtpEnabled, transport, deliveryFailure } = require("./mail");
+const { smtpEnabled, transport, deliveryFailure, senderAddress } = require("./mail");
+const { alertEmail } = require("./email-content");
 const { sendBranded } = require("./brand-mail");
 
 async function runDelivery(mail) {
@@ -23,10 +24,9 @@ async function runDelivery(mail) {
   if (recipient && /^[^\s,@<>]+@[^\s,@<>]+$/.test(recipient.email)) {
     try {
       await sendBranded(mail,recipient.reseller_id,{
-        from: process.env.ALERT_SMTP_FROM, to: recipient.email,
+        from: senderAddress(), to: recipient.email,
         messageId: `<alert-${job.id}@sna-fleet.local>`,
-        subject: `${recipient.display_name||"SNA Fleet"} alert`,
-        text: `Alert: ${recipient.type.replaceAll("_"," ")}\nTime (UTC): ${recipient.occurred_at.toISOString()}\nSign in to ${recipient.display_name||"SNA Fleet"} to see authorized details.${recipient.support_email?"\nSupport: "+recipient.support_email:""}`,
+        ...alertEmail(recipient),
       });
       status = "sent";
     } catch (error) {

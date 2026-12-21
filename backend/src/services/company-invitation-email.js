@@ -1,7 +1,8 @@
 const crypto = require("node:crypto");
 const pool = require("../config/db");
 const { sendBranded } = require("./brand-mail");
-const { smtpEnabled, transport, deliveryFailure } = require("./mail");
+const { smtpEnabled, transport, deliveryFailure, senderAddress } = require("./mail");
+const { companyInvitationEmail } = require("./email-content");
 
 function frontendUrl() {
   try {
@@ -117,12 +118,11 @@ async function runInvitationDelivery(mail) {
       const token = unprotect(job.payload,job.invitation_id);
       if (crypto.createHash("sha256").update(token).digest("hex") !== recipient.token_hash) throw new Error("Invalid outbox payload");
       await sendBranded(mail,recipient.reseller_id,{
-        from:process.env.ALERT_SMTP_FROM,
+        from:senderAddress(),
         to:recipient.email,
         messageId:`<company-invitation-${job.invitation_id}@sna-fleet.local>`,
-        subject:`Activate your ${recipient.brand_name||"SNA Fleet Management"} account`,
-        text:`Hello ${recipient.full_name},\n\nYou have been invited to ${recipient.role==="tenant_admin"?"administer":"access"} ${recipient.name} in ${recipient.brand_name||"SNA Fleet Management"}. Open the link and choose a password to activate your account.\n\n${activationLink(token,recipient.brand_slug)}\n\nThis one-time invitation expires at ${recipient.expires_at.toISOString()} (UTC).\n${recipient.support_email?`Support: ${recipient.support_email}\\n`:""}`,
-      },activationLink(token,recipient.brand_slug));
+        ...companyInvitationEmail(recipient,activationLink(token,recipient.brand_slug)),
+      });
       status = "sent";
     } catch(error) {
       status = deliveryFailure(error,job.attempts);

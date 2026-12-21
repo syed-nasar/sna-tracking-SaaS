@@ -4,8 +4,9 @@ const pool = require("../config/db");
 const { transaction,fail } = require("./gps-inventory.service");
 const { audit } = require("./resellers");
 const { manualInvitation,configStatus,protect,unprotect,activationLink } = require("./company-invitation-email");
-const { transport,deliveryFailure } = require("./mail");
+const { transport,deliveryFailure,senderAddress } = require("./mail");
 const { sendBranded } = require("./brand-mail");
+const { resellerInvitationEmail } = require("./email-content");
 const hash = token => crypto.createHash("sha256").update(token).digest("hex");
 const secretId = id => `reseller:${id}`;
 
@@ -77,9 +78,9 @@ async function deliver(mail) {
     try {
       const token=unprotect(job.payload,secretId(job.invitation_id));
       if(hash(token)!==r.token_hash)throw Error();
-      await sendBranded(mail,r.reseller_id,{from:process.env.ALERT_SMTP_FROM,to:r.email,
-        messageId:`<reseller-invite-${job.invitation_id}@sna-fleet.local>`,subject:`Activate your ${r.display_name} reseller account`,
-        text:`Hello ${r.full_name},\n\nActivate your ${r.display_name} reseller workspace:\n${activationLink(token,r.slug,true)}\n\nThis link expires ${r.expires_at.toISOString()} (UTC).\n${r.support_email||""}`},activationLink(token,r.slug,true));
+      await sendBranded(mail,r.reseller_id,{from:senderAddress(),to:r.email,
+        messageId:`<reseller-invite-${job.invitation_id}@sna-fleet.local>`,
+        ...resellerInvitationEmail(r,activationLink(token,r.slug,true))});
       status="sent";
     }catch(error){status=deliveryFailure(error,job.attempts);}
   }
