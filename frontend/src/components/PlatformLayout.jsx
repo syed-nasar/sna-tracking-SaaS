@@ -2,6 +2,7 @@ import { Building2,Cpu, LayoutDashboard, Receipt, ShieldAlert, Signal, Users, Ac
 import { Outlet } from "react-router-dom";
 import AppShell from "./AppShell";
 import { detailPaths } from "./workspace-navigation";
+import PageErrorBoundary from "./PageErrorBoundary";
 
 const groups = [
   { name: "Platform", items: [
@@ -35,6 +36,6 @@ const groups = [
 
 export default function PlatformLayout() {
   return <AppShell platform title="Platform Administration" workspace="Platform Administration" workspaceLabel="Platform" groups={groups}>
-    <Outlet />
+    <PageErrorBoundary><Outlet /></PageErrorBoundary>
   </AppShell>;
 }

@@ -125,8 +125,8 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
           <form className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
             event.preventDefault(); void write.submit("post",path+"/finalize",dataFrom(event));
           }}>
-            <Input name="issuedOn" label="Issue Date (PKT)" type="date" value={businessDay()} required />
-            <Input name="dueOn" label="Due date (PKT, optional)" type="date" />
+            <Input name="issuedOn" label="Issue Date (PKT)" type="date" value={businessDay()} required rangeRole="start" rangePartner="dueOn" />
+            <Input name="dueOn" label="Due Date (PKT, optional)" type="date" rangeRole="end" rangePartner="issuedOn" />
             <Button primary disabled={write.busy}>Finalize Invoice</Button>
           </form>
         </>}

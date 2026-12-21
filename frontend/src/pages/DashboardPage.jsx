@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, Bell, Clock3, Cpu, History, MapPinned, Receipt, Truck } from "lucide-react";
-import BrandIllustration from "../components/BrandIllustration";
+import { Activity, Bell, Clock3, Cpu, History, MapPinned, Receipt, Truck, Users } from "lucide-react";
 import { useMapIcons } from "../components/vehicle-icons";
 import VehicleImage from "../components/VehicleImage";
 import CustomerVehicleCard, { VehicleGpsBadges } from "../components/CustomerVehicleCard";
@@ -52,6 +51,14 @@ export default function DashboardPage() {
   const { session } = useAuth();
   const personal = session?.profile?.customerType === "personal";
   const title = personal ? "My Vehicle Dashboard" : "Fleet Dashboard";
+  // WC-15 D-18: the business dashboard speaks to what each role does. Permissions are unchanged (server-enforced).
+  const role = session?.profile?.role;
+  const viewer = !personal && role === "viewer";
+  const operates = !personal && (role === "tenant_admin" || role === "manager");
+  const description = personal ? "Review your vehicles, GPS devices, and tracking at a glance."
+    : role === "manager" ? "Run day-to-day fleet operations: vehicle availability, GPS status, alerts and assignments."
+    : viewer ? "Monitor fleet vehicles, GPS status and alerts. Your role can view records but not change them."
+    : "Review fleet availability, GPS installation, and vehicle records.";
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -136,9 +143,7 @@ export default function DashboardPage() {
 
   return <TenantLayout title={title}>
     <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
-      <CustomerPageHeader dashboard title={title} description={personal
-        ? "Review your vehicles, GPS devices, and tracking at a glance."
-        : "Review fleet availability, GPS installation, and vehicle records."}>
+      <CustomerPageHeader dashboard title={title} description={description}>
         <div className="customer-dashboard-actions flex flex-wrap items-center gap-2">
           <div className="analysis-freshness" aria-live="polite">
             <Clock3 size={16} aria-hidden="true" />
@@ -154,13 +159,13 @@ export default function DashboardPage() {
         <MyVehicleSpotlight vehicle={vehicles[0]} iconKey={mapIcons.get(String(vehicles[0].id))} others={total - 1} />}
       <div className={`customer-dashboard-kpis grid gap-3 sm:grid-cols-2 xl:grid-cols-4${personal ? " wc15-metrics" : ""}`}>
         <MetricCard title={personal ? "My Vehicles" : "Total Vehicles"} value={value(total)} busy={loading} icon={Truck}
-          artwork={personal ? <BrandIllustration subject="vehicle" /> : vehicleArt} variant="primary" to="/vehicles" />
+          artwork={vehicleArt} variant="primary" to="/vehicles" />
         <MetricCard title={personal ? "Active" : "Active Vehicles"} value={value(active)} busy={loading} icon={Activity}
-          artwork={personal ? <BrandIllustration subject="route" /> : vehicleArt} variant="primary" tone="info" />
+          artwork={vehicleArt} variant="primary" tone="info" />
         <MetricCard title={personal ? "GPS Installed" : "GPS-Equipped Vehicles"} value={value(installed)} busy={loading} icon={Cpu}
-          artwork={personal ? <BrandIllustration subject="tracker" /> : gpsArt} variant="primary" tone="special" to="/devices" />
+          artwork={gpsArt} variant="primary" tone="special" to="/devices" />
         <MetricCard title="GPS Online" value={value(gpsOnlineValue(vehicles))} busy={loading} icon={MapPinned}
-          artwork={personal ? <BrandIllustration subject="health" /> : gpsArt} variant="primary" tone="positive" />
+          artwork={gpsArt} variant="primary" tone="positive" />
       </div>
       <div className={personal ? "grid items-start gap-4" : "customer-fleet-overview grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"}>
         {!personal && <AnalyticsPanel title="GPS Installation Coverage" icon={Cpu} description="Installation recorded on vehicles in this workspace.">
@@ -174,6 +179,8 @@ export default function DashboardPage() {
               <Link className="control" to="/tracking"><MapPinned size={16} aria-hidden="true"/>Live Tracking</Link>
               <Link className="control" to="/vehicles">View All Vehicles</Link>
               <Link className="control" to="/devices"><Cpu size={16} aria-hidden="true"/>GPS Devices</Link>
+              {!personal && <Link className="control" to="/alerts"><Bell size={16} aria-hidden="true"/>Alerts</Link>}
+              {operates && <Link className="control" to="/fleet"><Users size={16} aria-hidden="true"/>Fleet Operations</Link>}
               {session?.profile?.role === "tenant_admin" && <Link className="control" to="/billing"><Receipt size={16} aria-hidden="true"/>Billing</Link>}
             </nav>
           </div>
@@ -192,7 +199,7 @@ export default function DashboardPage() {
               </ul> : <ul className="divide-y divide-line">
                 {visible.map(vehicle => <li className="flex flex-wrap items-center gap-3 py-3" key={vehicle.id}>
                   <VehicleImage vehicleId={vehicle.id} imageUrl={vehicle.imageUrl} className="h-12 w-[4.5rem] shrink-0 rounded-md" />
-                  <div className="min-w-0 grow"><p className="break-words font-semibold">{vehicle.name || `Vehicle ${vehicle.id}`}</p>
+                  <div className="min-w-0 grow"><p className="break-words font-semibold"><Link className="hover:text-accent hover:underline" to={`/vehicles?vehicle=${encodeURIComponent(vehicle.id)}`}>{vehicle.name || `Vehicle ${vehicle.id}`}</Link></p>
                     <p className="break-words text-sm text-muted">{vehicle.registrationNumber || "Registration unavailable"} · Vehicle ID #{vehicle.id}</p></div>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge domain="lifecycle" status={vehicle.status} />
@@ -211,7 +218,7 @@ export default function DashboardPage() {
       </div>
       {/* Sibling keys must differ: a shared key let a stale capacity panel survive a profile or refresh change. */}
       {/* D-27: plan capacity is a fleet operator's concern; a personal owner manages it from Billing, not the dashboard. */}
-      {!personal && <VehicleCapacity key={JSON.stringify(["capacity",session?.profile?.tenantId,session?.profile?.id,lastRefresh])} />}
+      {!personal && !viewer && <VehicleCapacity key={JSON.stringify(["capacity",session?.profile?.tenantId,session?.profile?.id,lastRefresh])} />}
       <DailyOperations key={JSON.stringify(["operations",session?.profile?.tenantId,session?.profile?.id,lastRefresh])}
         vehicles={vehicles} vehicleListReady={!loading && !error} personal={personal} />
     </main>

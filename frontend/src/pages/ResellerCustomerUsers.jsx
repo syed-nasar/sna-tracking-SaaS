@@ -1,5 +1,6 @@
 import { applicationDay } from "../services/application-time";
 import { useEffect, useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { DataTable, Panel, SectionHeading } from "../components/EnterpriseUi";
 import { Button, Modal, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { resellerApi } from "../services/api";
@@ -157,7 +158,9 @@ export function ResellerCustomerSubscriptions({ customerId, version, active = fa
     {!current && <StateNotice loading>Loading subscriptions</StateNotice>}
     {current?.error && <StateNotice error>{current.error}</StateNotice>}
     {current?.items && <DataTable label="GPS Tracking Subscriptions" rows={current.items} empty="No tracking subscriptions." columns={[
-      ["Vehicle", row => row.vehicle_name ? `${row.vehicle_name}${row.vehicle_archived ? " (archived)" : ""}` : "—"],
+      ["Vehicle", row => !row.vehicle_name ? "—" : row.vehicle_archived || !row.vehicle_id
+        ? `${row.vehicle_name}${row.vehicle_archived ? " (archived)" : ""}`
+        : <Link className="wc15-entity-link" to={`/reseller/vehicles/${row.vehicle_id}`}>{row.vehicle_name}</Link>],
       ["GPS Device", row => row.device_name || row.device_identifier],
       ["Status", row => <StatusBadge tone={SUBSCRIPTION_TONE[row.service_status ?? row.status] ?? "neutral"}>{statusText(row.service_status ?? row.status)}</StatusBadge>],
       ["Service Period", row => `${row.starts_on} – ${row.ends_on ?? row.term_ends_on ?? "ongoing"}`],

@@ -2,10 +2,10 @@ import { Button, Modal, RefreshButton, StateNotice, StatusBadge } from "../compo
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import VehicleSafetySettings from "../components/VehicleSafetySettings";
 import { useEffect, useRef, useState } from "react";
-import { Navigate } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
+import { TenantPageNotice } from "../components/PageNotice";
 
 const roles = [
   ["viewer", "Viewer"],
@@ -192,8 +192,10 @@ function UserManagement({ profile }) {
 export default function UserManagementPage() {
   const { session } = useAuth();
   const profile = session.profile;
-  if (profile.customerType !== "business" || profile.role !== "tenant_admin") {
-    return <Navigate to="/dashboard" replace />;
-  }
+  // D-22: explain the restriction instead of silently redirecting; the API enforces it independently.
+  if (profile.customerType !== "business") return <TenantPageNotice kind="access" title="Not available on personal accounts"
+    message="User Management is part of business accounts. Your personal account has a single owner." />;
+  if (profile.role !== "tenant_admin") return <TenantPageNotice kind="access"
+    message="User Management is available to your company administrator. Ask them to add, change or remove users." />;
   return <UserManagement profile={profile} />;
 }

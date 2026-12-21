@@ -1,12 +1,13 @@
 import { DataTable } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { Button, Modal, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
+import { TenantPageNotice } from "../components/PageNotice";
 
 const panel = "min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
 const field = "field-control";
@@ -344,7 +345,8 @@ function Drivers({ canManage }) {
 export default function FleetOperationsPage() {
   const { session } = useAuth();
   const { customerType, role } = session.profile;
-  if (customerType !== "business") return <Navigate to="/vehicles" replace />;
+  if (customerType !== "business") return <TenantPageNotice kind="access" title="Not available on personal accounts"
+    message="Fleet Operations (groups, drivers and assignments) is part of business accounts. Manage your vehicle from My Vehicles." />;
   const canManage = role === "tenant_admin" || role === "manager";
   return (
     <TenantLayout title="Fleet Operations">

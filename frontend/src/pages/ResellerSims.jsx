@@ -1,5 +1,6 @@
 import { applicationDay } from "../services/application-time";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import SimCustomerDetails from "../components/SimCustomerDetails";
 import { resellerGroups } from "../components/workspace-navigation";
@@ -37,7 +38,9 @@ export default function ResellerSims() {
             <div className="flex flex-wrap items-center gap-2"><span className="break-words font-semibold">{sim.customerLabel || sim.simLabel}</span>
               <StatusBadge tone={sim.lifecycle === "active" ? "positive" : "neutral"}>{sim.lifecycle}</StatusBadge></div>
             <dl className="grid gap-2">
-              <div><dt className="text-muted">Customer</dt><dd className="break-words">{sim.customerName || "Your stock"}</dd></div>
+              <div><dt className="text-muted">Customer</dt><dd className="break-words">{sim.customerName && sim.tenantId
+                ? <Link className="text-accent hover:underline" to={`/reseller/customers/${encodeURIComponent(sim.tenantId)}`}>{sim.customerName}</Link>
+                : sim.customerName || "Your stock"}</dd></div>
               <div><dt className="text-muted">GPS device</dt><dd className="break-words">{sim.deviceName}</dd></div>
               <div><dt className="text-muted">Operator</dt><dd>{sim.operatorName || "Unrecorded"}</dd></div>
               {sim.maskedSimReference && <div><dt className="text-muted">SIM reference</dt><dd>{sim.maskedSimReference}</dd></div>}

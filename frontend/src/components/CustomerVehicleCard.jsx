@@ -21,7 +21,8 @@ export default function CustomerVehicleCard({ vehicle, children, showVehicleId =
     <div className="grid gap-3 p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h3 className="flex items-center gap-2 break-words font-semibold"><VehicleIconBadge iconKey={iconKey} />{name}</h3>
+          <h3 className="flex items-center gap-2 break-words font-semibold"><VehicleIconBadge iconKey={iconKey} />
+            <Link className="hover:text-accent hover:underline" to={`/vehicles?vehicle=${encodeURIComponent(vehicle.id)}`}>{name}</Link></h3>
           <p className="break-words text-sm text-muted">{vehicle.registrationNumber || "Registration unavailable"}</p>
           {model && <p className="break-words text-xs text-muted">{model}</p>}
           {showVehicleId && <p className="break-words text-xs text-muted">Vehicle ID #{vehicle.id}</p>}

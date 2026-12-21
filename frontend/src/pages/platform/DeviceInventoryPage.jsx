@@ -24,6 +24,7 @@ function VehicleName({ device, empty }) {
 }
 import { ActionFeedback, DataTable, FilterBar, Pagination } from "../../components/EnterpriseUi";
 import { APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../../services/application-time";
+import DateInput from "../../components/DateInput";
 
 const inventoryFilters = [
   ["lifecycle", "Inventory Lifecycle", ["available","reserved","installed","faulty","retired"]],
@@ -66,7 +67,7 @@ function DeviceForm({ device, busy, onSave, onCancel }) {
           </label>
         ))}
         <label className="block space-y-1">Purchase date
-          <input className={input} name="purchaseDate" type="date" defaultValue={device?.purchaseDate ?? ""} />
+          <DateInput className={input} name="purchaseDate" defaultValue={device?.purchaseDate ?? ""} />
         </label>
       </div>
       <label className="block space-y-1">Inventory notes
@@ -200,7 +201,7 @@ function CadenceEvidence({ device, busy, mutate }) {
         <input className={input} name="seconds" type="number" min="10" max="86400" required defaultValue={device.verifiedMaxReportIntervalSeconds ?? ""} />
       </label>
       <label className="block space-y-1">Effective from ({APPLICATION_TIME_ZONE} day)
-        <input className={input} name="effectiveDay" type="date" max={applicationDay()} required
+        <DateInput className={input} name="effectiveDay" max={applicationDay()} required
           defaultValue={recorded ? applicationDay(new Date(device.cadenceEffectiveFrom)) : ""} />
       </label>
     </div>

@@ -27,7 +27,13 @@ export function useBillingGet(path, params, revision = 0, platform = true, retai
     const [url,query,,admin] = JSON.parse(key);
     const controller = new AbortController();
     (admin ? platformApi : tenantApi).get((admin ? platformRoot : tenantRoot) + url,{ params:query,signal:controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setResult({ key,data,error:"" }); })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        // WC-15 rectification: billing endpoints always answer with an object; anything else is reported as an
+        // error instead of breaking the page. List responses must carry a data array.
+        const valid = data && typeof data === "object" && !Array.isArray(data) && (!("data" in data) || Array.isArray(data.data));
+        setResult(valid ? { key,data,error:"" } : { key,data:null,error:"Billing information could not be loaded. Use Refresh to try again." });
+      })
       .catch((error) => { if (!controller.signal.aborted) setResult({ key,data:null,error:errorMessage(error) }); });
     return () => controller.abort();
   },[key]);

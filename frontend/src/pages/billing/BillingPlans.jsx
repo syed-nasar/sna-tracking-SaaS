@@ -74,7 +74,7 @@ export default function BillingPlans() {
   const refresh = () => setRevision((value) => value+1);
   const result = useBillingGet("/plans",query,revision,true,true);
   const write = useBillingWrite(refresh);
-  const plan = result.data?.data.find((item) => item.id===selected);
+  const plan = result.data?.data?.find((item) => item.id===selected);
   return <div className="grid items-start gap-5 xl:grid-cols-2">
     <Panel>
       <div className="flex flex-wrap justify-between gap-3"><h2 className="text-lg font-semibold">Subscription plans</h2>

@@ -8,6 +8,7 @@ import { formatCount, formatTimestamp } from "../components/design-system-format
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { applicationDay, shiftCalendarDay } from "../services/application-time";
+import DateInput from "../components/DateInput";
 
 const panel="min-w-0 space-y-3 rounded-panel border border-line bg-panel p-4";
 const field="field-control";
@@ -38,7 +39,10 @@ function FuelPurchases({ canWrite }) {
     const ctrl=new AbortController();
     const timer=setTimeout(()=>{
       tenantApi.get("/fuel/vehicles",{params:{q:query},signal:ctrl.signal})
-        .then(({data})=>{if(!ctrl.signal.aborted){setVehicles(data);setVehicleError("");}})
+        .then(({data})=>{if(!ctrl.signal.aborted){
+          // WC-15 rectification: an unexpected response is reported, never rendered as a broken page.
+          if(!Array.isArray(data?.vehicles)){setVehicleError("Vehicles could not be loaded.");return;}
+          setVehicles(data);setVehicleError("");}})
         .catch(e=>{if(!ctrl.signal.aborted)setVehicleError(message(e));});
     },200);
     return ()=>{clearTimeout(timer);ctrl.abort();};
@@ -46,7 +50,9 @@ function FuelPurchases({ canWrite }) {
   useEffect(()=>{
     const ctrl=new AbortController();
     tenantApi.get("/fuel",{params:{...filters,vehicleId:filters.vehicleId||undefined,page},signal:ctrl.signal})
-      .then(({data})=>{if(!ctrl.signal.aborted){setResult(data);setError("");}})
+      .then(({data})=>{if(!ctrl.signal.aborted){
+        if(!Array.isArray(data?.rows)||!Array.isArray(data?.totals)){setError("Fuel records could not be loaded.");return;}
+        setResult(data);setError("");}})
       .catch(e=>{if(!ctrl.signal.aborted)setError(message(e));});
     return ()=>ctrl.abort();
   },[filters,page,revision]);
@@ -119,7 +125,7 @@ function FuelPurchases({ canWrite }) {
           {optionsFor(vehicles.vehicles,selected).map(v=><option value={v.id} key={v.id}>{v.name}{v.archived?" (archived)":""}</option>)}
         </select></label>
         {["from","to"].map(key=><label key={key} className="grid gap-1">{key==="from"?"First fill date":"Last fill date"}
-          <input required type="date" min={key==="to"?draft.from:undefined} className={field} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})} />
+          <DateInput data-range-name={key} rangeRole={key==="from"?"start":"end"} rangePartner={key==="from"?"to":"from"} required min={key==="to"?draft.from:undefined} className={field} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})} />
         </label>)}
         <div className="flex flex-wrap items-end gap-2"><Button type="submit">Apply Filters</Button>
           <Button type="button" disabled={exportBusy||!result} onClick={download}>Export CSV</Button></div>
@@ -137,7 +143,7 @@ function FuelPurchases({ canWrite }) {
           {optionsFor(vehicles.vehicles.filter(v=>!v.archived || v.id===editorVehicle?.id),editorVehicle)
             .map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select></label>
-        <label className="grid gap-1">Fill date<input required type="date" max={applicationDay()} className={field} value={editor.filledOn} onChange={e=>update("filledOn",e.target.value)} /></label>
+        <label className="grid gap-1">Fill date<DateInput required max={applicationDay()} className={field} value={editor.filledOn} onChange={e=>update("filledOn",e.target.value)} /></label>
         <label className="grid gap-1">Litres purchased<input required inputMode="decimal" className={field} value={editor.litres} onChange={e=>update("litres",e.target.value)} /></label>
         <label className="grid gap-1">Purchase cost<input required inputMode="decimal" className={field} value={editor.cost} onChange={e=>update("cost",e.target.value)} /></label>
         <label className="grid gap-1">Currency code<input required maxLength={3} className={field} value={editor.currency} onChange={e=>update("currency",e.target.value)} /></label>

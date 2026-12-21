@@ -4,6 +4,7 @@ import AsyncCombobox from "../../../components/AsyncCombobox";
 import { Button, StateNotice } from "../../../components/WorkspaceUi";
 import { platformApi } from "../../../services/api";
 import { root } from "./connectivity-data";
+import DateInput from "../../../components/DateInput";
 
 export const fieldClass = "field-control";
 export const panelClass = "platform-surface min-w-0 space-y-4 rounded-panel border border-line bg-panel p-4 shadow-panel sm:p-5";
@@ -20,6 +21,11 @@ export function ReadState({ data, error, empty = false, emptyText = "No records 
 
 export function Pagination({ result, offset, onChange, onPageSizeChange }) {
   if (!result) return null;
+  // WC-15 rectification: an empty first page has nothing to page through, and a response without a page size
+  // cannot be paged ("Page NaN"); the list's own empty state already explains the result.
+  const pagination = result.pagination ?? {};
+  const empty = !offset && !pagination.hasMore && !(result.data?.length);
+  if (empty || !Number.isFinite(Number(pagination.limit))) return null;
   return <SharedPagination pageData={{ ...result.pagination, offset, returned:result.data?.length }}
     onOffsetChange={onChange} onPageSizeChange={onPageSizeChange}/>;
 }
@@ -27,7 +33,9 @@ export function Pagination({ result, offset, onChange, onPageSizeChange }) {
 export function Input({ name, label, value, type = "text", ...props }) {
   return (
     <label className="block min-w-0 space-y-1 text-sm">{label}
-      <input className={fieldClass} name={name} type={type} defaultValue={value ?? ""} {...props} />
+      {type === "date"
+        ? <DateInput className={fieldClass} name={name} defaultValue={value ?? ""} {...props} />
+        : <input className={fieldClass} name={name} type={type} defaultValue={value ?? ""} {...props} />}
     </label>
   );
 }

@@ -293,6 +293,8 @@ function TrackingVehicleRow({ vehicle, selected, following, canFollow, incident,
         <Button onClick={onDetails}>Vehicle Details</Button>
         {/* Inside the selected card so selection never resizes the map canvas. */}
         {playbackTo && <Link className="ds-button" to={playbackTo}>Open Vehicle Playback</Link>}
+        {/* WC-15 D-26: the selected vehicle opens its own workspace directly. */}
+        {playbackTo && <Link className="ds-button" to={`/vehicles?vehicle=${encodeURIComponent(vehicle.id)}`}>Vehicle Workspace</Link>}
         {/* FLT-24: share this vehicle's live location; permissions are enforced by the sharing section and the API. */}
         {sharingTo && <Link className="ds-button" to={sharingTo}>Location Sharing</Link>}
       </div>

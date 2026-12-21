@@ -32,6 +32,8 @@ import TenantDetails from "./pages/platform/TenantDetails";
 import CompanyOnboarding from "./pages/platform/CompanyOnboarding";
 import CustomerBillingPage from "./pages/billing/CustomerBillingPage";
 import { PrintableInvoice } from "./pages/billing/BillingInvoices";
+import { PlatformPageNotice, ResellerPageNotice, TenantPageNotice } from "./components/PageNotice";
+import PageErrorBoundary from "./components/PageErrorBoundary";
 
 const LiveTrackingPage = lazy(() => import("./pages/LiveTrackingPage"));
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
@@ -54,8 +56,16 @@ const PublicSharePage = lazy(() => import("./pages/PublicSharePage"));
 
 function DeferredPage({ children }) {
   return <Suspense fallback={<main className="p-4 sm:p-7"><StateNotice loading>Loading page…</StateNotice></main>}>
-    {children}
+    <PageErrorBoundary>{children}</PageErrorBoundary>
   </Suspense>;
+}
+
+// D-22: a signed-in customer who follows an unknown link sees "Page not found" in their workspace. Signed-out
+// visitors still go to sign-in, and Platform and Reseller unknown paths are answered inside their own workspaces.
+function UnknownRoute() {
+  const { session } = useAuth();
+  if (session?.type === "tenant") return <TenantPageNotice />;
+  return <HomeRedirect />;
 }
 
 function HomeRedirect() {
@@ -78,7 +88,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
       <BrandProvider>
-      <Routes>
+      <PageErrorBoundary><Routes>
         <Route path="/" element={<HomeRedirect />} />
 
         <Route
@@ -110,6 +120,7 @@ export default function App() {
         <Route path="/reseller/customers/:id/alerts" element={<DeferredPage><ResellerCustomerAlerts /></DeferredPage>} />
         <Route path="/reseller/vehicles" element={<DeferredPage><OperatorVehicles key="reseller-vehicles" kind="reseller" /></DeferredPage>} />
         <Route path={detailPaths.resellerVehicle} element={<DeferredPage><OperatorVehicles key="reseller-vehicle" kind="reseller" /></DeferredPage>} />
+        <Route path="/reseller/*" element={<ResellerPageNotice />} />
         </Route>
 
         {/* Tenant routes */}
@@ -162,11 +173,12 @@ export default function App() {
             <Route path="/platform/alerts" element={<PlatformAlertDiagnostics />} />
             <Route path="/platform/tenants/new" element={<CompanyOnboarding />} />
             <Route path={detailPaths.platformCustomer} element={<TenantDetails />} />
+            <Route path="/platform/*" element={<PlatformPageNotice />} />
           </Route>
         </Route>
 
-        <Route path="*" element={<HomeRedirect />} />
-      </Routes>
+        <Route path="*" element={<UnknownRoute />} />
+      </Routes></PageErrorBoundary>
       </BrandProvider>
       </AuthProvider>
     </BrowserRouter>

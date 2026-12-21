@@ -19,6 +19,7 @@ import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
 import { detectStops, knownGapAt, normalizeRecordedSamples, PLAYBACK_SPEEDS, recordedHeading, recordedPointAt, routeSegments } from "./trip-playback";
+import DateInput from "../components/DateInput";
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
@@ -519,8 +520,8 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
         <label className={field}>Period<select className={control} value={preset} onChange={e=>{setPreset(e.target.value);if(e.target.value!=="custom")setDraft({...draft,...period(e.target.value)});}}>
           <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="week">Last 7 days</option><option value="month">Last 30 days</option><option value="custom">Custom</option>
         </select></label>
-        <label className={field}>First Day<input className={control} type="date" value={draft.start} required onChange={e=>{setPreset("custom");update("start",e.target.value);}} /></label>
-        <label className={field}>Last Day<input className={control} type="date" min={draft.start} value={draft.end} required onChange={e=>{setPreset("custom");update("end",e.target.value);}} /></label>
+        <label className={field}>First Day<DateInput className={control} data-range-name="start" rangeRole="start" rangePartner="end" value={draft.start} required onChange={e=>{setPreset("custom");update("start",e.target.value);}} /></label>
+        <label className={field}>Last Day<DateInput className={control} data-range-name="end" rangeRole="end" rangePartner="start" min={draft.start} value={draft.end} required onChange={e=>{setPreset("custom");update("end",e.target.value);}} /></label>
         <label className={field}>Sort<select className={control} value={draft.sort} onChange={e=>update("sort",e.target.value)}>
           <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="vehicle">{type==="drivers"?"Driver":"Vehicle"}</option><option value="distance">Distance</option><option value="duration">Duration</option>
         </select></label>
@@ -547,7 +548,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       </>}
       {vehicleId && <p className="text-sm text-muted">Dates use PKT.</p>}
       <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button>
-        <RefreshButton busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
+        <RefreshButton variant="secondary" busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
           onRefresh={()=>setRevision(v=>v+1)} /></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">

@@ -350,16 +350,19 @@ function CustomerDetails({ id, origin }) {
           <>
 
             <div className="mb-6 grid gap-3 lg:grid-cols-2">
-            <Panel className="space-y-2"><SectionHeading>Ownership and Fleet</SectionHeading>
-              <p>Ownership {tenant.reseller_id?<Link className="text-accent" to={`/platform/resellers/${tenant.reseller_id}`}>{tenant.reseller_name}</Link>:"Direct SNA"}</p>
-              <p>Vehicles {tenant.vehicle_count} ({tenant.active_vehicle_count} active)</p>
-              <p>Trackers {tenant.allocated_gps_count} allocated, {tenant.installed_gps_count} installed</p>
+            <Panel className="space-y-3"><SectionHeading>Ownership and Fleet</SectionHeading>
+              <dl className="wc15-facts">
+                <div><dt>Ownership</dt><dd>{tenant.reseller_id?<Link className="text-accent" to={`/platform/resellers/${tenant.reseller_id}`}>{tenant.reseller_name}</Link>:"Direct SNA"}</dd></div>
+                <div><dt>Vehicles</dt><dd>{tenant.vehicle_count} ({tenant.active_vehicle_count} active)</dd></div>
+                <div><dt>Trackers</dt><dd>{tenant.allocated_gps_count} allocated, {tenant.installed_gps_count} installed</dd></div>
+              </dl>
             </Panel>
             <Panel className="space-y-2"><SectionHeading>Subscription and Billing</SectionHeading>
-              <p>Subscription {tenant.subscription_status?label(tenant.subscription_status):"No subscription"}{" "}
+              <dl className="wc15-facts"><div><dt>Subscription</dt><dd>{tenant.subscription_status?label(tenant.subscription_status):"No subscription"}</dd></div></dl>
+              <nav className="wc15-link-row" aria-label="Billing links">
                 <Link className="text-accent" to={`/platform/billing?tab=subscriptions&tenantId=${tenant.id}`}>Manage Subscription</Link>
-                {" "}<Link className="text-accent" to={`/platform/billing?tab=invoices&tenantId=${tenant.id}`}>Customer Invoices</Link>
-              </p>
+                <Link className="text-accent" to={`/platform/billing?tab=invoices&tenantId=${tenant.id}`}>Customer Invoices</Link>
+              </nav>
             </Panel>
             <Panel className="space-y-2"><SectionHeading>Administrators and Invitations</SectionHeading>
               {tenant.administrators?.length?<ul className="space-y-1">
@@ -373,8 +376,10 @@ function CustomerDetails({ id, origin }) {
               {tenant.recent_activity?.length?<ul className="text-sm">
                 {tenant.recent_activity.map(event=><li key={event.id}>{formatDate(event.created_at)}{" \u00B7 "}{auditActionLabel(event.action)}</li>)}
               </ul>:<p>No activity recorded.</p>}
-              <Link className="text-accent" to={`/platform/audit?tenantId=${tenant.id}`}>Customer Audit Events</Link>
-              {" "}<Link className="text-accent" to={`/platform/vehicles?tenantId=${tenant.id}`}>Customer Vehicles</Link>
+              <nav className="wc15-link-row" aria-label="Customer records">
+                <Link className="text-accent" to={`/platform/audit?tenantId=${tenant.id}`}>Customer Audit Events</Link>
+                <Link className="text-accent" to={`/platform/vehicles?tenantId=${tenant.id}`}>Customer Vehicles</Link>
+              </nav>
             </Panel></div>
             <div className="grid gap-6 lg:grid-cols-3">
               <section className="rounded-panel border border-line bg-panel p-7 lg:col-span-2">

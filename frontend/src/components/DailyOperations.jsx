@@ -114,7 +114,7 @@ export default function DailyOperations({vehicles,vehicleListReady,personal}) {
             {alerts.items.map(event=><li key={event.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
               <div className="min-w-0">
                 <Link className="break-words text-sm font-medium text-accent" to={`/alerts/events/${event.id}`}>{event.message}</Link>
-                <p className="break-words text-sm text-muted">{event.vehicle_name} · {formatTimestamp(event.occurred_at)}</p>
+                <p className="break-words text-sm text-muted">{event.vehicle_id?<Link className="text-accent hover:underline" to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`}>{event.vehicle_name}</Link>:event.vehicle_name} · {formatTimestamp(event.occurred_at)}</p>
               </div>
               <StatusBadge domain="alertSeverity" status={event.severity} />
             </li>)}

@@ -28,6 +28,7 @@ export default function ResellerCustomerAlerts() {
     {!current && <StateNotice loading>Loading customer</StateNotice>}
     {current?.error && <div className="p-4 sm:p-6"><StateNotice error>{current.error}</StateNotice></div>}
     {current?.name && <CustomerAlertWorkspace key={id} client={resellerApi} customerName={current.name}
+      vehiclePath={vehicleId => `/reseller/vehicles/${encodeURIComponent(vehicleId)}`}
       base={`/reseller/customers/${encodeURIComponent(id)}/alerts`} />}
   </AppShell>;
 }

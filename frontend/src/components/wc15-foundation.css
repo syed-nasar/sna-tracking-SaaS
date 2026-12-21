@@ -101,32 +101,10 @@ html:not(:has(.reseller-branded)) .workspace-shell[data-workspace] .workspace-si
 .sna-brand-mark { display: block; width: 2.25rem; height: 2.25rem; object-fit: contain; }
 .workspace-drawer .sna-brand-logo { width: 7.5rem; }
 
-/* Sidebar artwork: the original SNA Fleet route drawing replaces the photographic truck (desktop, expanded). */
-@media (min-width: 64rem) {
-  html:not(:has(.reseller-branded)) .workspace-shell[data-workspace][data-collapsed="false"] .workspace-sidebar { isolation: isolate; }
-  html:not(:has(.reseller-branded)) .workspace-shell[data-workspace][data-collapsed="false"] .workspace-sidebar::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: auto 0 0;
-    block-size: min(7.5rem, 24vh);
-    pointer-events: none;
-    background: url("../assets/brand/sidebar-route.svg") center bottom / 100% auto no-repeat;
-    mask-image: none;
-    mix-blend-mode: normal;
-    opacity: .9;
-  }
-}
 
 /* Page actions: Refresh is a secondary icon action (WC-15 representative screens). */
 .wc15-refresh.ds-button { min-width: 2.5rem; padding-inline: .6rem; }
 .wc15-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
-
-/* SNA Fleet illustration palette (BrandIllustration.jsx). */
-.sna-illustration { --ill-top:#c9d6e6; --ill-side:#8fa3bc; --ill-base:#111d2c; --ill-accent:#0198fb; display:block; }
-:root[data-theme="dark"] .sna-illustration { --ill-top:#3e5a7c; --ill-side:#2b425f; --ill-base:#9fb4cf; --ill-accent:#0198fb; }
-.ds-metric-artwork-svg { display:block; height:70%; mask-image:none; }
-.ds-metric-artwork-svg .sna-illustration { width:100%; height:100%; }
 
 /* Brand metric tiles: one calm tint from the logo palette instead of four competing colours. */
 html .wc15-metrics .ds-metric[data-variant="primary"],
@@ -199,8 +177,6 @@ html .platform-dashboard-hero .wc15-refresh.ds-button:hover { background: var(--
 .wc15-health-counts div { display: grid; gap: .1rem; }
 .wc15-health-counts dt { font-size: .75rem; color: var(--ui-muted); font-weight: 550; }
 .wc15-health-counts dd { margin: 0; font-weight: 700; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
-.wc15-health-art { flex: none; width: 7rem; height: auto; }
-@media (max-width: 40rem) { .wc15-health-art { display: none; } }
 .wc15-health-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); align-items: start; }
 .wc15-service { display: grid; gap: .45rem; border-inline-start: 3px solid var(--ui-line); }
 .wc15-service[data-tone="positive"] { border-inline-start-color: var(--ui-positive); }
@@ -263,4 +239,72 @@ html .platform-dashboard-hero .wc15-refresh.ds-button:hover { background: var(--
 }
 @media (max-width: 47.99rem) {
   .wc15-audit-table tbody td > * { justify-self: start; max-inline-size: 100%; }
+}
+
+/* D-22: not-found and access pages (PageNotice.jsx). */
+.ds-page-notice {
+  display: grid; justify-items: center; gap: .75rem; max-inline-size: 36rem; margin: 3rem auto; padding: 2.25rem 1.5rem;
+  border: 1px solid var(--ui-line); border-radius: var(--radius-panel, .875rem); background: var(--ui-panel); text-align: center;
+}
+.ds-page-notice-icon { display: grid; place-items: center; inline-size: 3.5rem; block-size: 3.5rem; border-radius: 50%; background: var(--ui-accent-soft); color: var(--ui-accent); }
+.ds-page-notice[data-kind="access"] .ds-page-notice-icon { background: var(--ui-caution-soft, var(--ui-accent-soft)); color: var(--ui-caution); }
+.ds-page-notice h1 { margin: 0; font-size: 1.5rem; font-weight: 700; color: var(--ui-ink); }
+.ds-page-notice p { margin: 0; color: var(--ui-muted); line-height: 1.55; }
+.ds-page-notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-block-start: .5rem; }
+.ds-page-notice-actions .ds-button { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; }
+
+/* Empty states: a compact framed message aligned with the content, not a floating line in a large card. */
+.ds-empty {
+  display: flex; align-items: center; gap: .6rem; margin: 0; padding: .85rem 1rem;
+  border: 1px dashed var(--ui-line); border-radius: .65rem; background: var(--ui-field); color: var(--ui-muted); font-size: .875rem;
+}
+.ds-empty > svg { flex: none; color: var(--ui-subtle); }
+
+/* Billing (customer and platform): hierarchy, even card heights, no stranded half-width columns. */
+.wc15-billing-note { display: flex; align-items: center; gap: .5rem; padding: .6rem .85rem; border-radius: .6rem;
+  background: var(--ui-accent-soft); color: var(--ui-ink); font-size: .875rem; }
+.wc15-billing-note > svg { flex: none; color: var(--ui-accent); }
+.wc15-billing-grid { display: grid; gap: 1rem; align-items: stretch; }
+@media (min-width: 64rem) { .wc15-billing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wc15-billing-card { display: grid; align-content: start; gap: .9rem; }
+.wc15-billing-head { display: flex; align-items: flex-start; gap: .75rem; }
+.wc15-billing-head > div { flex: 1; }
+.wc15-billing-head h2 { margin: 0; font-size: 1.0625rem; font-weight: 650; color: var(--ui-ink); }
+.wc15-billing-head p { margin: .15rem 0 0; font-size: .8125rem; color: var(--ui-muted); }
+.wc15-billing-head .wc15-billing-plan { font-size: .9375rem; font-weight: 600; color: var(--ui-ink); }
+.wc15-billing-icon { display: grid; place-items: center; flex: none; inline-size: 2.25rem; block-size: 2.25rem; border-radius: .6rem;
+  background: var(--ui-accent-soft); color: var(--ui-accent); }
+.wc15-billing-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
+.wc15-billing-list > li { display: grid; gap: .2rem; padding: .7rem .85rem; border: 1px solid var(--ui-line); border-radius: .6rem; }
+.wc15-link-button { padding: 0; border: 0; background: none; color: var(--ui-accent); font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.wc15-link-button:hover { text-decoration: underline; }
+.wc15-link-button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; border-radius: .2rem; }
+.ds-table tr[data-selected] { background: var(--ui-accent-soft); }
+
+/* D-25: label and value pairs, and link rows with visible separators. */
+.wc15-facts { display: grid; gap: .45rem; margin: 0; font-size: .875rem; }
+.wc15-facts > div { display: grid; grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr); gap: .75rem; }
+.wc15-facts dt { color: var(--ui-muted); }
+.wc15-facts dd { margin: 0; color: var(--ui-ink); overflow-wrap: anywhere; }
+.wc15-link-row { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 0; font-size: .875rem; }
+.wc15-link-row > * + *::before { content: "\00B7"; display: inline-block; margin-inline: .6rem; color: var(--ui-subtle); text-decoration: none; }
+
+/* D-18: view-only badge in the top bar for Viewers. */
+.ds-readonly-badge { display: inline-flex; flex: none; align-items: center; gap: .35rem; padding: .2rem .6rem; border: 1px solid var(--ui-line);
+  border-radius: 999px; background: var(--ui-field); color: var(--ui-secondary); font-size: .75rem; font-weight: 650; white-space: nowrap; }
+.ds-readonly-badge > svg { color: var(--ui-muted); }
+/* Phones: the top bar has no room for the label, so the badge shows the eye icon; the label stays available to assistive technology. */
+@media (max-width: 39.99rem) {
+  .ds-readonly-badge { padding: .3rem; }
+  .ds-readonly-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.wc15-report-filters { display: grid; gap: .75rem; align-items: end; }
+@media (min-width: 64rem) { .wc15-report-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) auto; } }
+.wc15-report-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.wc15-billing-metrics { max-inline-size: 40rem; }
+
+/* Touch targets: on phones, standalone text links get a tap area of at least 24 px without moving the text. */
+@media (max-width: 47.99rem) {
+  main a:not(.ds-button):not(.control):not([class*="ds-"]) { padding-block: .3rem; }
+  main a.wc15-entity-link, main a.analysis-link { display: inline-block; }
 }

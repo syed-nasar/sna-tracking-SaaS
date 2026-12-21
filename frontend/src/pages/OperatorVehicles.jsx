@@ -33,6 +33,7 @@ function VehicleList({ config }) {
   // Optional customer filter, e.g. from a reseller customer's detail page.
   const tenantId = useSearchParams()[0].get("tenantId") ?? "";
   const navigate = useNavigate();
+  const location = useLocation();
   const [adding, setAdding] = useState(null);
   const canAdd = config.add && /^[1-9]\d{0,18}$/.test(tenantId);
   const customerName = state?.items?.[0]?.customer.name ?? "this customer";
@@ -77,7 +78,9 @@ function VehicleList({ config }) {
       <ul className="grid gap-2" aria-label="Customer vehicles">{state.items.map(item => <li key={item.id}
         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line p-3 text-sm">
         <span className="min-w-0"><Link className="font-semibold text-accent break-words" to={config.path(item.id)}>{item.name}</Link>
-          <span className="block text-muted break-words">{item.registrationNumber ?? "No registration"} · {item.customer.name} · {item.customer.customerType === "personal" ? "Personal" : "Business"}</span></span>
+          <span className="block text-muted break-words">{item.registrationNumber ?? "No registration"} · <Link className="text-accent hover:underline"
+            to={config.customer(item.customer.id)} state={{ from: { to: location.pathname + location.search, label: "Vehicles" } }}>{item.customer.name}</Link>
+            {" · "}{item.customer.customerType === "personal" ? "Personal" : "Business"}</span></span>
         <span className="flex gap-2">{item.archived && <StatusBadge tone="neutral">Archived</StatusBadge>}
           <StatusBadge tone={item.gpsInstalled ? "positive" : "neutral"}>{item.gpsInstalled ? "GPS installed" : "No GPS"}</StatusBadge></span>
       </li>)}</ul>)}

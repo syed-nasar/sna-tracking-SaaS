@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from "react";
-import { ArrowLeft, CircleAlert, RefreshCw, Search } from "lucide-react";
+import { Inbox, ArrowLeft, CircleAlert, Eye, RefreshCw, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { statusPresentation } from "./design-system-format";
 
@@ -83,7 +83,7 @@ export function StateNotice({ children, error = false, loading = false, onRetry 
     <Skeleton className="h-2 w-2/3" />
     <Skeleton className="h-2 w-2/5" />
   </div>;
-  return <p className="px-4 py-8 text-center text-sm text-muted">{children}</p>;
+  return <p className="ds-empty"><Inbox size={17} aria-hidden="true" /><span className="min-w-0">{children}</span></p>;
 }
 
 export function Skeleton({ className = "" }) {
@@ -155,4 +155,11 @@ export function ConfirmDialog({ title, description, onClose, onConfirm, busy, co
       </div>
     </div>
   </Modal>;
+}
+
+// WC-15 D-18: tells a Viewer, on every page, that records can be viewed but not changed (the API enforces it).
+export function ReadOnlyBadge({ label = "View Only" }) {
+  return <span className="ds-readonly-badge" title="Your role can view records but not change them.">
+    <Eye size={14} aria-hidden="true" /><span className="ds-readonly-label">{label}</span><span className="sr-only">: your role can view records but not change them</span>
+  </span>;
 }

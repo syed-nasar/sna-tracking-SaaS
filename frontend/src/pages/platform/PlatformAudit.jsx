@@ -8,6 +8,7 @@ import { PageHeader, RefreshButton, StatusBadge } from "../../components/Workspa
 import { activeFilters, date,field,label,panel,usePlatformRead } from "./platform-operations-data";
 import { Filter, ReadState, Table } from "./PlatformOperationsUi";
 import { APPLICATION_TIME_LABEL, applicationDayBoundary } from "../../services/application-time";
+import DateInput from "../../components/DateInput";
 
 // WC-15 (D-10): the four most-used filters stay visible; the rest sit under More Filters (opened automatically when
 // one of them is in use). Rows lead with readable meaning; identifiers stay available in each row's details.
@@ -51,7 +52,7 @@ export default function PlatformAudit() {
       }} onReset={()=>{setInitial({}, {replace:true});setFilters("");setCursors([null]);setCustomer("");setReseller("");resetForm(value=>value+1);}}>
         <div className="wc15-filter-primary">
           {[["from","From"],["to","Through"]].map(([name,title])=><label key={name} className="grid gap-1 text-sm">
-            {title}<input type="date" name={name} defaultValue={initial.get(name)??""} className={field}/></label>)}
+            {title}<DateInput name={name} rangeRole={name==="from"?"start":"end"} rangePartner={name==="from"?"to":"from"} defaultValue={initial.get(name)??""} className={field}/></label>)}
           <Filter name="domain" title="Domain" value={initial.get("domain")} values={["platform","customers","invitations","resellers","gps","provisioning","sim","subscriptions","billing"]}/>
           <label className="grid gap-1 text-sm">Action
             <input className={field} name="action" defaultValue={initial.get("action")??""} list="audit-actions" maxLength={100} placeholder="Any action"/></label>

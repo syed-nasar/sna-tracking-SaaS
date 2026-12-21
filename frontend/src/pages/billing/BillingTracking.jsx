@@ -102,8 +102,8 @@ export default function BillingTracking({ initialTenant }) {
         <TenantLookup required activeOnly onChange={setTenant} />
         {tenant && <Lookup key={tenant.id} apiRoot={platformRoot} path="/tracking-subscriptions/eligible-devices" params={{ tenantId: tenant.id }}
           name="deviceId" label="Installed GPS device without a subscription" required />}
-        <Input name="startsOn" label="Service start date (PKT)" type="date" value={businessDay()} max={businessDay()} required />
-        <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" min={businessDay()} />
+        <Input name="startsOn" label="Service start date (PKT)" type="date" rangeRole="start" rangePartner="termEndsOn" value={businessDay()} max={businessDay()} required />
+        <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" rangeRole="end" rangePartner="startsOn" min={businessDay()} />
         <Input name="prepaidUntil" label="Already paid through (PKT, optional)" type="date" min={businessDay()} />
         <Input name="prepaidReference" label="Prepaid receipt or approval reference (with a paid-through date)" maxLength={200} />
         <Input name="reason" label="Reason or order reference" required minLength={3} maxLength={500} />

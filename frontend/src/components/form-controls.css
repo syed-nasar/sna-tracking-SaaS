@@ -1,0 +1,109 @@
+/* WC-15 rectification: shared date and file controls (DateInput.jsx, FileInput.jsx). Tokens only; Light and Dark. */
+
+/* ---------- Date field ---------- */
+.ds-date-field { position: relative; display: block; min-width: 0; }
+.ds-date-field > .ds-date-input { width: 100%; padding-inline-end: 2.75rem; font-variant-numeric: tabular-nums; }
+.ds-date-input::-webkit-calendar-picker-indicator { display: none; }
+.ds-date-input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+.ds-date-input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--ui-negative); }
+.ds-date-trigger {
+  position: absolute; inset-block: 0; inset-inline-end: .2rem; margin-block: auto;
+  display: inline-grid; place-items: center; inline-size: 2.2rem; block-size: 2.2rem; max-block-size: calc(100% - .3rem);
+  border: 0; border-radius: .45rem; background: transparent; color: var(--ui-muted); cursor: pointer;
+}
+.ds-date-trigger:hover:not(:disabled), .ds-date-field[data-open] .ds-date-trigger { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.ds-date-trigger:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.ds-date-trigger:disabled { cursor: not-allowed; opacity: .45; }
+
+.ds-calendar {
+  position: absolute; z-index: 80; inset-block-start: calc(100% + .35rem); inset-inline-start: 0;
+  inline-size: 19.5rem; padding: .75rem; border: 1px solid var(--ui-line); border-radius: .8rem;
+  background: var(--ui-elevated); color: var(--ui-ink);
+  box-shadow: 0 12px 32px rgb(9 20 38 / 18%), 0 2px 6px rgb(9 20 38 / 10%);
+}
+.ds-calendar[data-placement="end"] { inset-inline-start: auto; inset-inline-end: 0; }
+.ds-calendar[data-side="above"] { inset-block-start: auto; inset-block-end: calc(100% + .35rem); }
+.ds-calendar-scrim { display: none; }
+.ds-calendar-head { display: flex; align-items: center; gap: .35rem; margin-block-end: .55rem; }
+.ds-calendar-period { display: flex; flex: 1; gap: .35rem; min-width: 0; }
+.ds-calendar-period select {
+  flex: 1; min-width: 0; block-size: 2.15rem; padding: 0 .45rem; border: 1px solid var(--ui-line); border-radius: .5rem;
+  background: var(--ui-field); color: var(--ui-ink); font-size: .875rem; font-weight: 600;
+}
+.ds-calendar-period select:last-child { flex: 0 0 5.2rem; }
+.ds-calendar-nav {
+  display: inline-grid; place-items: center; inline-size: 2.15rem; block-size: 2.15rem; flex: none;
+  border: 1px solid var(--ui-line); border-radius: .5rem; background: var(--ui-panel); color: var(--ui-ink); cursor: pointer;
+}
+.ds-calendar-nav:hover:not(:disabled) { background: var(--ui-hover); }
+.ds-calendar-nav:disabled { opacity: .4; cursor: not-allowed; }
+.ds-calendar-grid { display: grid; gap: .15rem; }
+.ds-calendar-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .15rem; }
+.ds-calendar-weekday { display: grid; place-items: center; block-size: 1.9rem; font-size: .75rem; font-weight: 650; color: var(--ui-muted); }
+.ds-calendar-day {
+  position: relative; display: grid; place-items: center; block-size: 2.35rem; border: 1px solid transparent; border-radius: .5rem;
+  background: transparent; color: var(--ui-ink); font-size: .875rem; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.ds-calendar-day:hover:not(:disabled) { background: var(--ui-hover); }
+.ds-calendar-day[data-outside] { color: var(--ui-subtle); }
+.ds-calendar-day[data-in-range] { background: var(--ui-accent-soft); border-radius: .25rem; }
+.ds-calendar-day[data-range-edge] { border-color: var(--ui-accent-line); }
+.ds-calendar-day[aria-current="date"] { font-weight: 700; color: var(--ui-accent); }
+.ds-calendar-day[aria-current="date"]::after {
+  content: ""; position: absolute; inset-block-end: .28rem; inline-size: .3rem; block-size: .3rem; border-radius: 50%; background: currentColor;
+}
+.ds-calendar-day[aria-selected="true"] { background: var(--ui-action); border-color: var(--ui-action); color: #fff; font-weight: 700; }
+.ds-calendar-day[aria-selected="true"]:hover { background: var(--ui-action-hover, var(--ui-action)); }
+.ds-calendar-day:disabled { color: var(--ui-subtle); opacity: .45; cursor: not-allowed; text-decoration: line-through; text-decoration-thickness: 1px; }
+.ds-calendar-day:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; z-index: 1; }
+.ds-calendar-foot { display: flex; align-items: center; gap: .4rem; margin-block-start: .6rem; padding-block-start: .55rem; border-block-start: 1px solid var(--ui-line); }
+.ds-calendar-zone { margin-inline-end: auto; font-size: .75rem; color: var(--ui-muted); }
+.ds-calendar-action {
+  min-block-size: 2rem; padding: 0 .7rem; border: 1px solid var(--ui-line); border-radius: .5rem; background: var(--ui-panel);
+  color: var(--ui-ink); font-size: .8125rem; font-weight: 600; cursor: pointer;
+}
+.ds-calendar-action:hover:not(:disabled) { background: var(--ui-hover); }
+.ds-calendar-action:disabled { opacity: .45; cursor: not-allowed; }
+:root[data-theme="dark"] .ds-calendar { box-shadow: 0 14px 36px rgb(0 0 0 / 50%); }
+
+/* Phones: the calendar becomes a bottom sheet with larger day targets. */
+@media (max-width: 39.99rem) {
+  .ds-calendar-scrim { display: block; position: fixed; inset: 0; z-index: 79; background: var(--ui-overlay); }
+  .ds-calendar, .ds-calendar[data-placement="end"], .ds-calendar[data-side="above"] {
+    position: fixed; inset: auto 0 0 0; inline-size: auto; border-radius: 1rem 1rem 0 0; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  }
+  .ds-calendar-day { block-size: 2.75rem; font-size: 1rem; }
+}
+
+/* ---------- File selector ---------- */
+.ds-file { display: grid; gap: .35rem; min-width: 0; }
+.ds-file-label { font-size: .875rem; font-weight: 500; color: var(--ui-ink); }
+.ds-required { color: var(--ui-negative); }
+.ds-file-zone {
+  position: relative; display: flex; align-items: center; gap: .8rem; min-width: 0; padding: .85rem 1rem;
+  border: 1.5px dashed var(--ui-line-strong, var(--ui-line)); border-radius: .75rem; background: var(--ui-field); transition: border-color .15s, background-color .15s;
+}
+.ds-file-zone:hover, .ds-file[data-dragging] .ds-file-zone { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+.ds-file-zone:has(.ds-file-native:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ds-file[data-invalid] .ds-file-zone { border-color: var(--ui-negative); border-style: solid; }
+.ds-file[data-disabled] .ds-file-zone { opacity: .55; }
+.ds-file-native { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; opacity: 0; cursor: pointer; }
+.ds-file-native:disabled { cursor: not-allowed; }
+.ds-file-icon { flex: none; color: var(--ui-accent); }
+.ds-file-text { display: grid; gap: .1rem; min-width: 0; flex: 1; font-size: .875rem; }
+.ds-file-text strong { font-weight: 600; color: var(--ui-ink); }
+.ds-file-name { overflow-wrap: anywhere; }
+.ds-file-meta { font-size: .8125rem; color: var(--ui-muted); overflow-wrap: anywhere; }
+.ds-file-actions { position: relative; z-index: 1; display: flex; flex: none; align-items: center; gap: .35rem; pointer-events: none; }
+.ds-file-actions .ds-button { min-height: 2.25rem; }
+.ds-file-clear {
+  pointer-events: auto; display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem;
+  border: 1px solid var(--ui-line); border-radius: .5rem; background: var(--ui-panel); color: var(--ui-ink); cursor: pointer;
+}
+.ds-file-clear:hover { background: var(--ui-hover); }
+.ds-file-error { margin: 0; font-size: .8125rem; color: var(--ui-negative); }
+@media (max-width: 30rem) {
+  .ds-file-zone { flex-wrap: wrap; }
+  .ds-file-actions { inline-size: 100%; }
+  .ds-file-actions .ds-button { flex: 1; }
+}

@@ -19,6 +19,7 @@ import AsyncCombobox from "../components/AsyncCombobox";
 import ResellerCustomerUsers, { ResellerCustomerSubscriptions } from "./ResellerCustomerUsers";
 import VehicleImport from "../components/VehicleImport";
 import { ResellerCustomerFleet } from "../components/ResellerFleet";
+import FileInput from "../components/FileInput";
 const ResellerDashboard=lazy(()=>import("./ResellerDashboard"));
 
 async function activeCustomers(query,signal,offset){
@@ -276,8 +277,8 @@ function Settings({data,client,base,operate,busy,platform,section}){
     <section className={panel}><h2 className="font-semibold">{platform?"Brand images":"Brand Images"}</h2>
       {["logo","dark-logo","favicon"].map(kind=>platform?<form key={kind} className="mt-2 flex flex-wrap items-center gap-2" onSubmit={e=>{
         e.preventDefault();call("put",base+"/branding/assets/"+kind,new FormData(e.currentTarget));}}>
-        <label className="grid min-w-0 flex-1 gap-1 text-sm">{platform?kind:{"logo":"Light Logo","dark-logo":"Dark Logo","favicon":"Favicon"}[kind]}
-          <input className="max-w-full" type="file" name="asset" accept="image/png" required /></label>
+        <FileInput className="min-w-0 flex-1" label={{"logo":"Light Logo","dark-logo":"Dark Logo","favicon":"Favicon"}[kind]}
+          name="asset" accept="image/png" hint="PNG image" required />
         <button type="submit" className={button} disabled={busy}>Upload PNG</button>
         {data.brand?.assets.includes(kind)&&<button type="button" className={button} disabled={busy}
           onClick={()=>call("delete",base+"/branding/assets/"+kind,undefined,"Remove this image?")}>Remove</button>}

@@ -10,6 +10,7 @@ import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { INCIDENT_TYPES, RESOLUTIONS, incidentState } from "../components/alert-incidents";
+import DateInput from "../components/DateInput";
 
 const labels = { entry:"Geofence entry", exit:"Geofence exit", overspeed:"Overspeed", offline:"Offline",
   online:"Reconnected", ignition_on:"Ignition on", ignition_off:"Ignition off", low_battery:"Low battery",
@@ -81,7 +82,7 @@ function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/ale
   </div>;
 }
 
-export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenantApi,base="/alerts",operator=false}) {
+export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenantApi,base="/alerts",operator=false,vehiclePath}) {
   const [filters,setFilters] = useState({});
   const [cursor,setCursor] = useState(null);
   const [snapshot,setSnapshot] = useState(null);
@@ -111,8 +112,8 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenan
     </div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),...(!vehicleId && {vehicle:vehicles.map(v=>[v.id,v.name])}),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
-      <Field title={`From date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("from",applicationDayBoundary(e.target.value)??"")} /></Field>
-      <Field title={`Through date (${APPLICATION_TIME_LABEL})`}><input className={control} type="date" onChange={e=>filter("until",applicationDayBoundary(e.target.value,1)??"")} /></Field>
+      <Field title={`From date (${APPLICATION_TIME_LABEL})`}><DateInput className={control} data-range-name="from" rangeRole="start" rangePartner="until" onChange={e=>filter("from",applicationDayBoundary(e.target.value)??"")} /></Field>
+      <Field title={`Through date (${APPLICATION_TIME_LABEL})`}><DateInput className={control} data-range-name="until" rangeRole="end" rangePartner="from" onChange={e=>filter("until",applicationDayBoundary(e.target.value,1)??"")} /></Field>
     </div>
     {notifications&&<button className="control mt-3" disabled={busy} onClick={()=>mark(null,true)}>Mark All as Read</button>}
     {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:!result?<StateNotice loading>Loading records</StateNotice>:!result.items.length?<StateNotice>{notifications?"No matching notifications.":"No matching alerts."}</StateNotice>:
@@ -120,8 +121,7 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenan
         {result.items.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 py-3">
           <div className="min-w-0 grow">{operator?<p className="break-words font-medium">{row.message}</p>:
             <Link className="break-words font-medium text-accent" to={`/alerts/events/${row.event_id}`}>{row.message}</Link>}
-            <p className="text-sm text-muted">{row.vehicle_name} · {formatTimestamp(row.occurred_at)}</p>
-            {row.vehicle_id&&!operator&&<Link className="text-sm text-accent" to="/vehicles">Open Vehicles</Link>}</div>
+            <p className="text-sm text-muted">{row.vehicle_id&&(!operator||vehiclePath)?<Link className="text-accent hover:underline" to={operator?vehiclePath(row.vehicle_id):`/vehicles?vehicle=${encodeURIComponent(row.vehicle_id)}`}>{row.vehicle_name}</Link>:row.vehicle_name} · {formatTimestamp(row.occurred_at)}</p></div>
           <StatusBadge domain="alertSeverity" status={row.severity} />
           {notifications&&<Button disabled={busy} onClick={()=>mark(row.id,!row.read_at)}>{row.read_at?"Mark Unread":"Mark Read"}</Button>}
         </li>)}
@@ -223,8 +223,8 @@ function AlertDetail({eventId}) {  const [event,setEvent]=useState(null);
     {current?.error?<StateNotice error onRetry={refresh}>{current.error}</StateNotice>:null}
     {event?<article className={panel}>
       <h2 className="font-semibold">{event.message}</h2>
-      <p className="text-muted">{event.vehicle_name} · <StatusBadge domain="alertSeverity" status={event.severity} /> · <time dateTime={event.occurred_at}>{formatTimestamp(event.occurred_at)}</time></p>
-      {event.vehicle_id&&<Link to="/vehicles" className="text-accent">Open Vehicles</Link>}
+      <p className="text-muted">{event.vehicle_id?<Link className="text-accent hover:underline" to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`}>{event.vehicle_name}</Link>:event.vehicle_name} · <StatusBadge domain="alertSeverity" status={event.severity} /> · <time dateTime={event.occurred_at}>{formatTimestamp(event.occurred_at)}</time></p>
+      {event.vehicle_id&&<Link to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`} className="control w-fit">Open Vehicle Workspace</Link>}
     </article>:!current&&<StateNotice loading>Loading alert details</StateNotice>}
   </main></TenantLayout>;
 }
@@ -239,11 +239,11 @@ export default function AlertsPage({notifications=false}) {
 
 // PO Decision 4: a Reseller uses the same workspace for an assigned customer through its own API scope.
 // Personal delivery preferences and incident acknowledgement stay with the customer's own users.
-export function CustomerAlertWorkspace({client,base,customerName}) {
-  return <AlertWorkspace operator client={client} base={base} customerName={customerName} />;
+export function CustomerAlertWorkspace({client,base,customerName,vehiclePath}) {
+  return <AlertWorkspace operator client={client} base={base} customerName={customerName} vehiclePath={vehiclePath} />;
 }
 
-function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/alerts",customerName}) {
+function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/alerts",customerName,vehiclePath}) {
   const {session}=useAuth();
   const [tab,setTab]=useState("history");
   const [data,setData]=useState(null);
@@ -306,7 +306,7 @@ function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/al
       : !data && <StateNotice loading>Loading alert settings</StateNotice>}
     {data&&(notifications||tab==="history"
       ? <Timeline key={`${accountKey}:${notifications}`} notifications={notifications} vehicles={data.vehicles} run={run} busy={busy}
-        {...scope} operator={operator} />
+        {...scope} operator={operator} vehiclePath={vehiclePath} />
       : tab==="incidents"
         ? <Incidents key={`${accountKey}:incidents`} vehicles={data.vehicles} run={run} busy={busy} {...scope}
           canWrite={!operator&&canWrite} />

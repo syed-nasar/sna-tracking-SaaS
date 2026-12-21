@@ -11,7 +11,7 @@ import NotificationBell from "./NotificationBell";
 import ThemeSelector from "./ThemeSelector";
 import HeaderDisclosure from "./HeaderDisclosure";
 import PlatformSearch, { ResellerSearch, TenantSearch } from "./PlatformSearch";
-import { IconButton } from "./WorkspaceUi";
+import { IconButton, ReadOnlyBadge } from "./WorkspaceUi";
 import { resolveWorkspacePage } from "./workspace-navigation";
 
 const roleLabels = { tenant_admin: "Administrator", manager: "Manager", viewer: "Viewer" };
@@ -195,6 +195,7 @@ export default function AppShell({ children, title, workspace, workspaceLabel, e
             </p>
             <Breadcrumbs home={home} workspace={workspaceLabel} page={page} entityName={entityName} />
           </div>
+          {!platform && !reseller && profile?.role === "viewer" && <ReadOnlyBadge />}
         </div>
         {platform && session?.type === "platform" && <div className="platform-search-slot">
           <PlatformSearch key={profile?.id ?? "platform"} groups={groups} />

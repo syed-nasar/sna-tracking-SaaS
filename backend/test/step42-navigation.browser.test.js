@@ -952,14 +952,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     const chartWarnings=[];
     const fileChoosers=[];
     const browserErrors=[];
+    // WC-15 sweep only: console errors and uncaught exceptions, recorded per capture (no assertion uses this list).
+    const consoleErrors=[];
     ws.addEventListener("message",event=>{
       const message=JSON.parse(event.data);
       if(message.method==="Page.fileChooserOpened") fileChoosers.push(message.params);
       if(message.method==="Network.loadingFailed" && !message.params.canceled) {
         browserErrors.push(message.params.type + ": " + message.params.errorText);
       }
+      if(message.method==="Runtime.exceptionThrown")consoleErrors.push("exception: "+(message.params.exceptionDetails.exception?.description||message.params.exceptionDetails.text).slice(0,300));
       if(message.method==="Runtime.consoleAPICalled" && ["warning","error"].includes(message.params.type)){
         const messageText=message.params.args.map(arg=>arg.value??arg.description).join(" ");
+        if(message.params.type==="error")consoleErrors.push("console: "+messageText.slice(0,300));
         if(/recharts|width.*height.*greater than 0/i.test(messageText)) chartWarnings.push(messageText);
       }
       pending.get(message.id)?.(message);
@@ -1038,12 +1042,46 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           if(!visible(el)||!(el.childNodes[0]&&el.childNodes[0].nodeType===3&&el.textContent.trim()))continue;
           if(parseFloat(getComputedStyle(el).fontSize)<12)small++;
         }
+        // WC-15 rectification: objective quality checks. Each list holds a few examples for the defect register.
+        const describe=el=>(el.tagName.toLowerCase()+(el.id?'#'+el.id:'')+(typeof el.className==='string'&&el.className.trim()?'.'+el.className.trim().split(/\\s+/).slice(0,2).join('.'):'')+' "'+(el.innerText||el.value||'').trim().slice(0,40)+'"');
+        const rgb=value=>{const m=String(value).match(/rgba?\\(([^)]+)\\)/);if(!m)return null;const p=m[1].split(/[ ,/]+/).filter(Boolean).map(Number);return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1};};
+        const lum=c=>{const t=[c.r,c.g,c.b].map(v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);});return 0.2126*t[0]+0.7152*t[1]+0.0722*t[2];};
+        const background=el=>{for(let node=el;node&&node.nodeType===1;node=node.parentElement){const st=getComputedStyle(node);
+          if(st.backgroundImage&&st.backgroundImage!=='none'){if(!st.backgroundImage.startsWith('linear-gradient'))return null;const g=rgb(st.backgroundImage);if(g&&g.a>=0.9)return g;}
+          const c=rgb(st.backgroundColor);if(c&&c.a>=0.9)return c;}return rgb(getComputedStyle(document.body).backgroundColor);};
+        const lowContrast=[];
+        for(const el of main.querySelectorAll('p,span,small,dd,dt,td,th,li,label,a,button,h1,h2,h3,h4,strong,div')){
+          if(lowContrast.length>=6)break;
+          if(!visible(el)||![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+          const st=getComputedStyle(el);const fg=rgb(st.color);const bg=background(el);if(!fg||!bg||parseFloat(st.opacity)<1)continue;
+          const size=parseFloat(st.fontSize);const large=size>=24||(size>=18.66&&Number(st.fontWeight)>=700);
+          const ratio=(Math.max(lum(fg),lum(bg))+0.05)/(Math.min(lum(fg),lum(bg))+0.05);
+          if(el.closest('[disabled],[aria-disabled="true"]'))continue;
+          if(ratio<(large?3:4.5))lowContrast.push(describe(el)+' '+ratio.toFixed(2));
+        }
+        const clipped=[...main.querySelectorAll('*')].filter(el=>{if(!visible(el)||el.children.length>3||el.closest('.sr-only,.leaflet-container,thead,caption'))return false;const st=getComputedStyle(el);
+          return el.scrollWidth>el.clientWidth+2&&['hidden','clip'].includes(st.overflowX)&&st.textOverflow!=='ellipsis'&&(el.innerText||'').trim().length>0;}).slice(0,5).map(describe);
+        const offscreen=[...main.querySelectorAll('button,a,input,select,textarea,h1,h2,h3,p,td,th,img')].filter(el=>{if(!visible(el))return false;
+          const r=el.getBoundingClientRect();if(r.right<=innerWidth+1)return false;
+          for(let node=el.parentElement;node&&node!==main;node=node.parentElement){const ox=getComputedStyle(node).overflowX;if(ox==='auto'||ox==='scroll'||ox==='hidden')return false;}
+          return true;}).slice(0,5).map(describe);
+        const smallTargets=innerWidth<768?[...main.querySelectorAll('button,a[href],input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select')].filter(el=>{
+          if(!visible(el)||el.closest('.leaflet-control-attribution,.sr-only'))return false;const r=el.getBoundingClientRect();
+          const inline=el.tagName==='A'&&getComputedStyle(el).display==='inline'&&el.closest('p,li,td,dd');
+          return !inline&&(r.height<24||r.width<24);}).slice(0,5).map(describe):[];
+        const leaks=((main.innerText||'').match(/\\bNaN\\b|\\bundefined\\b|\\[object Object\\]|\\bnull\\b|Invalid Date/g)||[]).slice(0,5);
+        const audit={leaks,lowContrast,clipped,offscreen,smallTargets,
+          nativeFile:[...main.querySelectorAll('input[type=file]')].filter(el=>visible(el)&&!el.closest('.ds-file-zone')&&!el.classList.contains('sr-only')).length,
+          nativeDate:[...main.querySelectorAll('input[type=date]')].filter(el=>visible(el)&&!el.closest('.ds-date-field')).length,
+          brokenImages:[...main.querySelectorAll('img')].filter(img=>visible(img)&&img.complete&&img.naturalWidth===0).map(img=>img.getAttribute('src')).slice(0,3),
+          h1Count:[...main.querySelectorAll('h1')].filter(visible).length};
         return {path:location.pathname+location.search,h1:[...document.querySelectorAll('h1')].map(h=>h.textContent.trim()).slice(0,3),
           theme:document.documentElement.dataset.theme,overflowX:document.documentElement.scrollWidth>innerWidth+1,
           primaries,refreshPrimary:primaries.some(label=>/refresh/i.test(label)),
           gmt5:count('GMT+5'),pkt:count('PKT'),unavailable:count('Unavailable'),unknown:count('Unknown'),
           alerts:[...main.querySelectorAll('[role=alert]')].filter(visible).map(a=>a.innerText.trim().slice(0,120)).slice(0,3),
           unnamedControls:unnamed,smallText:small,images:[...main.querySelectorAll('img')].filter(visible).length,
+          audit,
           links:[...main.querySelectorAll('a[href]')].filter(visible).map(a=>[a.textContent.trim().slice(0,60),a.getAttribute('href')]).slice(0,60),
           entities:['Courier Van','SNA-101','Fixture Logistics','Directory fixture','Reseller customer fixture','Fixture Reseller'].map(name=>{
             const all=(main.innerText||'').split(name).length-1;
@@ -1053,6 +1091,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         const name=[role,route.replace(/^\/+/,"").replace(/[^a-z0-9]+/gi,"-")||"root",theme,width].join("-").replace(/-+/g,"-");
         const entry={role,route,theme,width,file:name+".png"};
         const errorsBefore=browserErrors.length;
+        const consoleBefore=consoleErrors.length;
         try{
           await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<768});
           await ev(`localStorage.setItem('sna-fleet.theme',${JSON.stringify(theme)});true`);
@@ -1065,8 +1104,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           const {data}=await cdp("Page.captureScreenshot",{format:"png",captureBeyondViewport:true,
             clip:{x:0,y:0,width,height:Math.min(Math.max(contentHeight,height),5200),scale:1}});
           fs.writeFileSync(path.join(out,entry.file),Buffer.from(data,"base64"));
+          // WC-15 rectification: where a page has a date field, also capture its calendar open (viewport only).
+          if(await ev("!!document.querySelector('main .ds-date-trigger:not(:disabled)')")){
+            await ev("document.querySelector('main .ds-date-trigger:not(:disabled)').scrollIntoView({block:'center'});document.querySelector('main .ds-date-trigger:not(:disabled)').click()");
+            await pause(400);
+            entry.calendar=await ev("(()=>{const c=document.querySelector('.ds-calendar');if(!c)return null;const r=c.getBoundingClientRect();return {open:true,within:r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1,focus:document.activeElement?.classList.contains('ds-calendar-day')};})()");
+            const shot=await cdp("Page.captureScreenshot",{format:"png"});
+            fs.writeFileSync(path.join(out,name+"-calendar.png"),Buffer.from(shot.data,"base64"));
+            await keyPress("Escape",27);
+          }
         }catch(error){entry.error=String(error.message||error).slice(0,300);}
         entry.browserErrors=browserErrors.slice(errorsBefore).slice(0,3);
+        entry.consoleErrors=consoleErrors.slice(consoleBefore).slice(0,3);
         index.push(entry);
         fs.writeFileSync(path.join(out,"index.json"),JSON.stringify(index,null,1));
       };
@@ -1090,7 +1139,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await sweep("platform",["/platform/dashboard","/platform/customers","/platform/customers/9","/platform/resellers","/platform/resellers/8",
         "/platform/resellers/8?section=inventory","/platform/vehicles","/platform/vehicles/1/actions","/platform/devices","/platform/devices?deviceId=10",
         "/platform/connectivity","/platform/operations","/platform/imports","/platform/health","/platform/email","/platform/audit",
-        "/platform/alerts","/platform/billing","/platform/tenants/new","/platform/not-a-page"],{tablet:["/platform/dashboard","/platform/resellers"]});
+        "/platform/alerts","/platform/billing","/platform/billing?tab=plans","/platform/billing?tab=subscriptions","/platform/billing?tab=tracking","/platform/billing?tab=invoices","/platform/billing?tab=licenses","/platform/tenants/new","/platform/not-a-page"],{tablet:["/platform/dashboard","/platform/resellers"]});
       // Reseller Administrator.
       await go("/login"); await seed("reseller");
       await sweep("reseller",["/reseller/dashboard","/reseller/customers","/reseller/customers/8","/reseller/customers/new","/reseller/vehicles",
@@ -1410,7 +1459,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await seed("tenant");
         await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
         await go("/dashboard");
-        await wait("one vehicle capacity percentage",`(()=>{const panels=document.querySelectorAll('[aria-label="Vehicle capacity"]');return panels.length===1&&panels[0].innerText.includes("40%");})()`);
+        // WC-15 D-27: plan capacity is shown to business administrators and managers, not on the personal dashboard.
+        if(role==="business")await wait("one vehicle capacity percentage",`(()=>{const panels=document.querySelectorAll('[aria-label="Vehicle capacity"]');return panels.length===1&&panels[0].innerText.includes("40%");})()`);
+        else await wait("no capacity panel for personal",`!!document.querySelector('.wc15-spotlight') && document.querySelectorAll('[aria-label="Vehicle capacity"]').length===0`);
         await wait("daily alert",panel+"?.innerText.includes('Recorded Alerts (2)')");
         await wait("trip snapshot ready",`!!(${load})`);
         // The earlier business snapshot click requested trips and then operational utilization.
@@ -2413,7 +2464,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     }
     if(process.env.SNA_BATCH_G_CONTINUATION){
       const directory=process.env.SNA_BATCH_G_CONTINUATION;
-      const defaultIcons="document.querySelectorAll('link[data-default-favicon][rel=icon]').length===3";
+      const defaultIcons="document.querySelectorAll('link[data-default-favicon][rel=icon]').length===4";
       const brandedIcon="document.querySelector('link[rel=icon]')?.href.includes('/brands/fleetorbit/assets/favicon')";
       const capture=async name=>{
         const {data}=await cdp("Page.captureScreenshot",{format:"png"});
@@ -2427,7 +2478,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           const bitmap=await createImageBitmap(await response.blob());
           return [response.status,bitmap.width,bitmap.height,link.sizes.value];
         }))`});
-      assert.deepEqual(assets.result.value,[[200,32,32,"32x32"],[200,16,16,"16x16"],[200,512,512,"512x512"],[200,180,180,"180x180"]]);
+      assert.deepEqual(assets.result.value,[[200,32,32,"32x32"],[200,16,16,"16x16"],[200,48,48,"48x48"],[200,192,192,"192x192"],[200,180,180,"180x180"]]);
       for(const mode of ["missing","invalid","valid"]){
         faviconFixture=mode;
         await go("/r/fleetorbit/login?favicon="+mode);
@@ -3077,7 +3128,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("lifecycle submit enabled","!document.querySelector('dialog[open] [type=submit]').disabled");
       await ev("document.querySelector('dialog[open] [type=submit]').click()");
       await wait("activity refreshed "+event,has(event));
-      assert.equal(await ev(has("Trackers 1 allocated, 1 installed")),true);
+      // WC-15 D-25: tracker counts are a labelled value in the Ownership and Fleet facts.
+      assert.equal(await ev(`[...document.querySelectorAll('main .wc15-facts > div')].some(row=>row.querySelector('dt')?.textContent==='Trackers'&&row.querySelector('dd')?.textContent==='1 allocated, 1 installed')`),true);
     }
     const breadcrumb = "document.querySelector('.workspace-topbar nav[aria-label=Breadcrumb]')";
     const activeHref = "[...document.querySelectorAll('aside nav a[aria-current=page]')].map(a=>a.getAttribute('href')).join(',')";
@@ -3944,7 +3996,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             input.dispatchEvent(new Event('change',{bubbles:true}));}})()`);
         const browserTimezone=await ev("Intl.DateTimeFormat().resolvedOptions().timeZone");
         await wait(type+" local report dates",`document.querySelector('input[type="date"]')?.value==='2026-11-01' && `+
-          has(`Dates use ${browserTimezone}`));
+          has("Dates use PKT")); // WC-15: the application time label is PKT (owner instruction section 5)
         const expectedReportRange=await ev(`(()=>{const from=new Date('2026-11-01T00:00:00'),to=new Date('2026-11-01T00:00:00');
           to.setDate(to.getDate()+1);return [from.toISOString(),to.toISOString()];})()`);
         await ev(button("Apply Filters")+".click()");
@@ -3960,7 +4012,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait(type+" trip route","!!document.querySelector('.trip-playback-controls') && document.querySelectorAll('.leaflet-overlay-pane path[stroke=\"#2563eb\"]').length===2");
         const reportZoneName=await ev(`new Intl.DateTimeFormat(undefined,{timeZone:${JSON.stringify(browserTimezone)},
           timeZoneName:"short"}).formatToParts(new Date("2026-01-01T10:00:00Z")).find(part=>part.type==="timeZoneName").value`);
-        assert.equal(await ev(has(reportZoneName)),true,`${type} recorded timestamps identify the rendered timezone`);
+        // WC-15 (owner section 5): the application labels Asia/Karachi timestamps "PKT" instead of the Intl short name "GMT+5"; a clock time must carry the label.
+        assert.equal(await ev("/\\d{1,2}:\\d{2}(:\\d{2})?\\s?(AM|PM)?\\s?PKT/.test(document.body.innerText)"),true,`${type} recorded timestamps identify the rendered timezone`);
         const routeMarkers=await ev(`(()=>[...document.querySelectorAll('.trip-route-marker')].map(marker=>({
           role:marker.getAttribute('role'),tabIndex:marker.getAttribute('tabindex'),label:marker.getAttribute('aria-label'),
         })))()`);
@@ -5221,7 +5274,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await screenshot(`user-management-protected-role-${theme}`);
         }
       } else {
-        await wait("user management remains restricted",at("/dashboard"));
+        // WC-15 D-22: the restriction is shown as an access notice on /users instead of a silent redirect.
+        await wait("user management remains restricted",at("/users")+" && document.querySelector('.ds-page-notice[data-kind=access] h1')!==null");
+        assert.equal(await ev("document.body.innerText.includes('Company Users') || document.body.innerText.includes('viewer@example.test') || [...document.querySelectorAll('main button')].some(b=>/Add User|Invite/.test(b.textContent))"),false);
+        assert.equal(await ev("!!document.querySelector('.ds-page-notice a[href=\"/dashboard\"]')"),true);
       }
 
       for(const href of ["/vehicles","/tracking","/devices","/reports","/alerts","/notifications","/account"]) assert.ok(destinations.includes(href),href);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatCount, formatTimestamp } from "./design-system-format";
+import FileInput from "./FileInput";
 
 // MIG-01 / MIG-02 / MIG-04 (PO Decision 6): vehicle import for one customer, used by Platform and Reseller
 // administrators. Preview writes nothing; Import runs the previewed file as one all-or-nothing transaction.
@@ -103,10 +104,8 @@ export default function VehicleImport({ client, base, customerId, active = true,
     <p className="text-sm text-muted">Import up to 500 vehicles from a CSV file or an Excel workbook (.xlsx, first worksheet). An optional GPS identifier installs a verified tracker already allocated to this customer. Preview first: nothing is saved until you import, and the import saves every row or none.</p>
     {!active && <StateNotice>Imports need an active customer.</StateNotice>}
     {active && <div className="grid min-w-0 grid-cols-1 gap-2">
-      <label className="grid gap-1 text-sm">File (CSV or Excel .xlsx)
-        <input className="control w-full min-w-0" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          onChange={event => void chooseFile(event)} />
-      </label>
+      <FileInput label="Import File" hint="CSV file or Excel workbook (.xlsx, first worksheet)" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={event => void chooseFile(event)} />
       <label className="grid gap-1 text-sm">Or paste CSV
         <textarea className="control min-h-24 font-mono text-xs" value={csv} spellCheck={false}
           disabled={Boolean(xlsx)} aria-describedby={xlsx ? "vehicle-import-xlsx-note" : undefined}

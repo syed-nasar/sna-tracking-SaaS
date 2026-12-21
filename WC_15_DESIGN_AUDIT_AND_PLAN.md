@@ -524,3 +524,106 @@ These follow owner approval of the representative screens:
 - D-27 for Viewer.
 - Roll-out of the compact Refresh, the illustration set and the page patterns to every other screen; redrawing the remaining dashboard and sidebar artwork in one style.
 - Consolidated verification and `WC_15_FINAL_REPORT.md`.
+
+## 11. Phase 3 rectification and application-wide UI/UX quality review (22 December 2026)
+
+Status: **Implemented and Tested; Awaiting owner review.** This is not owner acceptance. Phase 5 (the rollout) has **not** started.
+
+The owner reviewed Phase 3 and asked for a consolidated rectification stage before any rollout ("WC-15 — Phase 3 Rectification and Comprehensive UI/UX Quality Review"). The full defect register, with evidence for each item, is `WC_15_RECTIFICATION_REGISTER.md` (RX-01 to RX-25).
+
+### 11.1 Owner direction recorded
+
+- **Artwork:** the owner prefers the original dashboard tile artwork (Total Customers, Total Vehicles, Total GPS Devices, Active Resellers) and the original sidebar background. This supersedes "redraw the dashboard and sidebar artwork in one style" (section 8 owner direction and section 10.6).
+- **What was restored:**
+  - the original `assets/enterprise/*.webp` tiles;
+  - the original `fleet-highway.webp` sidebar art.
+- **What was removed:** the Phase 3 replacements, `BrandIllustration.jsx` and `assets/brand/sidebar-route.svg`. Both were new in `2df1902`, so no original asset was deleted or duplicated.
+- **Globe:** the page-title globe (`fleet-network.webp`) was never changed.
+- The new layout, spacing, typography and interactions are kept.
+
+### 11.2 What changed
+
+| Area | Summary | Register |
+|---|---|---|
+| Artwork | Original artwork restored | RX-01 |
+| Robustness | Application-wide `PageErrorBoundary`. Two whole-application blank screens fixed (Platform billing tabs, Fuel). Pager no longer prints NaN | RX-02 to RX-05 |
+| Billing | Customer billing rebuilt as Subscription and GPS Tracking Subscriptions side by side, then a full-width invoice table, with details beside the selected invoice. Platform billing report filters on one row | RX-06, RX-07, RX-20 |
+| File uploads | `FileInput`: a labelled drop zone with the file name and size, Replace and Clear, type and size validation, and keyboard and theme support | RX-08 |
+| Dates | `DateInput` calendar on every date field:<br>- month and year navigation;<br>- Monday-first grid with clear selected, today (PKT), outside-month and unavailable states;<br>- linked ranges;<br>- keyboard support;<br>- a bottom sheet on phones | RX-09, RX-10 |
+| D-22 | "Page not found" and access notices in the tenant, platform and reseller workspaces. Permissions unchanged | RX-11, RX-12 |
+| D-25 | Customer details facts list and link separators | RX-13 |
+| D-26 | Vehicle and customer links on alerts, dashboard rows, My Vehicles cards, the tracking card, operator lists, reseller SIMs and reseller tracking subscriptions | RX-14 |
+| D-18, D-27 | Role-specific Manager and Viewer dashboards, a "View Only" badge for viewers, and the capacity panel hidden for viewers | RX-15, RX-16, RX-21 |
+| Responsive | Phone touch targets (64 screens to 0); shared empty state; Reports Refresh made secondary; the calendar opens above a field near the bottom of the window | RX-17 to RX-19, RX-25 |
+
+### 11.3 Audit method and results
+
+The `WC15_SWEEP` block now records the following for every capture:
+- leaked values;
+- WCAG contrast;
+- clipped and off-screen content;
+- small touch targets;
+- native file and date controls;
+- broken images;
+- the `h1` count;
+- page exceptions and console errors.
+
+It also opens every calendar and checks that it is visible, within the viewport and focused.
+
+| Check | Before (`rect-audit-1`) | After (`rect-final`) |
+|---|---:|---:|
+| Captures | 371 | 371 |
+| Pages that never became ready (blank application) | 19 | 0 |
+| Pages without exactly one `h1` | 20 | 0 |
+| Leaked values (NaN) | 8 | 0 |
+| Native file controls | 16 | 0 |
+| Native date controls | 16 screens | 0 |
+| Small phone touch targets | 64 | 0 |
+| Page exceptions and console errors | 0 | 0 |
+| Broken images, page-level horizontal overflow | 0 | 0 |
+| Calendars open, within the viewport and focused | not measured | 66 of 68 in `rect-final`; the 2 failures (RX-25) fixed and re-checked: 24 of 24 in `rect-final-calendar` |
+
+Two of the checks were refined during the stage, so their counts are not comparable between the runs:
+- **Contrast** now resolves gradient backgrounds.
+- **Clipping** now ignores screen-reader-only text, maps, table headers and captions.
+
+The remaining contrast and clipping flags were reviewed by eye. They are white-label brand gradients and the decorative sign-in globe, and none is a defect (RX-24).
+
+### 11.4 Tests
+
+| Check | Result |
+|---|---|
+| Frontend unit | 61/61 |
+| Backend unit | 86/86 |
+| ESLint, Vite build | Clean |
+| Browser, all 24 scenarios:<br>- WC01_MAP, WC02_PLAYBACK, WC03_WORKSPACE, WC04_PREVIEWS;<br>- DEFAULT, SNA_AUTH_BRANDING, SNA_BATCH_B, SNA_BATCH_C, SNA_BATCH_G_CONTINUATION;<br>- SNA_DRIVER_ACTIVITY, SNA_FUEL, SNA_INCIDENTS, SNA_RESPONSIVE_A11Y, SNA_SIDEBAR_REGRESSION;<br>- SNA_TRIP_CLASSIFICATION, SNA_TZ01, SNA_UTILIZATION, SNA_UVW;<br>- STEP435_AUTH_VISUAL, STEP435_CUSTOMER_VISUAL, STEP435_MAP_VISUAL, STEP435_SCREENSHOTS, STEP435_SHELL_SCREENSHOTS, STEP435_TRACKING_VISUAL | All pass on the final code. Full run `wc15\rect-tests-final\`: 23 of 24. SNA_AUTH_BRANDING failed once at the timing-sensitive "new search wins" step (a 390 ms stale-search race), then passed when re-run alone (`wc15\rect-tests-final-rerun\`); it had also passed in the previous full run (`wc15\rect-tests-2\`). The search code was not changed in this stage |
+| PostgreSQL integration (disposable clusters, migrations 001 to 040) | Step 42: 16/16. WC-09: 5/5. Step 43: see 11.5 |
+
+The first full run failed 9 scenarios. The causes were:
+1. The error boundary remounted the page on every navigation, which lost keyboard focus and search state. This was fixed by resetting without remounting.
+2. Intended D-22 behaviour: the access notice replaces the redirect. The assertion was rewritten, and it still proves that no user data or controls render.
+3. Phase 3 changes that Phase 3 never regression-tested (RX-22):
+   - the four-icon favicon set;
+   - the "PKT" label in place of the Intl zone name.
+
+Each test change is listed in the register, section 4, and none weakens a check.
+
+### 11.5 Found outside the design scope (not changed)
+
+RX-23 is a pre-existing billing defect:
+- Migration 013's payment trigger caps the payment date at the UTC date, and the invoice overdue view also uses the UTC date. The application uses PKT.
+- As a result, between 00:00 and 05:00 PKT a payment dated today is refused, and invoices turn overdue at 05:00 PKT instead of midnight.
+- The Step 43 integration suite exposed it by running at 03:15 PKT: 18/21, with 2 billing subtests failing on this trigger plus the parent test.
+
+A fix needs a new migration, which this stage excludes. Status: **Blocked: owner decision**.
+
+### 11.6 Limitations
+
+- Captures use the browser-test fixtures, not production data.
+- The daily-summary API returns no vehicle ID, so those rows reach the vehicle through the alert details (D-26 limitation; adding the field would change an API contract).
+- Refresh stays primary on pages outside this stage; the full hierarchy change is part of the rollout.
+- In the platform sidebar on short screens, the restored original truck art sits behind the last menu items. The text stays legible, and this is the original behaviour the owner asked to keep.
+
+### 11.7 Next step
+
+Stop for the owner's review and explicit acceptance of Phase 3 as rectified. Phase 5 (rollout to the remaining screens), consolidated verification and `WC_15_FINAL_REPORT.md` follow only after that acceptance.

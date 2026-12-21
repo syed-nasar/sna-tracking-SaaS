@@ -3,12 +3,15 @@ import { Link } from "react-router-dom";
 import { AnalyticsPanel, CountColumns, CountDonut, CountStack, CoverageRing } from "../../components/AnalyticsCharts";
 import { countDistribution } from "../../components/analytics-data";
 import { MetricCard, PageHeader, RefreshButton, StateNotice } from "../../components/WorkspaceUi";
-import BrandIllustration from "../../components/BrandIllustration";
 import { kpiLabel } from "../../components/design-system-format";
 import ConnectivitySummary from "./connectivity/ConnectivitySummary";
 import { useConnectivityGet } from "./connectivity/connectivity-data";
 import { BillingReport } from "../billing/BillingOverview";
 import { date,usePlatformRead } from "./platform-operations-data";
+import customerArt from "../../assets/enterprise/customers.webp?no-inline";
+import vehicleArt from "../../assets/enterprise/vehicle.webp?no-inline";
+import trackerArt from "../../assets/enterprise/gps-tracker.webp?no-inline";
+import resellerArt from "../../assets/enterprise/reseller-building.webp?no-inline";
 import networkArt from "../../assets/enterprise/fleet-network.webp?no-inline";
 
 const paths = {
@@ -37,10 +40,10 @@ const provisioningStates = [
 ];
 const primary = [
   // WC-15: original SNA Fleet illustrations replace the photographic KPI artwork.
-  ["customers","total",Users,"accent","active","Active",<BrandIllustration subject="customers"/>],
-  ["vehicles","total",Truck,"info","active","Active",<BrandIllustration subject="vehicle"/>],
-  ["gps","total",Cpu,"special","installed","Installed",<BrandIllustration subject="tracker"/>],
-  ["resellers","active",Building2,"positive","total","Total",<BrandIllustration subject="resellers"/>],
+  ["customers","total",Users,"accent","active","Active",customerArt],
+  ["vehicles","total",Truck,"info","active","Active",vehicleArt],
+  ["gps","total",Cpu,"special","installed","Installed",trackerArt],
+  ["resellers","active",Building2,"positive","total","Total",resellerArt],
 ];
 const number = new Intl.NumberFormat();
 const metric = value => Number.isSafeInteger(value) && value>=0 ? number.format(value) : null;

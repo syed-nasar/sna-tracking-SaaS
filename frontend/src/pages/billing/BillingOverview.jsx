@@ -2,7 +2,7 @@ import { RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, CreditCard, ReceiptText } from "lucide-react";
-import { Button,DataList,Feedback,Input,Pagination,Panel,ReadState,Select,TenantLookup } from "./BillingUi";
+import { Button,Feedback,Input,Pagination,Panel,ReadState,Select,TenantLookup } from "./BillingUi";
 import { dataFrom,money,title,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
 
 export function BillingReport({ onCustomer,compact = false }) {
@@ -14,26 +14,24 @@ export function BillingReport({ onCustomer,compact = false }) {
   return <Panel className={compact?"dashboard-billing-panel":undefined}>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">{compact&&<CreditCard aria-hidden="true" size={22}/>}Billing Overview</h2>
-      {!compact && <RefreshButton busy={!result.data && !result.error} onRefresh={() => setReportRevision(value => value + 1)} />}
+      {!compact && <RefreshButton compact busy={!result.data && !result.error} onRefresh={() => setReportRevision(value => value + 1)}>Refresh Billing Report</RefreshButton>}
       {compact && <Link className="text-sm text-accent" to="/platform/billing">Manage Billing</Link>}
     </header>
-    {!compact && <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Input name="from" label="Report Start (PKT)" type="date" />
-        <Input name="to" label="Report End (PKT)" type="date" />
-      </div>
-      <TenantLookup blank="All customers" onChange={setCustomer} />
-      <div className="flex flex-wrap gap-2"><Button>Apply Report Filters</Button>
+    {!compact && <form className="wc15-report-filters" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
+      <Input name="from" label="Report Start (PKT)" type="date" rangeRole="start" rangePartner="to" />
+      <Input name="to" label="Report End (PKT)" type="date" rangeRole="end" rangePartner="from" />
+      <div className="min-w-0"><TenantLookup blank="All customers" onChange={setCustomer} /></div>
+      <div className="wc15-report-actions"><Button primary>Apply Report Filters</Button>
         {customer && customer.id===query.tenantId && <Button type="button" onClick={() => onCustomer(customer)}>View Customer Invoices</Button>}
       </div>
     </form>}
     <ReadState {...result} />
     {report && <>
       <p className="text-sm text-muted">{report.from} to {report.to} PKT · Balances as of now</p>
-      {compact?<dl className="dashboard-billing-metrics">
+      <dl className={compact?"dashboard-billing-metrics":"dashboard-billing-metrics wc15-billing-metrics"}>
         <div><ReceiptText aria-hidden="true" size={20}/><dt>Active Subscriptions</dt><dd>{report.active ?? "Unavailable"}</dd></div>
         <div><CalendarDays aria-hidden="true" size={20}/><dt>Renewals Due or Upcoming</dt><dd>{report.upcoming ?? "Unavailable"}</dd></div>
-      </dl>:<DataList values={[["Active Subscriptions",report.active],["Renewals Due or Upcoming",report.upcoming]]} />}
+      </dl>
       <div className={report.currencies.length ? "ds-table-frame max-w-full overflow-x-auto" : undefined}
         role={report.currencies.length ? "region" : undefined} tabIndex={report.currencies.length ? 0 : undefined}
         aria-label={report.currencies.length ? "Billing Totals by Currency" : undefined}>
@@ -84,8 +82,8 @@ export function BillingLicenses() {
         <Select name="deployment" label="Deployment" choices={[["hosted","Hosted"],["self_hosted","Self-hosted"]]} />
         <Input name="deviceLimit" label="Device limit" type="number" min="1" />
         <Input name="userLimit" label="User limit" type="number" min="1" />
-        <Input name="startsOn" label="Start (PKT)" type="date" value={businessDay()} required />
-        <Input name="endsOn" label="End (PKT)" type="date" />
+        <Input name="startsOn" label="Start (PKT)" type="date" value={businessDay()} required rangeRole="start" rangePartner="endsOn" />
+        <Input name="endsOn" label="End (PKT)" type="date" rangeRole="end" rangePartner="startsOn" />
         <Input name="notes" label="Internal notes" maxLength={500} />
       </div>
       <Button primary disabled={write.busy}>Save License Metadata</Button>

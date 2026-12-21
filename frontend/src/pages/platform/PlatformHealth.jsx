@@ -1,7 +1,6 @@
 import { CircleAlert, CircleCheck, CircleMinus } from "lucide-react";
 import { Panel, SectionHeading } from "../../components/EnterpriseUi";
 import { RefreshButton, PageHeader, StatusBadge } from "../../components/WorkspaceUi";
-import BrandIllustration from "../../components/BrandIllustration";
 import { formatUptime } from "../../components/design-system-format";
 import { ReadState } from "./PlatformOperationsUi";
 import HistoryRetentionPanel from "./HistoryRetentionPanel";
@@ -33,7 +32,7 @@ function Summary({ services }) {
         <div><dt>Last Checked</dt><dd>{latest ? date(latest) : "Not reported"}</dd></div>
       </dl>
     </div>
-    <BrandIllustration subject="health" className="wc15-health-art"/>
+    
   </section>;
 }
 

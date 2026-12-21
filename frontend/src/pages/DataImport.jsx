@@ -7,6 +7,7 @@ import MigrationRollout from "../components/MigrationRollout";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { platformApi, resellerApi } from "../services/api";
+import FileInput from "../components/FileInput";
 
 // C6: staged imports (CSV or Excel) for Platform and Reseller administrators. Preview writes nothing; Import
 // applies each row through the same rules as the manual action and keeps its outcome, so failed rows can be
@@ -170,10 +171,8 @@ export function DataImportPanel({ kind }) {
             {eligibleCustomers.map(row => <option key={row.id} value={String(row.id)}>{row.name}</option>)}
           </select>
         </label>}
-        <label className="grid min-w-0 gap-1 text-sm font-medium">File (CSV or Excel .xlsx)
-          <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={event => void chooseFile(event)}
-            className="w-full min-w-0 rounded-control border border-line bg-raised p-2" />
-        </label>
+        <FileInput className="md:col-span-full" label="Import File" hint="CSV file or Excel workbook (.xlsx)" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={event => void chooseFile(event)} />
       </div>
       {definition && <p className="text-sm text-muted">Columns: {definition.columns.map(column => column.required ? `${column.name} (required)` : column.name).join(", ")}.
         {definition.dependsOn.length > 0 && ` Import ${definition.dependsOn.map(key => STEP_LABELS[key] ?? catalog.entities.find(item => item.key === key)?.label ?? key).join(", ")} first.`}
