@@ -28,7 +28,7 @@ Automated verification and representative rendered inspection completed. Audit L
 
 ### Register totals
 
-The register has **170 rows**: the 161 retained references, one local database upgrade finding, six requirements registered on 19 December 2026 (UVW-13, UVW-14, VEH-ICON-01, GPS-TRACE-01, VEH-IMMOB-01, MOB-01), the DEMO-READY-01 roadmap milestone registered later the same day, and PERF-AWS-01 registered on 21 December 2026 (WEB-CLOSURE-01). Counts below were recomputed from the rows themselves on 21 December 2026; an earlier note that gave 144 rows was wrong. The historical authentication requirement traceability table is outside this count. Batch C status changes on 19 December 2026: FLT-10, FLT-31, FLT-33 and FLT-34 Missing → Implemented — acceptance pending; FLT-24 Missing → Partially implemented; VEH-ICON-01 and VEH-IMMOB-01 Open → Partially implemented; VEH-ON-BEHALF-01 Requires reconciliation → Approved — Pending Implementation; DEMO-READY-01 added as Approved — Pending Implementation.
+The register has **171 rows**: the 161 retained references, one local database upgrade finding, six requirements registered on 19 December 2026 (UVW-13, UVW-14, VEH-ICON-01, GPS-TRACE-01, VEH-IMMOB-01, MOB-01), the DEMO-READY-01 roadmap milestone registered later the same day, PERF-AWS-01 registered on 21 December 2026 (WEB-CLOSURE-01), and WC-15 registered on 22 December 2026. Counts below were recomputed from the rows themselves on 21 December 2026; an earlier note that gave 144 rows was wrong. The historical authentication requirement traceability table is outside this count. Batch C status changes on 19 December 2026: FLT-10, FLT-31, FLT-33 and FLT-34 Missing → Implemented — acceptance pending; FLT-24 Missing → Partially implemented; VEH-ICON-01 and VEH-IMMOB-01 Open → Partially implemented; VEH-ON-BEHALF-01 Requires reconciliation → Approved — Pending Implementation; DEMO-READY-01 added as Approved — Pending Implementation.
 
 | Group | Rows |
 |---|---:|
@@ -46,23 +46,24 @@ The register has **170 rows**: the 161 retained references, one local database u
 | UI and timezone follow-through | 4 |
 | Local database upgrade | 1 |
 | Requirements registered 19 December 2026 | 7 |
+| Requirements registered 22 December 2026 | 1 |
 
-| Status | At WEB-CLOSURE-01 start | After WEB-CLOSURE-01 (WC-13 recount) |
-|---|---:|---:|
-| Open | 24 | 24 |
-| Missing | 5 | 2 |
-| Deferred | 15 | 15 |
-| Requires investigation | 3 | 3 |
-| Requires reconciliation | 10 | 7 |
-| Approved — Pending Implementation | 3 | 3 |
-| Partially implemented | 36 | 34 |
-| Implemented — verification pending (including physical or real-tracker verification) | 2 | 6 |
-| Implemented — acceptance pending (including "engineering; PO acceptance pending" and recorded policy gaps) | 40 | 44 |
-| Implemented (other wording: "Implemented", recovered-scope rows) | 7 | 7 |
-| Blocked | 2 | 2 |
-| Closed — accepted | 21 | 21 |
-| Closed — not a defect | 2 | 2 |
-| **Total** | **170** | **170** |
+| Status | At WEB-CLOSURE-01 start | After WEB-CLOSURE-01 (WC-13 recount) | 22 December 2026 (WC-15 registered) |
+|---|---:|---:|---:|
+| Open | 24 | 24 | 24 |
+| Missing | 5 | 2 | 2 |
+| Deferred | 15 | 15 | 15 |
+| Requires investigation | 3 | 3 | 3 |
+| Requires reconciliation | 10 | 7 | 7 |
+| Approved — Pending Implementation | 3 | 3 | 4 |
+| Partially implemented | 36 | 34 | 34 |
+| Implemented — verification pending (including physical or real-tracker verification) | 2 | 6 | 6 |
+| Implemented — acceptance pending (including "engineering; PO acceptance pending" and recorded policy gaps) | 40 | 44 | 44 |
+| Implemented (other wording: "Implemented", recovered-scope rows) | 7 | 7 | 7 |
+| Blocked | 2 | 2 | 2 |
+| Closed — accepted | 21 | 21 | 21 |
+| Closed — not a defect | 2 | 2 | 2 |
+| **Total** | **170** | **170** | **171** |
 
 The WC-13 recount was computed from the status cell of every row on 21 December 2026, after WC-11. Status moves during WEB-CLOSURE-01:
 - FLT-18, FLT-19 and FLT-21: Missing → verification pending (WC-12, physical trackers needed).
@@ -413,6 +414,12 @@ Registered from the Product Owner directive of 19 December 2026. **Reference col
 | VEH-IMMOB-01 | Partially implemented | P0, launch critical: web Batch C; command infrastructure and security Batch E; verification Batch G; mobile Step 43.7 | **C10 (20 December 2026):** added HTTP tests for provider refusal, stale replay after the outcome window (no resend), a late device result after timeout (ignored), two simultaneous requests (exactly one accepted), and recovery negatives (no reauthentication, short evidence, invalid state, extra fields, wrong status, missing command, viewer, other tenant, second resolution). Real provider transmission and physical verification remain Batch E/G and hardware dependencies. **Secure Remote Vehicle Immobilization and Mobilization.**<br>- Capability detection per device and protocol, with explicit authorization, reauthentication and confirmation; fails closed.<br>- No immobilization while moving; reject whenever safety cannot be established from fresh trusted telemetry.<br>- A command lifecycle that separates submission from confirmed execution, with failure, timeout and unknown outcomes, duplicate and stale protection, a full audit and recovery procedures.<br>- Reuse Traccar commands (`/api/commands/send`, `engineStop` and `engineResume` where the protocol supports them). Public reports show the provider can accept a command that the device never executes, so acceptance is never treated as confirmation.<br>**Existing:** no command integration.<br>**Restrictions:** no actual immobilization commands during simulated development; no production enablement until verified under controlled conditions with authorized hardware.<br>**PO Decision 9 (9A Option C, 9B–9D) and Batch C web implementation — simulated only:** migration 026; `vehicle-commands` service with modes `disabled` (default) and `simulated` and no transmission path; tenant administrators and explicitly granted managers only (viewers prohibited); typed confirmation, 5-minute password reauthentication proof, per-user rate limit, idempotency key and one command in progress per vehicle; fail-closed rejection on unverified compatibility, offline device, unavailable, stale (over 120 s), speed-unavailable, moving (over 1 km/h) or contradictory telemetry; no queueing; lifecycle requested, rejected, sent, acknowledged, confirmed, failed, unknown, where acknowledgement is never shown as confirmation; full event audit; Platform compatibility evidence form. **Not yet:** Platform and Reseller command roles, customer notification (delivery is restricted), Traccar transmission (Batch E), recovery procedures and hardware verification (Batch G). |
 | MOB-01 | Deferred | Step 43.7, P0 | **Flagship Mobile Application Development Strategy.**<br>- Premium Android and iOS apps; distinct Personal and Business experiences; designed Light and Dark; automotive-inspired presentation.<br>- Exceptional Live Tracking and maps, smooth playback, reliable push, secure sharing, vehicle security and immobilization (VEH-IMMOB-01).<br>- Weak-network resilience, biometrics, reseller and white-label readiness, visual and performance gates.<br>- Proposed React Native, Expo and TypeScript, subject to a proof of concept. Windows development with cloud iOS builds.<br>- Known limits: the MacBook Pro 2017 and iPhone 6s Plus; a newer iPhone is needed for current iOS verification.<br>- No hardware, membership or paid-service purchase without authorization. Create `MOBILE_APPLICATION_IMPLEMENTATION.md` and `MOBILE_UI_UX_DESIGN_SYSTEM.md` at the start of Step 43.7. Do not begin mobile implementation now.<br>Subsumes the strategy of the existing Android and iOS rows, which are retained. |
 | DEMO-READY-01 | Approved — Pending Implementation | After Batch G consolidated web verification, before Step 43.7 | **Batch G (21 December 2026):** engineering prerequisites complete on `6b53d8a` (all suites green, the register rows classified (169 at that time; it was recorded as 144 in error), no open defect). The exercise itself has not been started; it is the next owner-led milestone. AWS, email and tracker gates apply only to a hosted demo. **Product Familiarization and Client Demo Readiness** (PO roadmap decision, 19 December 2026). A product familiarization and sales readiness milestone, not another manual regression cycle.<br>- Complete guided walkthrough of the web platform for all six user roles and every implemented module and business workflow.<br>- Exact login URLs, login emails, roles and navigation paths, with realistic demonstration data.<br>- Business benefits, competitive differentiators, client questions and objection handling.<br>- Five-minute, twenty-minute and sixty-minute demonstration scripts.<br>- Clear labels for functional, simulated, deferred and externally dependent capabilities (for example simulated immobilization).<br>- A mobile demonstration extension after Step 43.7.<br>Do not execute before Batch G closes. No credentials are to be committed to the repository.<br>**WC-13 (21 December 2026):** acceptance coverage matrix prepared in `DEMO_READY_01_ACCEPTANCE_MATRIX.md`. It covers sign-in URLs and the account roster template (emails only, no passwords), module and workflow coverage for all six roles with navigation paths, every row awaiting owner acceptance (the 48 from the pre-closure reconciliation plus WEB-CLOSURE-01 rows), and negative checks. Nothing is marked accepted. |
+
+### Requirements registered 22 December 2026
+
+| Reference | Status | Placement / priority | Evidence, dependency and acceptance |
+|---|---|---|---|
+| WC-15 | Approved — Pending Implementation | Next approved priority after WEB-CLOSURE-01; before AWS demo deployment, SMTP-DEMO-01 and DEMO-READY-01 | **Comprehensive Product Design, UI/UX, Brand Identity and Content Modernization** (owner handover, 22 December 2026). Application-wide audit of every screen for all six roles in Light and Dark; a professional SNA Fleet identity (not a generic truck silhouette) with full logo set; permanent `PRODUCT_DESIGN_SYSTEM.md` and `PRODUCT_UX_CONTENT_GUIDELINES.md`; reusable tokens and components; role-specific experiences within the existing six-role permission model; a representative design approval checkpoint (Platform dashboard, reseller directory, vehicle workspace, System Health, Audit Logs, tracking, Personal dashboard) before rollout; consolidated verification and `WC_15_FINAL_REPORT.md`. No new roles or permissions, no API or billing or retention change, no purchased assets, previously approved artwork and Step 33.9.8 deferral respected.<br>**Phase 0 (22 December 2026):** checkpoint and disk inspection, design audit of 21 findings from the WC-14 evidence of the current code, three original brand directions (Route Monogram recommended), draft design system and content guidelines, phased plan; recorded in `WC_15_DESIGN_AUDIT_AND_PLAN.md`. No application code changed.<br>**Blocked for Phases 1–5:** C: has 0.40 GB free against the 5 GB required; safe cleanup candidates of about 10.3 GB are listed in the plan. **Owner decisions pending:** brand direction; retain, restyle or retire the approved dashboard, title and sidebar artwork; the time label (PKT or GMT+5). Owner acceptance not recorded. |
 
 ## Reconciliation and owner decisions
 

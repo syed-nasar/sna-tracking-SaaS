@@ -1,0 +1,165 @@
+<!doctype html>
+<!--
+  WC-15 brand concept sheet. Three original directions for the SNA Fleet identity, drawn from scratch in SVG.
+  No stock assets, fonts or licences are used. Wordmarks use Inter, already bundled with the application under the SIL Open Font License;
+  the approved wordmark will be converted to outlined paths before production use.
+  Nothing here replaces the production identity: the application still uses its current mark until the owner approves a direction.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SNA Fleet: Brand Concepts (WC-15, for owner review)</title>
+<style>
+  /* Inter is already bundled with the application under the SIL Open Font License (frontend/public/licenses/Inter-OFL.txt). */
+  @font-face { font-family: "Inter"; src: url("../../frontend/src/assets/enterprise/InterVariable.woff2") format("woff2"); font-weight: 100 900; }
+  :root {
+    --navy-950: #071426; --navy-900: #0b1f3a; --navy-700: #16335c;
+    --blue-600: #1f5fd1; --blue-400: #4f8cf0;
+    --teal-500: #12a39a; --teal-300: #5fd4c8;
+    --amber-400: #f4b740;
+    --ink: #0e1b2e; --muted: #51627a; --line: #dbe3ee; --paper: #f4f7fb;
+    font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); }
+  header.sheet { padding: 40px 56px 8px; }
+  header.sheet h1 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
+  header.sheet p { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 70ch; }
+  section.concept { margin: 28px 56px; padding: 28px 32px 32px; background: #fff; border: 1px solid var(--line); border-radius: 18px; }
+  .concept-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .concept-head h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+  .concept-head .tag { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--blue-600); }
+  .concept-head p { flex-basis: 100%; margin: 4px 0 0; color: var(--muted); font-size: 14px; max-width: 95ch; }
+  .row { display: grid; grid-template-columns: 1.6fr 1.6fr 1fr; gap: 16px; margin-top: 20px; }
+  .row.second { grid-template-columns: 1fr 1fr 1fr 1.3fr; }
+  .tile { border-radius: 14px; padding: 22px; display: grid; place-items: center; min-height: 132px; position: relative; }
+  .tile.light { background: #fff; border: 1px solid var(--line); }
+  .tile.soft { background: var(--paper); border: 1px solid var(--line); }
+  .tile.dark { background: var(--navy-950); }
+  .tile .cap { position: absolute; left: 14px; bottom: 9px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+  .tile.dark .cap { color: #8ea3bf; }
+  .lockup { display: flex; align-items: center; gap: 14px; }
+  .word { line-height: 1; }
+  .word b { display: block; font-size: 30px; font-weight: 800; letter-spacing: -.02em; }
+  .word b span { font-weight: 500; }
+  .word small { display: block; margin-top: 5px; font-size: 11px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); }
+  .dark .word b { color: #fff; } .dark .word small { color: #8ea3bf; }
+  .mono .word b, .mono .word small { color: #111; }
+  .sizes { display: flex; align-items: end; gap: 18px; }
+  .sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; font-size: 10px; color: var(--muted); }
+  .appicons { display: flex; align-items: center; gap: 18px; }
+  .appicons .ios { border-radius: 22%; overflow: hidden; box-shadow: 0 6px 18px rgb(7 20 38 / 22%); }
+  .appicons .android { border-radius: 50%; overflow: hidden; box-shadow: 0 6px 18px rgb(7 20 38 / 22%); }
+  .context { display: flex; align-items: center; gap: 10px; background: var(--navy-900); color: #fff; padding: 12px 16px; border-radius: 10px; width: 100%; }
+  .context b { font-size: 16px; } .context span { font-size: 11px; color: #9fb3cf; display: block; }
+  footer.sheet { margin: 8px 56px 48px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fd4c8"/><stop offset="1" stop-color="#4f8cf0"/></linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16335c"/><stop offset="1" stop-color="#071426"/></linearGradient>
+    <linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b6fe0"/><stop offset="1" stop-color="#1747a6"/></linearGradient>
+
+    <!-- A: Route Monogram. An S drawn as a travelled route: origin ring, a path with two turns, a live position at the end. -->
+    <symbol id="a-mark" viewBox="0 0 64 64">
+      <path d="M45 16.5H27.5a9.5 9.5 0 0 0 0 19h9a9.5 9.5 0 0 1 0 19H17" style="fill:none;stroke:var(--a-stroke,url(#gA));stroke-width:7;stroke-linecap:round;stroke-linejoin:round"/>
+      <circle cx="45" cy="16.5" r="5.6" style="fill:var(--a-bg,#071426);stroke:var(--a-stroke,url(#gA));stroke-width:3.2"/>
+      <circle cx="17" cy="54.5" r="5.8" style="fill:var(--a-dot,#f4b740)"/>
+      <circle cx="17" cy="54.5" r="9.6" style="fill:none;stroke:var(--a-dot,#f4b740);stroke-opacity:.38;stroke-width:2"/>
+    </symbol>
+
+    <!-- B: Heading Shield. A protective shield carrying a navigation heading arrow: security and live direction. -->
+    <symbol id="b-mark" viewBox="0 0 64 64">
+      <path d="M32 4.5 54 12.6v17.6c0 14.6-9.3 24.9-22 29.3C19.3 55.1 10 44.8 10 30.2V12.6Z" style="fill:var(--b-fill,url(#gB))"/>
+      <path d="M32 15.5 43.5 44.5 32 38.6 20.5 44.5Z" style="fill:var(--b-arrow,#ffffff)"/>
+      <path d="M32 15.5v23.1l11.5 5.9Z" style="fill:var(--b-arrow-shade,#cfe0ff)"/>
+    </symbol>
+
+    <!-- C: Connected Pin. A location pin holding a three-node fleet network: location awareness and connected vehicles. -->
+    <symbol id="c-mark" viewBox="0 0 64 64">
+      <path d="M32 4C20.4 4 11 13.2 11 24.6 11 39.8 32 60 32 60s21-20.2 21-35.4C53 13.2 43.6 4 32 4Z" style="fill:var(--c-fill,#0b1f3a)"/>
+      <path d="M23 30.5 32 15.5M32 15.5 41 30.5M23 30.5H41" style="fill:none;stroke:var(--c-line,#5fd4c8);stroke-width:2.6;stroke-linecap:round"/>
+      <circle cx="32" cy="15.5" r="4.6" style="fill:var(--c-node,#5fd4c8)"/>
+      <circle cx="23" cy="30.5" r="4.6" style="fill:var(--c-node,#5fd4c8)"/>
+      <circle cx="41" cy="30.5" r="4.6" style="fill:var(--c-live,#f4b740)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="sheet">
+  <h1>SNA Fleet brand directions</h1>
+  <p>Three original directions for owner review (WC-15, 22 December 2026). Each shows the primary horizontal logo, the logo on dark, a compact lock-up, the standalone symbol, favicon sizes, mobile app icons, a monochrome version and the mark in the product header. These are concepts only: the production identity has not been changed.</p>
+</header>
+
+<!-- Concept A -->
+<section class="concept">
+  <div class="concept-head"><span class="tag">Direction A · Recommended</span><h2>Route Monogram</h2>
+    <p>The S of SNA is drawn as a travelled route: an origin ring, two turns and an amber live-position dot with a signal halo. It reads as a monogram first and as navigation second. It works at favicon size and stays distinctive without a vehicle silhouette.</p></div>
+  <div class="row">
+    <div class="tile light"><div class="lockup"><svg width="64" height="64" style="--a-bg:#fff"><use href="#a-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Fleet Intelligence</small></div></div><span class="cap">Primary · light</span></div>
+    <div class="tile dark"><div class="lockup"><svg width="64" height="64"><use href="#a-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Fleet Intelligence</small></div></div><span class="cap">Primary · dark</span></div>
+    <div class="tile soft"><div class="lockup"><svg width="40" height="40" style="--a-bg:#f4f7fb"><use href="#a-mark"/></svg><div class="word"><b style="font-size:22px">SNA <span>Fleet</span></b></div></div><span class="cap">Compact</span></div>
+  </div>
+  <div class="row second">
+    <div class="tile light"><svg width="96" height="96" style="--a-bg:#fff"><use href="#a-mark"/></svg><span class="cap">Symbol</span></div>
+    <div class="tile light"><div class="sizes">
+      <figure><svg width="16" height="16" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="url(#tile)"/><use href="#a-mark" x="6" y="6" width="52" height="52"/></svg>16</figure>
+      <figure><svg width="32" height="32" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="url(#tile)"/><use href="#a-mark" x="6" y="6" width="52" height="52"/></svg>32</figure>
+      <figure><svg width="48" height="48" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="url(#tile)"/><use href="#a-mark" x="6" y="6" width="52" height="52"/></svg>48</figure></div><span class="cap">Favicon</span></div>
+    <div class="tile light mono"><div class="lockup"><svg width="52" height="52" style="--a-stroke:#111;--a-bg:#fff;--a-dot:#111"><use href="#a-mark"/></svg><div class="word"><b style="font-size:24px">SNA <span>Fleet</span></b></div></div><span class="cap">Monochrome</span></div>
+    <div class="tile soft"><div class="appicons">
+      <svg class="ios" width="84" height="84" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#a-mark" x="8" y="8" width="48" height="48"/></svg>
+      <svg class="android" width="76" height="76" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#a-mark" x="12" y="12" width="40" height="40"/></svg></div><span class="cap">App icon · iOS · Android</span></div>
+  </div>
+  <div class="row" style="grid-template-columns:1fr"><div class="tile soft" style="min-height:0;padding:14px"><div class="context"><svg width="34" height="34" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#16335c"/><use href="#a-mark" x="7" y="7" width="50" height="50"/></svg><div><b>SNA Fleet</b><span>Platform Administration</span></div></div></div></div>
+</section>
+
+<!-- Concept B -->
+<section class="concept">
+  <div class="concept-head"><span class="tag">Direction B</span><h2>Heading Shield</h2>
+    <p>A protective shield carrying a navigation heading arrow. It speaks directly to security, immobilization and trust, which suits Personal customers. It is the most iconic at small sizes, but shields are common in security software, so it is less distinctive as a monogram.</p></div>
+  <div class="row">
+    <div class="tile light"><div class="lockup"><svg width="64" height="64"><use href="#b-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Track · Protect · Manage</small></div></div><span class="cap">Primary · light</span></div>
+    <div class="tile dark"><div class="lockup"><svg width="64" height="64" style="--b-fill:#4f8cf0"><use href="#b-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Track · Protect · Manage</small></div></div><span class="cap">Primary · dark</span></div>
+    <div class="tile soft"><div class="lockup"><svg width="40" height="40"><use href="#b-mark"/></svg><div class="word"><b style="font-size:22px">SNA <span>Fleet</span></b></div></div><span class="cap">Compact</span></div>
+  </div>
+  <div class="row second">
+    <div class="tile light"><svg width="96" height="96"><use href="#b-mark"/></svg><span class="cap">Symbol</span></div>
+    <div class="tile light"><div class="sizes">
+      <figure><svg width="16" height="16"><use href="#b-mark"/></svg>16</figure>
+      <figure><svg width="32" height="32"><use href="#b-mark"/></svg>32</figure>
+      <figure><svg width="48" height="48"><use href="#b-mark"/></svg>48</figure></div><span class="cap">Favicon</span></div>
+    <div class="tile light mono"><div class="lockup"><svg width="52" height="52" style="--b-fill:#111;--b-arrow:#fff;--b-arrow-shade:#fff"><use href="#b-mark"/></svg><div class="word"><b style="font-size:24px">SNA <span>Fleet</span></b></div></div><span class="cap">Monochrome</span></div>
+    <div class="tile soft"><div class="appicons">
+      <svg class="ios" width="84" height="84" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#b-mark" x="9" y="8" width="46" height="46" style="--b-fill:#4f8cf0"/></svg>
+      <svg class="android" width="76" height="76" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#b-mark" x="13" y="12" width="38" height="38" style="--b-fill:#4f8cf0"/></svg></div><span class="cap">App icon · iOS · Android</span></div>
+  </div>
+</section>
+
+<!-- Concept C -->
+<section class="concept">
+  <div class="concept-head"><span class="tag">Direction C</span><h2>Connected Pin</h2>
+    <p>A location pin holding a three-node network, one node live in amber. It communicates location awareness and connected vehicles at a glance. It is the most literal of the three: pins are widely used by mapping products, so it needs the wordmark to stay recognizable.</p></div>
+  <div class="row">
+    <div class="tile light"><div class="lockup"><svg width="64" height="64"><use href="#c-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Connected Fleet Platform</small></div></div><span class="cap">Primary · light</span></div>
+    <div class="tile dark"><div class="lockup"><svg width="64" height="64" style="--c-fill:#1f5fd1"><use href="#c-mark"/></svg><div class="word"><b>SNA <span>Fleet</span></b><small>Connected Fleet Platform</small></div></div><span class="cap">Primary · dark</span></div>
+    <div class="tile soft"><div class="lockup"><svg width="40" height="40"><use href="#c-mark"/></svg><div class="word"><b style="font-size:22px">SNA <span>Fleet</span></b></div></div><span class="cap">Compact</span></div>
+  </div>
+  <div class="row second">
+    <div class="tile light"><svg width="96" height="96"><use href="#c-mark"/></svg><span class="cap">Symbol</span></div>
+    <div class="tile light"><div class="sizes">
+      <figure><svg width="16" height="16"><use href="#c-mark"/></svg>16</figure>
+      <figure><svg width="32" height="32"><use href="#c-mark"/></svg>32</figure>
+      <figure><svg width="48" height="48"><use href="#c-mark"/></svg>48</figure></div><span class="cap">Favicon</span></div>
+    <div class="tile light mono"><div class="lockup"><svg width="52" height="52" style="--c-fill:#111;--c-line:#fff;--c-node:#fff;--c-live:#fff"><use href="#c-mark"/></svg><div class="word"><b style="font-size:24px">SNA <span>Fleet</span></b></div></div><span class="cap">Monochrome</span></div>
+    <div class="tile soft"><div class="appicons">
+      <svg class="ios" width="84" height="84" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#c-mark" x="9" y="8" width="46" height="46" style="--c-fill:#1f5fd1"/></svg>
+      <svg class="android" width="76" height="76" viewBox="0 0 64 64"><rect width="64" height="64" fill="url(#tile)"/><use href="#c-mark" x="13" y="12" width="38" height="38" style="--c-fill:#1f5fd1"/></svg></div><span class="cap">App icon · iOS · Android</span></div>
+  </div>
+</section>
+
+<footer class="sheet">Palette used across the concepts: Navy 950 #071426, Navy 900 #0B1F3A, SNA Blue 600 #1F5FD1, Blue 400 #4F8CF0, Signal Teal 500 #12A39A, Teal 300 #5FD4C8, Live Amber 400 #F4B740. Wordmarks are set in Inter (bundled, SIL Open Font License) and will be outlined for production.</footer>
+</body>
+</html>
