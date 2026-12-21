@@ -7,6 +7,7 @@ import { divIcon } from "leaflet";
 import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
 import { LocateFixed, Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
+import HistorySummaryPanel from "../components/HistorySummaryPanel";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
 import RouteArrows from "../components/RouteArrows";
 import { interpolatedPoint, travelHeading } from "../components/map-motion";
@@ -422,7 +423,7 @@ export function VehicleHistoryTable({result,onOpen}) {
 export default function VehicleReportsPage() {
   const {session}=useAuth();
   const key=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
-  return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} business={session?.profile?.customerType==="business"} /></TenantLayout>;
+  return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} business={session?.profile?.customerType==="business"} /><div className="mt-4"><HistorySummaryPanel key={key} /></div></TenantLayout>;
 }
 export function ReportWorkspace({ vehicleId, business = false } = {}) {
   const {session}=useAuth();

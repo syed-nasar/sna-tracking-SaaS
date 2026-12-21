@@ -22,6 +22,7 @@ const schemaCheck = `
            ('tenants','provider_vehicle_commands'),('vehicle_commands','requested_by_reseller'),('vehicle_commands','resolution'),
            ('vehicle_command_events','actor_platform'),('vehicle_command_notifications','delivery'),('vehicle_map_icons','updated_by_reseller'),
            ('tracking_subscriptions','status'),('tracking_subscription_events','action'),('billing_device_snapshots','tracking_subscription_id'),('sim_cards','customer_label'),('sim_audit_events','reseller_admin_id'),('gps_provisioning_attempts','reseller_admin_id'),('gps_provisioning_attempts','reseller_actor_version'),('gps_diagnostic_captures','max_records'),('gps_diagnostic_records','payload_hex'),('gps_diagnostic_audit','action'),('vehicle_image_catalog','licence'),('vehicle_image_catalog_audit','after'),('import_batches','fingerprint'),('import_batch_rows','gps_device_id'),
+           ('vehicle_history_summaries','report_id'),('vehicle_history_summaries','completeness'),('history_retention_runs','kept_latest'),
            ('tracking_subscriptions','term_ends_on'),('tracking_subscription_events','transition_id'),('tracking_subscription_events','reseller_admin_id'),('tracking_subscription_transitions','fingerprint'),('gps_provisioning_attempts','install_vehicle_id'),('import_jobs','fingerprint'),('import_job_rows','row_values'),('import_job_events','action')
   )
   SELECT table_name || '.' || column_name AS missing FROM required_columns r
@@ -31,7 +32,7 @@ const schemaCheck = `
       AND attname=r.column_name AND attnum>0 AND NOT attisdropped
   )
   UNION ALL
-  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx'),('fuel_purchases_tenant_date_idx'),('fuel_purchases_vehicle_idx'),('trip_classifications_vehicle_idx'),('alert_incidents_open_idx'),('vehicle_commands_in_progress_idx'),('gps_diagnostic_one_active_idx'),('gps_one_pending_install_idx'),('import_jobs_platform_key_idx'),('import_jobs_reseller_key_idx')) required(name)
+  SELECT name FROM (VALUES ('vehicles_active_registration_idx'),('gps_one_active_correction_idx'),('fuel_purchases_tenant_date_idx'),('fuel_purchases_vehicle_idx'),('trip_classifications_vehicle_idx'),('alert_incidents_open_idx'),('vehicle_commands_in_progress_idx'),('gps_diagnostic_one_active_idx'),('gps_one_pending_install_idx'),('import_jobs_platform_key_idx'),('import_jobs_reseller_key_idx'),('vehicle_history_summaries_vehicle_idx'),('vehicle_history_summaries_retention_idx')) required(name)
   WHERE NOT EXISTS (
     SELECT 1 FROM pg_index
     WHERE indexrelid=to_regclass('public.' || required.name) AND indisvalid
@@ -56,7 +57,7 @@ async function run() {
     if (rows.length) {
       console.error("Database schema is missing application prerequisites:");
       for (const { missing } of rows) console.error(`  - ${missing}`);
-      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 038.");
+      console.error("Verify the database target and follow LOCAL_DATABASE_UPGRADE.md for migrations 019 through 039.");
       process.exitCode = 1;
     } else {
       console.log("Application database prerequisites verified.");

@@ -1,6 +1,7 @@
 import { Panel, SectionHeading } from "../../components/EnterpriseUi";
 import { RefreshButton, PageHeader, StatusBadge } from "../../components/WorkspaceUi";
 import { ReadState } from "./PlatformOperationsUi";
+import HistoryRetentionPanel from "./HistoryRetentionPanel";
 import { date,label,panel,usePlatformRead } from "./platform-operations-data";
 
 const titles={api:"Backend API",postgres:"PostgreSQL",traccar:"Traccar",gps:"GPS Provisioning Worker",
@@ -51,5 +52,6 @@ export default function PlatformHealth() {
         </Panel>
       </>}
     </div>}</ReadState>
+    <HistoryRetentionPanel />
   </main>;
 }

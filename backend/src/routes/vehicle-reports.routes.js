@@ -9,6 +9,7 @@ const utilization = require("../services/operational-utilization");
 const { exportReport, types } = require("../services/report-export");
 const pool = require("../config/db");
 const { publicBrand } = require("../services/resellers");
+const historySummaries = require("../services/history-summaries");
 
 const router=express.Router();
 router.use(requireAuth,authorize("vehicles:read"));
@@ -23,7 +24,7 @@ const run = handler => async (req,res,next) => {
   try { await handler(req,res); }
   catch(error) {
     if(error instanceof reports.ReportError || error instanceof classification.ClassificationError ||
-        error instanceof utilization.UtilizationError) {
+        error instanceof utilization.UtilizationError || error instanceof historySummaries.SummaryError) {
       return res.status(error.status).json({message:error.message});
     }
     next(error);
@@ -35,6 +36,14 @@ const classified = async (req,filters,reportType) =>
 const withClassification = (report,dataset) => ({...report,classification:dataset.classification});
 
 router.get("/vehicles/:id/recent-route",run(async(req,res)=>res.json(await reports.recentRoute(req.auth,req.params.id))));
+// WC-09: monthly totals from stored summaries for up to 12 months (detailed routes stay limited to 30 days).
+router.get("/history-summary",run(async(req,res)=>{
+  const requested=req.query.vehicleId==null?[]:Array.isArray(req.query.vehicleId)?req.query.vehicleId:[req.query.vehicleId];
+  if(requested.length>10||requested.some(value=>typeof value!=="string"||!/^[1-9]\d{0,17}$/.test(value))) reports.reject(400,"Select up to 10 valid vehicle IDs.");
+  const rows=await reports.scope(req.auth,requested,201);
+  if(requested.length&&rows.length!==requested.length) reports.reject(404,"Vehicle not found.");
+  res.json(await historySummaries.monthlySummary(req.auth.tenantId,rows.slice(0,200).map(row=>String(row.id)),req.query));
+}));
 router.get("/vehicles",run(async(req,res)=>res.json(await reports.options(req.auth,req.query))));
 router.get("/trips/:id",run(async(req,res)=>{
   if(!/^[a-f0-9]{64}$/.test(req.params.id)) reports.reject(404,"Trip not found.");

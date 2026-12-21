@@ -256,3 +256,37 @@ Same procedure. Evidence: `Development-Workspace\verification-evidence\office-re
 | Running backend | Health 200; `GET /api/platform/image-catalog` returns 401 without a session |
 
 Rollback: restore the backup above. Never apply this procedure to AWS.
+
+## Migration 039 (WEB-CLOSURE-01, WC-09)
+
+`039_history_summaries.sql` is additive: it creates `vehicle_history_summaries` (trip and stop summaries kept for 12 months, unique per tenant and verified report id) and `history_retention_runs` (retention audit). No existing table, column or row changes.
+
+1. Verify the target as in step 1 above. On a consistent schema through 038, confirm `public.vehicle_history_summaries` and `public.history_retention_runs` are absent.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above, and rehearse on a restored copy.
+3. Apply the file as written. It has its own `BEGIN` and `COMMIT`, so do not add `-1`:
+
+```powershell
+psql -h 127.0.0.1 -p 5433 -U <role> -d sna_fleet -X -v ON_ERROR_STOP=1 -f backend/database/039_history_summaries.sql
+```
+
+4. Run `npm run db:check`.
+5. Retention stays a dry run unless `HISTORY_RETENTION_ENFORCEMENT=enabled` is set. Do not enable it without an owner decision.
+
+Rollback: restore the backup. Dropping the two new tables is possible only after confirming nothing depends on the stored summaries.
+
+## Office application of 039 on 21 December 2026
+
+Evidence: `Development-Workspace\verification-evidence\office-rehearsal-039-20261221-160252.txt` and `office-apply-039-20261221-160252.txt`.
+
+| Step | Result |
+|---|---|
+| Backup | `sna_fleet_before_039_20261221-160252.backup`, 373,015 bytes, SHA-256 `1153DDB1…D69ADD7C`, 742 entries, 80 table-data entries |
+| Restore verification | 80 tables, 0 count differences |
+| Rehearsal | 039 applied; pre-existing tables changed 0; new tables `history_retention_runs` and `vehicle_history_summaries`; billing 0/0/0; preflight passes; scratch cluster removed |
+| Identity check | `127.0.0.1:5433/sna_fleet`, 80 tables, summaries table absent |
+| Application | Exit 0; 82 tables, 0 summaries, 0 runs, 0 invoices; preflight passes |
+| Running backend | Health 200; `GET /api/platform/ops/retention` returns 401 without a session |
+
+The first rehearsal invocation did not write its backup file and stopped before restoring; nothing was applied. The backup was then taken directly and the rehearsal rerun against it.
+
+Rollback: restore the backup above. Never apply this procedure to AWS.

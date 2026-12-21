@@ -73,4 +73,21 @@ router.get("/email/previews/:kind", async (req, res) => {
     res.json({ kind: req.params.kind, subject: message.subject, html, text: rendered.text, synthetic: true });
   } catch (error) { respondError(res, error); }
 });
+// WC-09: history retention policy, recent runs and a dry-run preview. Enforcement is never triggered over HTTP.
+const historySummaries = require("../services/history-summaries");
+router.get("/retention", async (_req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try { res.json(await historySummaries.retentionOverview()); } catch (error) { respondError(res, error); }
+});
+router.post("/retention/preview", rateLimit({ windowMs: 60_000, limit: 6, standardHeaders: "draft-7", legacyHeaders: false,
+  keyGenerator: req => String(req.platformAuth.adminId), message: { message: "Too many retention previews. Try again shortly." } }), async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    if (req.body?.job !== "history_summaries") return res.status(400).json({ message: "Only history summaries can be previewed here." });
+    res.json(await historySummaries.runRetention({ job: "history_summaries", mode: "dry_run", adminId: req.platformAuth.adminId }));
+  } catch (error) {
+    if (error instanceof historySummaries.SummaryError) return res.status(error.status).json({ message: error.message });
+    respondError(res, error);
+  }
+});
 module.exports=router;

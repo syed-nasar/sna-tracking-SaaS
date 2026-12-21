@@ -2,6 +2,7 @@ const { createHash, createHmac, timingSafeEqual } = require("node:crypto");
 const pool = require("../config/db");
 const { getReport } = require("./traccar.service");
 const { providerTime, validProviderFix } = require("./vehicle-telemetry");
+const historySummaries = require("./history-summaries");
 
 const DAY = 86400000;
 const MAX_VEHICLES = 10;
@@ -226,6 +227,7 @@ async function fetchDataset(auth,filters,tripId,options={}) {
       windows.push(...completed);
     }
     if(options.observations) result.windows=[];
+    const captured=[];
     const archived=new Map(rows.map(v=>[v.id,v.archived_ms==null?null:Number(v.archived_ms)]));
     for(const v of windows){
       const installed=Number(v.installed_ms);
@@ -251,6 +253,7 @@ async function fetchDataset(auth,filters,tripId,options={}) {
       if(!reports.every(Array.isArray)) reject(502,"Traccar returned an invalid report.");
       const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day,collect:Boolean(evidence)},...reports,tripId);
       if(evidence) Object.assign(evidence,{fixTimes:normalized.fixTimes,unverifiedTrips:normalized.unverifiedTrips,requested:true});
+      captured.push({window:v,records:[...normalized.trips,...normalized.stops]});
       result.trips.push(...normalized.trips);result.stops.push(...normalized.stops);
       result.omitted+=normalized.omitted;
       result.zeroDurationIntervals+=normalized.zeroDurationIntervals;
@@ -259,6 +262,8 @@ async function fetchDataset(auth,filters,tripId,options={}) {
     }
     // Recheck allocation, access, identity and installation after all provider I/O.
     await recheck(auth,rows);
+    // WC-09: keep verified trips and stops as 12-month summaries (idempotent; never affects this report).
+    await historySummaries.captureFromReport(auth.tenantId,captured);
     return result;
   } finally {controller.abort();active--;}
 }
@@ -568,5 +573,5 @@ async function recentRoute(auth, id) {
   }
 }
 
-module.exports={TYPES,ReportError,reject,parseFilters,options,fetchDataset,assemble,normalize,recheck,recentRoute,prototypeFleetDay,
+module.exports={TYPES,ReportError,reject,parseFilters,options,scope,fetchDataset,assemble,normalize,recheck,recentRoute,prototypeFleetDay,
   fleetDaySlice,FLEET_SLICE};

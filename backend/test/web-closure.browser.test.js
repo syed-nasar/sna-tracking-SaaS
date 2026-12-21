@@ -85,6 +85,15 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
     drive(600, 0, 0.00025, 90); stop(180); drive(480, 0.00025, 0, 0); t += 240000; segment = 1; drive(420, 0.0002, 0.0002, 45); stop(360); drive(600, 0, -0.00025, 270);
     return { start, end: t, points };
   })();
+  // WC-09: stored monthly summaries (12 months); the customer may only pass from, to and vehicle ids.
+  const summaryRequests = [];
+  app.get("/api/reports/history-summary", (req, res) => { summaryRequests.push(req.query); res.json({
+    rows: [{ vehicleId: "1", vehicle: "Courier Van 07", registration: "KHI-0707", month: "2026-12", trips: 42, distance: 612.4, partial: false,
+      moving: 81000, stopped: 140000, maxSpeed: 88 },
+    { vehicleId: "1", vehicle: "Courier Van 07", registration: "KHI-0707", month: "2026-02", trips: 1, distance: null, partial: true,
+      moving: 3600, stopped: 900, maxSpeed: null }],
+    range: { from: req.query.from, to: req.query.to, timezone: "Asia/Karachi" },
+    retention: { detailDays: 30, summaryMonths: 12, earliestSummaryDay: "2025-12-21" } }); });
   app.get("/api/reports/vehicles", (_req, res) => res.json({ vehicles: [{ id: "1", name: "Courier Van 07", registration: "KHI-0707", historyAvailable: true }] }));
   app.get("/api/reports/trips/wc-trip", (_req, res) => res.json({
     trip: { id: "wc-trip", vehicleId: "1", vehicle: "Courier Van 07", gaps: 1, distance: 6.9, duration: (journey.end - journey.start) / 1000, maxSpeed: 26 },
@@ -412,6 +421,18 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       await viewport(390, 844, true);
       await sleep(1200);
       await shot("wc02-playback-mobile-light-390", { captureBeyondViewport: true });
+      // WC-09: 12-month summary from stored summaries (no raw GPS); Karachi months, partial distance flagged.
+      await viewport(1440, 1000);
+      await wait("history summary", "document.querySelectorAll('[aria-labelledby=\"history-summary-title\"] tbody tr').length===2");
+      const summaryText = await ev("document.querySelector('[aria-labelledby=\"history-summary-title\"]').innerText");
+      assert.match(summaryText, /December 2026[\s\S]*42 trips[\s\S]*612\.4 km/);
+      assert.match(summaryText, /February 2026[\s\S]*Unknown[\s\S]*Partial: some trips had GPS gaps/);
+      assert.match(summaryText, /kept for 12 months[\s\S]*last 30 days/);
+      assert.deepEqual(Object.keys(summaryRequests.at(-1)).sort(), ["from", "to"]);
+      assert.equal(summaryRequests.at(-1).from.slice(5), "01-01", "the panel asks for whole Karachi months");
+      await ev("document.querySelector('[aria-labelledby=\"history-summary-title\"]').scrollIntoView({block:'start'}); true");
+      await sleep(300);
+      await shot("wc09-history-summary-light-1440");
       console.log("WC02 motion frames captured:", frames);
       assert.deepEqual(pageErrors, [], "no page exceptions");
     }
