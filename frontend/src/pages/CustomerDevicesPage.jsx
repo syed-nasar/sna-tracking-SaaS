@@ -61,7 +61,9 @@ export default function CustomerDevicesPage() {
               <dl className="grid gap-3 text-sm">
                 <div><dt className="text-muted">Inventory Status</dt><dd><StatusBadge domain="lifecycle" status={device.lifecycleStatus}/></dd></div>
                 <div><dt className="text-muted">GPS Connectivity</dt><dd><StatusBadge domain="connectivity" status={device.gpsStatus}/></dd></div>
-                <div><dt className="text-muted">Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
+                <div><dt className="text-muted">Vehicle</dt><dd className="break-words">{device.vehicleName && /^[1-9]\d{0,18}$/.test(String(device.vehicleId ?? ""))
+                  ? <Link className="text-accent hover:underline" to={`/vehicles?vehicle=${device.vehicleId}`}>{device.vehicleName}</Link>
+                  : device.vehicleName || "Uninstalled"}</dd></div>
               </dl>
               {simVisible && <section className="space-y-2 border-t border-line pt-3 text-sm">
                 <h3 className="font-semibold">SIM Connectivity</h3>

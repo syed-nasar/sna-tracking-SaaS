@@ -45,6 +45,7 @@ export default function PlatformVehicles() {
     <section className={panel}>
       <FilterBar>
         {params.has("vehicleId") && <button className="control" onClick={()=>set("vehicleId",null)}>Show All Vehicles</button>}
+        {params.has("tenantId") && <button className="control" onClick={()=>set("tenantId",null)}>Show All Customers' Vehicles</button>}
         <SearchField showLabel label="Search Vehicles" value={params.get("q")??""} maxLength={150}
           placeholder="Name, registration or customer" onChange={value=>set("q",value)} />
         {filters.map(([name,title,values])=><Filter key={name} name={name} title={title} values={values}

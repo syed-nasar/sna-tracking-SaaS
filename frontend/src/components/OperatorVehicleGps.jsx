@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button, StateNotice } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
 
-// PO Decision 4: a Reseller installs, replaces or removes the GPS tracker of an assigned customer's vehicle.
+// PO Decision 4 / WC-D05: a Reseller or SNA Platform administrator installs, replaces or removes the GPS tracker of an assigned customer's vehicle.
 // Only verified trackers already allocated to that customer are offered; every change keeps full history.
 export default function OperatorVehicleGps({ client, base, vehicleId }) {
   const [revision, setRevision] = useState(0);
@@ -34,7 +34,7 @@ export default function OperatorVehicleGps({ client, base, vehicleId }) {
   }
   return <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="GPS tracker installation">
     <h2 className="text-lg font-semibold">GPS Tracker</h2>
-    <p className="text-sm text-muted">Install, replace, transfer or remove the tracker under your reseller identity. Only verified trackers allocated to this customer can be installed.</p>
+    <p className="text-sm text-muted">Install, replace, transfer or remove the tracker under your own identity. Only verified trackers allocated to this customer can be installed.</p>
     {!current && <StateNotice loading>Loading GPS details</StateNotice>}
     {current?.error && <StateNotice error>{current.error}</StateNotice>}
     {current?.data && <>

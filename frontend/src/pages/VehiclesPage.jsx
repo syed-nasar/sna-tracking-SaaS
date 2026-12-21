@@ -753,8 +753,10 @@ export default function VehiclesPage() {
                       </th>
 
                       <td className="px-4 py-3 text-sm text-muted">
-                        {vehicle.registrationNumber ||
-                          "—"}
+                        {/* WC-03: the registration also opens the vehicle workspace. */}
+                        {vehicle.registrationNumber
+                          ? <Link className="hover:text-accent hover:underline" to={`/vehicles?vehicle=${vehicle.id}${archived?"&archive=1":""}`}>{vehicle.registrationNumber}</Link>
+                          : "—"}
                       </td>
 
                       <td className="px-4 py-3 text-sm text-muted">

@@ -13,13 +13,16 @@ import OperatorVehicleGps from "../components/OperatorVehicleGps";
 import VehicleIconPicker from "../components/VehicleIconPicker";
 import OperatorVehicleDiagnostics from "../components/OperatorVehicleDiagnostics";
 import { ResellerVehicleFleet } from "../components/ResellerFleet";
+import { OperatorInstallationHistory, OperatorVehicleActivity, OperatorVehicleConnectivity, OperatorVehiclePhoto, OperatorVehicleTrips } from "../components/OperatorVehicleWorkspace";
 
 // PO Decision 4 / VEH-ON-BEHALF-01: Platform and Reseller administrators act on customer vehicles under
-// their own identity. The server limits resellers to their assigned customers.
+// their own identity. The server limits resellers to their assigned customers. WC-03 / WC-D05: both operators share one
+// workspace (edit, photo, GPS lifecycle, SIM, history, playback, alerts, audit); adding vehicles and fleet details
+// stay with the reseller's customer onboarding.
 const CONFIG = {
-  platform: { client: platformApi, api: "/platform/vehicles", path: id => `/platform/vehicles/${id}/actions`, back: "/platform/vehicles", backLabel: "Back to Vehicle Directory",
+  platform: { client: platformApi, api: "/platform/vehicles", path: id => `/platform/vehicles/${id}/actions`, back: "/platform/vehicles", backLabel: "Back to Vehicle Directory", gps: true, edit: true,
     customer: id => `/platform/customers/${id}`, subscriptions: () => "/platform/billing?tab=tracking" },
-  reseller: { client: resellerApi, api: "/reseller/vehicles", path: id => `/reseller/vehicles/${id}`, back: "/reseller/vehicles", backLabel: "Back to Customer Vehicles", gps: true, edit: true,
+  reseller: { client: resellerApi, api: "/reseller/vehicles", path: id => `/reseller/vehicles/${id}`, back: "/reseller/vehicles", backLabel: "Back to Customer Vehicles", gps: true, edit: true, add: true, fleet: true,
     customer: id => `/reseller/customers/${id}`, subscriptions: id => `/reseller/customers/${id}` },
 };
 const failure = error => error.response?.data?.message || "Vehicles are unavailable.";
@@ -31,7 +34,7 @@ function VehicleList({ config }) {
   const tenantId = useSearchParams()[0].get("tenantId") ?? "";
   const navigate = useNavigate();
   const [adding, setAdding] = useState(null);
-  const canAdd = config.edit && /^[1-9]\d{0,18}$/.test(tenantId);
+  const canAdd = config.add && /^[1-9]\d{0,18}$/.test(tenantId);
   const customerName = state?.items?.[0]?.customer.name ?? "this customer";
   // UVW-13: reseller-assisted single-window onboarding (vehicle, tracker, category and SIM details together).
   const [onboarding, setOnboarding] = useState(null);
@@ -82,7 +85,33 @@ function VehicleList({ config }) {
   </section>;
 }
 
+const SECTIONS = [["overview", "Overview"], ["tracking", "Tracking and Playback"], ["gps", "GPS and SIM"], ["activity", "Alerts and Activity"],
+  ["sharing", "Sharing and Security"], ["diagnostics", "Diagnostics"]];
+
+function WorkspaceTabs({ section, onChange }) {
+  // Arrow, Home and End keys move between tabs (WAI-ARIA tabs pattern); the panel is labelled by its tab.
+  function move(event, index) {
+    const next = event.key === "ArrowRight" ? index + 1 : event.key === "ArrowLeft" ? index - 1
+      : event.key === "Home" ? 0 : event.key === "End" ? SECTIONS.length - 1 : null;
+    if (next == null) return;
+    event.preventDefault();
+    const target = SECTIONS[(next + SECTIONS.length) % SECTIONS.length][0];
+    onChange(target);
+    requestAnimationFrame(() => document.getElementById(`vehicle-tab-${target}`)?.focus());
+  }
+  return <div className="operator-workspace-tabs flex gap-1 overflow-x-auto border-b border-line" role="tablist" aria-label="Vehicle workspace sections">
+    {SECTIONS.map(([key, label], index) => <button key={key} id={`vehicle-tab-${key}`} type="button" role="tab" aria-selected={section === key}
+      aria-controls={`vehicle-panel-${key}`} tabIndex={section === key ? 0 : -1} onKeyDown={event => move(event, index)} onClick={() => onChange(key)}
+      className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${section === key ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink"}`}>
+      {label}</button>)}
+  </div>;
+}
+
 function VehicleActions({ config, id }) {
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("section");
+  const section = SECTIONS.some(([key]) => key === requested) ? requested : "overview";
+  const choose = next => setParams(current => { const copy = new URLSearchParams(current); copy.set("section", next); return copy; }, { replace: true });
   const [state, setState] = useState(null);
   const [editing, setEditing] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -115,7 +144,10 @@ function VehicleActions({ config, id }) {
   return <div className="grid gap-4">
     <p className="text-sm text-muted break-words">{state.customer.name} · {state.customer.customerType === "personal" ? "Personal customer" : "Business customer"}
       {state.registrationNumber ? ` · ${state.registrationNumber}` : ""}</p>
-    {/* UVW-14: one workspace per vehicle; details are read-only for SNA Platform (changes stay with the customer or reseller). */}
+    <WorkspaceTabs section={section} onChange={choose} />
+    <div id={`vehicle-panel-${section}`} role="tabpanel" aria-labelledby={`vehicle-tab-${section}`} className="grid gap-4">
+    {section === "overview" && <>
+    {/* UVW-14 / WC-03: one workspace per vehicle for SNA Platform and Resellers; every change is recorded under the operator's name. */}
     <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Vehicle details">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">Vehicle Details</h2>
@@ -138,13 +170,29 @@ function VehicleActions({ config, id }) {
         description={`Archive ${state.name} for ${state.customer.name}? Its tracker is removed with its history kept, driver assignments end, and the vehicle leaves the customer's active fleet. The action is recorded under your name.`}
         onClose={() => setArchiving(null)} onConfirm={() => void archive()} />}
     </section>
-    {config.edit && state.fleet && !state.archived && <ResellerVehicleFleet vehicle={state} />}
-    <OperatorVehiclePosition client={config.client} base={config.api} vehicleId={state.id} />
-    {!state.archived && <VehicleIconPicker vehicleId={state.id} canEdit client={config.client} base={config.api} />}
-    {!state.archived && <OperatorVehicleDiagnostics client={config.client} base={config.api} vehicleId={state.id} />}
-    {config.gps && !state.archived && <OperatorVehicleGps client={config.client} base={config.api} vehicleId={state.id} />}
-    <WorkspaceSharing vehicle={state} client={config.client} base={config.api} operator />
-    <WorkspaceSecurity vehicle={state} client={config.client} base={config.api} reauthPath={`${config.api}/reauthenticate`} />
+    {config.fleet && state.fleet && !state.archived && <ResellerVehicleFleet vehicle={state} />}
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <OperatorVehiclePhoto client={config.client} base={config.api} vehicleId={state.id} canEdit={config.edit && !state.archived} />
+      {!state.archived && <VehicleIconPicker vehicleId={state.id} canEdit client={config.client} base={config.api} />}
+    </div>
+    </>}
+    {section === "tracking" && <>
+      <OperatorVehiclePosition client={config.client} base={config.api} vehicleId={state.id} />
+      <OperatorVehicleTrips client={config.client} base={config.api} vehicleId={state.id} />
+    </>}
+    {section === "gps" && <>
+      {config.gps && !state.archived && <OperatorVehicleGps client={config.client} base={config.api} vehicleId={state.id} />}
+      {!state.archived && <OperatorVehicleConnectivity client={config.client} base={config.api} vehicleId={state.id} />}
+      <OperatorInstallationHistory client={config.client} base={config.api} vehicleId={state.id} />
+    </>}
+    {section === "activity" && <OperatorVehicleActivity client={config.client} base={config.api} vehicleId={state.id} />}
+    {section === "sharing" && <>
+      <WorkspaceSharing vehicle={state} client={config.client} base={config.api} operator />
+      <WorkspaceSecurity vehicle={state} client={config.client} base={config.api} reauthPath={`${config.api}/reauthenticate`} />
+    </>}
+    {section === "diagnostics" && (state.archived ? <StateNotice>Diagnostics are unavailable for an archived vehicle.</StateNotice>
+      : <OperatorVehicleDiagnostics client={config.client} base={config.api} vehicleId={state.id} />)}
+    </div>
   </div>;
 }
 
@@ -154,12 +202,10 @@ export default function OperatorVehicles({ kind }) {
   const config = CONFIG[kind];
   const content = <main className="mx-auto grid max-w-6xl gap-4 p-4 sm:p-6">
     {id && <BackLink to={config.back}>{config.backLabel}</BackLink>}
-    <PageHeader title={id ? "Vehicle Actions" : "Customer Vehicles"}
-      description={id ? (config.edit
-        ? "Manage this customer vehicle's details, tracker, location sharing and security. Every action is recorded under your name."
-        : "Share the live location or manage vehicle security for this customer. Every action is recorded under your name.")
-        : config.edit ? "Choose a customer vehicle to manage, or open a customer to add a vehicle."
-        : "Choose a customer vehicle to share its location or manage vehicle security."} />
+    <PageHeader title={id ? "Vehicle Workspace" : "Customer Vehicles"}
+      description={id ? "Manage this customer vehicle's details, photo, tracker, SIM, tracking history, alerts, sharing, security and diagnostics. Every action is recorded under your name."
+        : config.add ? "Choose a customer vehicle to manage, or open a customer to add a vehicle."
+        : "Choose a customer vehicle to manage."} />
     {id ? <VehicleActions key={id} config={config} id={id} /> : <VehicleList config={config} />}
   </main>;
   if (kind === "platform") return content;

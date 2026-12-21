@@ -419,9 +419,13 @@ meter::-moz-meter-bar { background: var(--ui-positive); border-radius: 1rem; }
 .fleet-map .leaflet-control-attribution a { color: var(--ui-accent); }
 .fleet-map .leaflet-control-zoom a:hover { background: var(--ui-hover); }
 .fleet-map .leaflet-popup-content { margin: 0.75rem; }
-:root[data-theme="dark"] .fleet-map[data-layer="street"] .leaflet-tile-pane {
-  filter: brightness(0.76) saturate(0.65) contrast(1.06);
+/* WC-01 (WC-D04): Dark theme street map. OpenStreetMap publishes no dark raster style and the commercial dark styles
+   (CARTO, Stadia, Mapbox) require paid or separately approved terms, so the same OSM tiles are recoloured in the
+   browser: inverted, rotated back to natural hues, desaturated and softened. Satellite imagery is never filtered. */
+:root[data-theme="dark"] .enterprise-tiles-street {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.45);
 }
+:root[data-theme="dark"] .leaflet-container:has(.enterprise-tiles-street) { background: #1b2433; }
 @media (pointer: coarse) {
   .workspace-topbar .control, .workspace-nav-link, .fleet-map-toolbar button { min-height: 44px; }
   :root { --ui-control-height: 2.75rem; }
@@ -501,3 +505,34 @@ meter::-moz-meter-bar { background: var(--ui-positive); border-radius: 1rem; }
 }
 
 .finance-table :is(th, td):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }
+
+/* WC-03: the operator workspace photo picker is a label for a visually hidden file input; show its keyboard focus. */
+.operator-photo-input:focus-visible + .operator-photo-pick { outline: 2px solid var(--ui-focus, var(--color-accent)); outline-offset: 2px; }
+
+/* WC-06: side-view vehicle illustrations (original SNA artwork) and the vehicle type selector. */
+:root[data-theme="dark"] .vehicle-illustration { --vi-glass: #5f84a8; --vi-rim: #9fabb8; --vi-shadow: #000; --vi-trim: #1a222c; }
+.vehicle-illustration { display: block; inline-size: 100%; block-size: auto; }
+.customer-vehicle-fallback[data-fallback="category"] > span { inline-size: min(86%, 18rem); aspect-ratio: 120 / 64; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.customer-vehicle-fallback[data-fallback="category"] svg.vehicle-illustration { inline-size: 100%; max-block-size: 88cqh; }
+.vehicle-appearance { display: grid; gap: .75rem; border: 1px solid var(--ui-line); border-radius: .5rem; padding: .75rem; font-size: .875rem; }
+.vehicle-appearance-current { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.vehicle-appearance-current > .vehicle-appearance-art { inline-size: 6.5rem; flex: none; }
+.vehicle-appearance-marker { display: inline-grid; place-items: center; inline-size: 2.25rem; block-size: 2.25rem; flex: none; border-radius: 999px; background: var(--ui-accent-soft); color: var(--ui-accent); }
+.vehicle-appearance-marker > span { display: grid; place-items: center; transition: transform .2s; }
+.vehicle-appearance-panel { display: grid; gap: .75rem; border-top: 1px solid var(--ui-line); padding-top: .75rem; }
+.vehicle-appearance-search { display: grid; gap: .25rem; max-inline-size: 28rem; }
+.vehicle-appearance-body { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 64rem) { .vehicle-appearance-body { grid-template-columns: minmax(0, 1fr) 15rem; align-items: start; } }
+.vehicle-appearance-grid { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); max-block-size: 24rem; overflow-y: auto; padding: .125rem; }
+.vehicle-appearance-option { position: relative; display: grid; gap: .25rem; justify-items: center; min-block-size: 5.75rem; padding: .5rem .375rem; border: 1px solid var(--ui-line); border-radius: .5rem; background: var(--ui-panel); color: inherit; text-align: center; cursor: pointer; }
+.vehicle-appearance-option:hover { background: var(--ui-hover); }
+.vehicle-appearance-option[aria-checked="true"] { border-color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); background: var(--ui-accent-soft); }
+.vehicle-appearance-option:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.vehicle-appearance-option .vehicle-appearance-art { inline-size: 100%; }
+.vehicle-appearance-option-label { font-size: .8125rem; line-height: 1.2; }
+.vehicle-appearance-tag { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; border-radius: 999px; padding: 0 .375rem; font-size: .6875rem; background: var(--ui-accent); color: var(--ui-panel); }
+.vehicle-appearance-preview { display: grid; gap: .5rem; justify-items: start; border: 1px solid var(--ui-line); border-radius: .5rem; padding: .75rem; background: var(--ui-hover); }
+.vehicle-appearance-art.is-large { inline-size: 100%; max-inline-size: 14rem; }
+.vehicle-appearance-markers { display: flex; gap: .75rem; }
+.vehicle-appearance-markers figure { display: grid; justify-items: center; gap: .125rem; margin: 0; font-size: .75rem; color: var(--ui-muted, inherit); }
+@media (prefers-reduced-motion: reduce) { .vehicle-appearance-marker > span { transition: none; } }

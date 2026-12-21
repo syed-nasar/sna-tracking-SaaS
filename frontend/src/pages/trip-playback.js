@@ -56,3 +56,38 @@ export function recordedHeading(point, gap = null) {
   const course = point?.course;
   return !gap && Number.isFinite(point?.speed) && point.speed > 0 && Number.isFinite(course) && course >= 0 && course < 360 ? course : null;
 }
+// WC-02: stops derived from the recorded fixes of this route. A stop is a run of consecutive fixes in one segment that
+// stay within `radius` metres of the run's first fix and report no movement (speed 0 or absent), lasting at least
+// `minimumMs`. Gaps (segment changes) always end a stop, so silence is never presented as a stop.
+const STOP_RADIUS_M = 40;
+const STOP_MINIMUM_MS = 120_000;
+function metres(from, to) {
+  const radians = Math.PI / 180;
+  const a = Math.sin((to.latitude - from.latitude) * radians / 2) ** 2 +
+    Math.cos(from.latitude * radians) * Math.cos(to.latitude * radians) * Math.sin((to.longitude - from.longitude) * radians / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.sqrt(Math.min(1, a)));
+}
+const stationary = point => !(Number.isFinite(point.speed) && point.speed > 0.5);
+export function detectStops(points, { radius = STOP_RADIUS_M, minimumMs = STOP_MINIMUM_MS } = {}) {
+  const stops = [];
+  let start = null;
+  const close = (endIndex) => {
+    if (start === null) return;
+    const first = points[start], last = points[endIndex];
+    if (last.at - first.at >= minimumMs && endIndex > start) {
+      stops.push({ index: stops.length + 1, latitude: first.latitude, longitude: first.longitude,
+        from: first.at, to: last.at, fromTime: first.time, toTime: last.time, durationMs: last.at - first.at,
+        startIndex: start, endIndex });
+    }
+    start = null;
+  };
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    if (start !== null && (point.segment !== points[start].segment || !stationary(point) || metres(points[start], point) > radius)) close(i - 1);
+    if (start === null && stationary(point)) start = i;
+  }
+  close(points.length - 1);
+  return stops;
+}
+
+export const PLAYBACK_SPEEDS = Object.freeze([1, 2, 4, 8, 16, 32, 64]);

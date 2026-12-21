@@ -31,14 +31,18 @@
   .trip-playback-readout {gap:.4rem .8rem;}
 }
 
-/* VEH-ICON-01: catalog icon inside the playback marker; decorative, rotates only with a reliable recorded heading. */
-.trip-playback-icon {
-  display: grid;
-  width: 14px;
-  height: 14px;
-  place-items: center;
-  color: #fff;
-  pointer-events: none;
-  transform-origin: 50% 50%;
-}
+/* WC-02: playback vehicle marker. Solid outline on a recorded fix, dashed while the position is interpolated. */
+.trip-playback-vehicle { background: none; border: 0; }
+.trip-playback-icon { position: relative; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%;
+  background: #2459bf; color: #fff; border: 2px solid #fff; box-shadow: 0 2px 8px #0008; pointer-events: none; }
+.trip-playback-icon[data-interpolated="true"] { border-style: dashed; }
+.trip-playback-icon > span { display: grid; place-items: center; }
 .trip-playback-icon svg { display: block; }
+.trip-playback-icon b { position: absolute; inset: -6px; pointer-events: none; }
+.trip-playback-icon b::before { content: ""; position: absolute; top: -3px; left: calc(50% - 5px); border: 5px solid transparent; border-top: none; border-bottom: 7px solid #2459bf; filter: drop-shadow(0 0 1px #fff); }
+.trip-stop-marker { background: none; border: 0; }
+.trip-stop-marker span { position: relative; display: grid; place-items: center; width: 26px; height: 26px; border-radius: .45rem; background: #b45309; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 5px #0007; font: 700 12px/1 system-ui; }
+.trip-stop-marker small { position: absolute; right: -7px; top: -7px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: #172438; color: #fff; font: 700 9px/15px system-ui; text-align: center; }
+.trip-marker-stop { color: #b45309; background: #b45309; border-radius: .2rem; }
+.trip-stop-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; list-style: none; padding: 0; }
+.trip-stop-list .ds-button { min-height: 1.9rem; font-size: .75rem; }

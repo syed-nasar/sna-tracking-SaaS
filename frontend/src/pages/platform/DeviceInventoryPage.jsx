@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { platformApi } from "../../services/api";
 import { Button, PageHeader, RefreshButton, SearchField, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import AsyncCombobox from "../../components/AsyncCombobox";
@@ -10,6 +10,18 @@ import DirectorySelector from "./DirectorySelector";
 import UnknownDeviceConnections from "./UnknownDeviceConnections";
 import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
 import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
+
+// WC-03: customer and vehicle names open the customer record and the unified vehicle workspace.
+const isId = value => /^[1-9]\d{0,18}$/.test(String(value ?? ""));
+function CustomerName({ device, empty }) {
+  if (device.resellerName) return <>Reseller · {device.resellerName}</>;
+  if (!device.tenantName) return <>{empty}</>;
+  return isId(device.tenantId) ? <Link className="text-accent hover:underline" to={`/platform/customers/${device.tenantId}`}>{device.tenantName}</Link> : <>{device.tenantName}</>;
+}
+function VehicleName({ device, empty }) {
+  if (!device.vehicleName) return <>{empty}</>;
+  return isId(device.vehicleId) ? <Link className="text-accent hover:underline" to={`/platform/vehicles/${device.vehicleId}/actions`}>{device.vehicleName}</Link> : <>{device.vehicleName}</>;
+}
 import { ActionFeedback, DataTable, FilterBar, Pagination } from "../../components/EnterpriseUi";
 import { APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary } from "../../services/application-time";
 
@@ -322,8 +334,9 @@ function DeviceDetails({ id, onClose, onChanged }) {
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div><dt className="text-muted">Inventory Lifecycle</dt><dd ><StatusBadge domain="lifecycle" status={device.lifecycleStatus} /></dd></div>
             <div><dt className="text-muted">GPS Connectivity</dt><dd >{label(device.gpsStatus)}</dd></div>
-            <div><dt className="text-muted">Allocated Customer</dt><dd className="break-words">{device.tenantName || "Unallocated"}</dd></div>
-            <div><dt className="text-muted">Installed Vehicle</dt><dd className="break-words">{device.vehicleName || "Uninstalled"}</dd></div>
+            <div><dt className="text-muted">Allocated Customer</dt><dd className="break-words">{device.tenantName && isId(device.tenantId)
+              ? <Link className="text-accent hover:underline" to={`/platform/customers/${device.tenantId}`}>{device.tenantName}</Link> : device.tenantName || "Unallocated"}</dd></div>
+            <div><dt className="text-muted">Installed Vehicle</dt><dd className="break-words"><VehicleName device={device} empty="Uninstalled" /></dd></div>
             <div><dt className="text-muted">Provisioning</dt><dd role="status"><StatusBadge domain="provisioning" status={device.provisioningStatus} /></dd></div>
             <div><dt className="text-muted">Last Verified</dt><dd>{date(device.providerVerifiedAt)}</dd></div>
             <div><dt className="text-muted">Traccar ID</dt><dd>{device.traccarDeviceId || "Unlinked"}</dd></div>
@@ -502,8 +515,8 @@ export default function DeviceInventoryPage() {
                   ["Device", device => <button className="text-left font-semibold text-accent hover:underline"
                     onClick={() => { setSelected(device.id); setCreating(false); }}>{device.deviceName || `Device #${device.id}`}</button>],
                   ["IMEI / Unique ID", device => <span className="break-all text-sm">{device.uniqueId || "Unavailable"}</span>],
-                  ["Ownership", device => <span className="break-words">{device.resellerName ? `Reseller · ${device.resellerName}` : device.tenantName || "Direct SNA"}</span>],
-                  ["Vehicle", device => <span className="break-words">{device.vehicleName || "Unassigned"}</span>],
+                  ["Ownership", device => <span className="break-words"><CustomerName device={device} empty="Direct SNA" /></span>],
+                  ["Vehicle", device => <span className="break-words"><VehicleName device={device} empty="Unassigned" /></span>],
                   ["Inventory", device => <StatusBadge domain="lifecycle" status={device.lifecycleStatus} />],
                   ["Provisioning", device => <StatusBadge domain="provisioning" status={device.provisioningStatus} />],
                   ["Connectivity", device => <StatusBadge domain="connectivity" status={device.gpsStatus || "unknown"} />],
@@ -521,8 +534,8 @@ export default function DeviceInventoryPage() {
                   </button>
                   <dl className="mt-3 grid gap-2 text-sm">
                     <div><dt className="text-muted">IMEI / Unique ID</dt><dd className="break-all">{device.uniqueId || "Unavailable"}</dd></div>
-                    <div><dt className="text-muted">Customer</dt><dd className="break-words">{device.resellerName ? `Reseller · ${device.resellerName}` : device.tenantName || "Unallocated"}</dd></div>
-                    <div><dt className="text-muted">Assigned Vehicle</dt><dd className="break-words">{device.vehicleName || "Unassigned"}</dd></div>
+                    <div><dt className="text-muted">Customer</dt><dd className="break-words"><CustomerName device={device} empty="Unallocated" /></dd></div>
+                    <div><dt className="text-muted">Assigned Vehicle</dt><dd className="break-words"><VehicleName device={device} empty="Unassigned" /></dd></div>
                   </dl>
                   <Button className="mt-3" onClick={() => { setSelected(device.id); setCreating(false); }}>View Details</Button>
                 </li>

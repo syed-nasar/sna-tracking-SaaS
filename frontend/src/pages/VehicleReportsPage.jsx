@@ -5,10 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMarker, Marker, Polyline, Tooltip } from "react-leaflet";
 import { divIcon } from "leaflet";
 import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { LocateFixed, Pause, Play, RotateCcw } from "lucide-react";
 import TenantLayout from "../components/TenantLayout";
 import { Button, MetricCard, RefreshButton, StateNotice } from "../components/WorkspaceUi";
 import RouteArrows from "../components/RouteArrows";
+import { interpolatedPoint, travelHeading } from "../components/map-motion";
 import { UtilizationReport } from "../components/OperationalUtilization";
 import EnterpriseMap from "../components/EnterpriseMap";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
@@ -16,7 +17,7 @@ import { APPLICATION_TIME_ZONE as timezone, applicationDay, applicationDayBounda
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
-import { knownGapAt, normalizeRecordedSamples, recordedHeading, recordedPointAt, routeSegments } from "./trip-playback";
+import { detectStops, knownGapAt, normalizeRecordedSamples, PLAYBACK_SPEEDS, recordedHeading, recordedPointAt, routeSegments } from "./trip-playback";
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
@@ -221,16 +222,28 @@ function RouteMarker({label,markerClass,...props}) {
 
 // VEH-ICON-01: the vehicle's catalog icon drawn inside the playback marker. The marker itself stays the precise
 // recorded-fix indicator; this overlay is decorative and never intercepts pointer input.
-function PlaybackIcon({position,iconKey,heading}) {
+// WC-02: the vehicle marker moves smoothly between recorded fixes (presentation only) and turns to the recorded course or,
+// between two bridgeable fixes, the bearing of travel. A dashed outline marks an interpolated (not recorded) position.
+function PlaybackIcon({position,iconKey,heading,interpolated}) {
   const key=vehicleIconKey(iconKey);
-  const icon=useMemo(()=>divIcon({className:"",iconSize:[14,14],iconAnchor:[7,7],
-    html:`<span class="trip-playback-icon" data-icon="${key}" data-heading="${heading??"none"}" style="transform:rotate(${heading??0}deg)" aria-hidden="true">${vehicleIconSvg(key,14)}</span>`}),[key,heading]);
-  return <Marker position={position} icon={icon} interactive={false} keyboard={false} />;
+  const rounded=heading==null?null:Math.round(heading);
+  const icon=useMemo(()=>divIcon({className:"trip-playback-vehicle",iconSize:[34,34],iconAnchor:[17,17],
+    html:`<span class="trip-playback-icon" data-icon="${key}" data-heading="${rounded??"none"}" data-interpolated="${interpolated}" aria-hidden="true"><span style="transform:rotate(${rounded??0}deg)">${vehicleIconSvg(key,20)}</span>${rounded==null?"":`<b style="transform:rotate(${rounded}deg)"></b>`}</span>`}),[key,rounded,interpolated]);
+  return <Marker position={position} icon={icon} interactive={false} keyboard={false} zIndexOffset={1000} />;
 }
 
-function TripRoute({trip,route}) {
+function StopMarker({stop}) {
+  const minutes=Math.round(stop.durationMs/60000);
+  const label=`Stop ${stop.index} · ${minutes} min · ${fmtTime(stop.fromTime)} to ${fmtTime(stop.toTime)}`;
+  const icon=useMemo(()=>divIcon({className:"trip-stop-marker",iconSize:[26,26],iconAnchor:[13,13],
+    html:`<span role="img" aria-label="${label}"><b>P</b><small>${stop.index}</small></span>`}),[label,stop.index]);
+  return <Marker position={[stop.latitude,stop.longitude]} icon={icon} keyboard={false}><Tooltip>{label}</Tooltip></Marker>;
+}
+
+// WC-03: also rendered by the Platform and Reseller workspace, which passes the vehicle's icon (no customer icon request).
+export function TripRoute({trip,route,iconKey:fixedIcon}) {
   const {points,invalidCount,duplicateTimestamps}=useMemo(()=>normalizeRecordedSamples(route),[route]);
-  const mapIcons=useMapIcons(trip.vehicleId);
+  const mapIcons=useMapIcons(trip.vehicleId,fixedIcon===undefined);
   const [playing,setPlaying]=useState(false);
   const [playbackAt,setPlaybackAt]=useState(()=>points[0]?.at??0);
   const [playbackSpeed,setPlaybackSpeed]=useState(1);
@@ -248,6 +261,7 @@ function TripRoute({trip,route}) {
     id:segment[0].segment,positions:segment.map(routePosition),
   })),[points]);
   const fitPoints=useMemo(()=>points.map(routePosition),[points]);
+  const stops=useMemo(()=>detectStops(points),[points]);
 
   useEffect(()=>{
     if(!playing||points.length<2)return undefined;
@@ -257,7 +271,7 @@ function TripRoute({trip,route}) {
     let lastUpdate=0;
     const tick=now=>{
       const current=Math.min(lastAt,startAt+Math.floor(Math.max(0,now-wallStart)*playbackSpeed));
-      if(now-lastUpdate>=80||current>=lastAt){
+      if(now-lastUpdate>=33||current>=lastAt){
         lastUpdate=now;
         seek(current);
       }
@@ -273,6 +287,10 @@ function TripRoute({trip,route}) {
   const gap=knownGapAt(points,playbackAt);
   const nextPoint=points[selectedIndex+1];
   const sameNextPosition=nextPoint?.latitude===selectedPoint.latitude&&nextPoint?.longitude===selectedPoint.longitude;
+  const presented=interpolatedPoint(points,Math.max(0,selectedIndex),playbackAt);
+  const presentedPosition=presented?[presented.latitude,presented.longitude]:routePosition(selectedPoint);
+  const presentedHeading=gap?null:travelHeading(selectedPoint,presented?.to??null);
+  const activeStop=stops.find(stop=>playbackAt>=stop.from&&playbackAt<=stop.to);
   const sameEndpoints=points.length>1&&points[0].latitude===points.at(-1).latitude&&points[0].longitude===points.at(-1).longitude;
   const overlapsStart=selectedPoint?.latitude===points[0].latitude&&selectedPoint?.longitude===points[0].longitude;
   const overlapsEnd=points.length>1&&selectedPoint?.latitude===points.at(-1).latitude&&selectedPoint?.longitude===points.at(-1).longitude;
@@ -288,7 +306,7 @@ function TripRoute({trip,route}) {
 
   return <div className="trip-route-workspace">
     <div className="trip-route-summary" role="status">{dataNotice}
-      <span>Playback moves only between recorded fixes; no intermediate telemetry is generated.</span>
+      <span>Between recorded fixes the vehicle moves smoothly for viewing only; positions in between are interpolated, not recorded telemetry. Gaps longer than five minutes or implausible jumps are never bridged.</span>
     </div>
     {points.length===1&&<p className="trip-playback-limitation" role="status">
       Playback unavailable — only one recorded position.
@@ -300,7 +318,7 @@ function TripRoute({trip,route}) {
     </dl>
     <EnterpriseMap label={`${trip.vehicle} historical route map`} center={routePosition(points[0])} zoom={14}
       initialBounds={fitPoints} fitPoints={fitPoints} fitKey={trip.id}
-      follow={followPlayback} onManualViewport={() => setFollowPlayback(false)} followPoint={selectedPoint?routePosition(selectedPoint):null} heightClass="h-[24rem]"
+      follow={followPlayback} followCentered={playing} onManualViewport={() => setFollowPlayback(false)} followPoint={presentedPosition} heightClass="h-[24rem]"
       controls={<section className="trip-playback-controls" aria-label="Historical trip playback">
         <div className="trip-playback-buttons">
           <Button type="button" aria-label={playing?"Pause trip playback":"Play trip playback"}
@@ -313,10 +331,12 @@ function TripRoute({trip,route}) {
           <Button type="button" aria-label="Restart trip playback" disabled={points.length<2} onClick={()=>{
             setPlaying(false);seek(firstAt);
           }}><RotateCcw size={15} aria-hidden="true"/>Restart</Button>
+          <Button type="button" disabled={points.length<2} onClick={()=>setFollowPlayback(true)} aria-label="Recenter on playback vehicle">
+            <LocateFixed size={15} aria-hidden="true"/>Recenter</Button>
           <label className="trip-playback-speed">Speed
             <select className="control" aria-label="Playback speed" value={playbackSpeed} disabled={points.length<2}
               onChange={event=>setPlaybackSpeed(Number(event.target.value))}>
-              {[1,2,4,8].map(value=><option key={value} value={value}>{value}×</option>)}
+              {PLAYBACK_SPEEDS.map(value=><option key={value} value={value}>{value}×</option>)}
             </select>
           </label>
         </div>
@@ -331,6 +351,9 @@ function TripRoute({trip,route}) {
           <span><strong>Last recorded fix</strong>
             <time dateTime={selectedPoint.time}>{fmtTime(selectedPoint.time)}</time></span>
           <span><strong>Recorded sample</strong>{sampleNumber} of {points.length}</span>
+          <span><strong>Position</strong>{gap?"Holding last recorded fix (GPS gap)":presented?.interpolated?"Interpolated between recorded fixes":"On recorded fix"}</span>
+          <span><strong>Recorded speed</strong>{speed(selectedPoint.speed)}</span>
+          {activeStop&&<span><strong>Stopped</strong>{Math.round(activeStop.durationMs/60000)} min · stop {activeStop.index}</span>}
           <span className="trip-playback-state" role="status">{playbackState}</span>
           <label><input type="checkbox" checked={followPlayback} disabled={points.length<2}
             onChange={event=>setFollowPlayback(event.target.checked)} />Follow playback marker</label>
@@ -338,7 +361,7 @@ function TripRoute({trip,route}) {
         {gap&&<p className="trip-playback-gap" role="status">
           No GPS position was recorded from {fmtTime(gap.from.time)} to {fmtTime(gap.to.time)}. Showing the last recorded fix.
         </p>}
-        {playing&&!gap&&nextPoint&&<p className="trip-playback-gap">
+        {playing&&!gap&&nextPoint&&!presented?.interpolated&&<p className="trip-playback-gap">
           Holding the last recorded fix until {fmtTime(nextPoint.time)}.
           {sameNextPosition?" The next fix has the same coordinates.":""}
         </p>}
@@ -348,12 +371,18 @@ function TripRoute({trip,route}) {
           <li><i className="trip-marker-swatch trip-marker-playback" aria-hidden="true" />
             Playback · {fmtTime(selectedPoint.time)}{overlapsStart&&overlapsEnd?" · same start/end coordinates":overlapsStart?" · at start":overlapsEnd?" · at end":""}
           </li>
+          {stops.length>0&&<li><i className="trip-marker-swatch trip-marker-stop" aria-hidden="true" />{formatCount(stops.length,"stop")} of 2 minutes or longer</li>}
           {sameEndpoints&&<li className="trip-marker-overlap-note">Start and end markers share the same recorded coordinates.</li>}
         </ul>
+        {stops.length>0&&<ol className="trip-stop-list" aria-label="Stops on this route">
+          {stops.map(stop=><li key={stop.index}><button type="button" className="ds-button" onClick={()=>{setPlaying(false);seek(stop.from);setFollowPlayback(true);}}>
+            Stop {stop.index} · {Math.round(stop.durationMs/60000)} min · {fmtTime(stop.fromTime)}</button></li>)}
+        </ol>}
       </section>}>
       {segments.map((segment,index)=>segment.positions.length>1&&<Polyline key={`${segment.id}:${index}`}
         positions={segment.positions} pathOptions={{color:"#2563eb",weight:4}} />)}
       <RouteArrows segments={segments.map(segment=>segment.positions)} />
+      {stops.map(stop=><StopMarker key={stop.index} stop={stop} />)}
       <RouteMarker markerClass="trip-route-marker trip-route-marker-start" center={routePosition(points[0])} radius={sameEndpoints?11:8}
         label={`Start marker at ${fmtTime(points[0].time)}, coordinates ${coordinates(routePosition(points[0]))}, reported speed ${speed(points[0].speed)}.`}
         pathOptions={{color:"#116342",fillColor:"#e1f5ea",fillOpacity:sameEndpoints?0:1,weight:3}}>
@@ -369,9 +398,24 @@ function TripRoute({trip,route}) {
         pathOptions={{color:"#fff",fillColor:"#2459bf",fillOpacity:1,weight:3}}>
         <Tooltip direction="right" offset={[14,0]}>{`Recorded fix · ${fmtTime(selectedPoint.time)}`}</Tooltip>
       </RouteMarker>}
-      {selectedPoint&&!overlapsStart&&!overlapsEnd&&<PlaybackIcon position={routePosition(selectedPoint)}
-        iconKey={mapIcons.get(String(trip.vehicleId))} heading={recordedHeading(selectedPoint,gap)} />}
+      {selectedPoint&&<PlaybackIcon position={presentedPosition} interpolated={Boolean(presented?.interpolated)}
+        iconKey={fixedIcon ?? mapIcons.get(String(trip.vehicleId))} heading={presentedHeading ?? recordedHeading(selectedPoint,gap)} />}
     </EnterpriseMap>
+  </div>;
+}
+
+// WC-03: trips and stops for one vehicle in the operator workspace; trip categories are customer data and are not shown.
+export function VehicleHistoryTable({result,onOpen}) {
+  const shown=columns[result.type].filter(([name])=>name!=="Category");
+  return <div className="ds-table-frame max-w-full overflow-x-auto" role="region" tabIndex={0} aria-label={TYPES[result.type]}>
+    <table className="ds-table w-full whitespace-nowrap bg-panel text-left text-sm">
+      <thead className="bg-hover"><tr>{shown.map(([name])=><th scope="col" key={name}>{name}</th>)}
+        {result.type==="trips"&&<th scope="col">Playback</th>}</tr></thead>
+      <tbody>{result.rows.map(r=><tr className="border-t border-line" key={r.id??`${r.vehicleId}:${r.start}`}>
+        {shown.map(([name,value])=><td key={name}>{value(r)}</td>)}
+        {result.type==="trips"&&<td><Button onClick={()=>onOpen(r)}>View Route</Button></td>}
+      </tr>)}</tbody>
+    </table>
   </div>;
 }
 

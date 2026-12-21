@@ -103,4 +103,40 @@ function unknownDevices(now = Date.now()) {
   ];
 }
 
-module.exports = { name: "mock", protocol: "gt06", record, unknownDevices, crcItu, frame };
+// WC-04: retained communication history (SYNTHETIC). One slot every 30 seconds; the synthetic tracker goes silent for
+// 20 minutes every 6 hours (a closed connection, then a reconnection), and every fifth packet cycle carries a CRC error.
+// The caller supplies the retention boundaries: payloads exist only inside the raw packet window, and connection and
+// error events only inside the event window. Newest records come first; `before` pages to older records.
+const HISTORY_STEP_MS = 30000;
+const SILENT_PERIOD = 720; // slots (6 hours)
+const SILENT_SLOTS = 40;   // slots (20 minutes)
+const MAX_SCAN = 200000;
+function history({ seed, from, to, before, kinds, direction, limit, rawFrom, eventFrom }) {
+  const records = [];
+  const lower = Math.max(from, eventFrom);
+  let t = Math.floor((Math.min(to, before ?? Infinity) - 1) / HISTORY_STEP_MS) * HISTORY_STEP_MS;
+  for (let scanned = 0; t >= lower && records.length < limit && scanned < MAX_SCAN; t -= HISTORY_STEP_MS, scanned++) {
+    const slot = Math.round(t / HISTORY_STEP_MS);
+    const phase = ((slot % SILENT_PERIOD) + SILENT_PERIOD) % SILENT_PERIOD;
+    const occurredAt = new Date(t).toISOString();
+    let item;
+    if (phase === 0) {
+      item = { occurredAt, direction: "none", kind: "connection", summary: "Synthetic TCP connection closed: no data for 20 minutes",
+        payloadHex: null, payloadAscii: null, decoded: { event: "closed", transport: "tcp", reason: "idle" }, error: null };
+    } else if (phase < SILENT_SLOTS) continue;
+    else {
+      item = record({ id: seed }, phase - SILENT_SLOTS + 1, occurredAt);
+      // A connection stays open between silent periods: only the reconnection after one is a connection event.
+      if (item.kind === "connection" && phase !== SILENT_SLOTS) continue;
+    }
+    if (item.kind === "packet" && t < rawFrom) continue; // Raw packets are no longer retained.
+    if (kinds && !kinds.includes(item.kind)) continue;
+    if (direction && item.direction !== direction) continue;
+    const raw = t >= rawFrom;
+    records.push({ ...item, id: "h" + slot, retention: raw ? "raw" : "event",
+      ...(raw ? {} : { payloadHex: null, payloadAscii: null, payloadNotice: "Payload no longer retained (raw packets are kept for a limited period)." }) });
+  }
+  return { records, nextBefore: records.length === limit ? Date.parse(records.at(-1).occurredAt) : null };
+}
+
+module.exports = { name: "mock", protocol: "gt06", record, history, unknownDevices, crcItu, frame, HISTORY_STEP_MS };

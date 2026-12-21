@@ -9,6 +9,10 @@
 //                   migration 032 allows); identifier bytes must already be masked
 //                   (the service scrubs again before storing anything)
 //   unknownDevices(now) -> [{ ... }] connection attempts from unregistered identifiers, masked
+//   history({ seed, from, to, before, kinds, direction, limit, rawFrom, eventFrom })   OPTIONAL (WC-04)
+//                   -> { records: [{ ...record, id, retention: "raw"|"event" }], nextBefore }
+//                   retained communication, newest first, never before rawFrom (payloads) or eventFrom (events);
+//                   a provider without it reports retained history as unsupported
 // Only the mock provider exists. A real provider (Traccar server logs, stored original messages or a
 // forwarding extension) must be registered here, be verified against physical trackers, and needs the
 // provider check of migration 032 widened; none of that is done, and no real capture is performed.
@@ -21,6 +25,7 @@ function validate(provider) {
   for (const [key, type] of Object.entries(CONTRACT)) {
     if (typeof provider[key] !== type) throw new TypeError(`Diagnostics provider is missing ${key} (${type}).`);
   }
+  if (provider.history !== undefined && typeof provider.history !== "function") throw new TypeError("Diagnostics provider history must be a function.");
   if (!/^[a-z][a-z0-9_-]{1,30}$/.test(provider.name)) throw new TypeError("Diagnostics provider names are short lowercase identifiers.");
   return provider;
 }

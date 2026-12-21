@@ -166,3 +166,18 @@
 .tracking-row-select>.tracking-row-identity {display:flex;align-items:center;gap:.35rem;}
 .tracking-row-identity .tracking-row-icon {width:1.1rem;height:1.1rem;}
 .tracking-row-identity .tracking-row-icon svg {width:.8rem;height:.8rem;}
+/* WC-01: orientation, clustering and follow controls. */
+.tracking-map .map-frame {position:absolute;inset:0;}
+.tracking-orientation button {gap:.35rem;}
+.tracking-cluster-toggle {display:inline-flex;align-items:center;gap:.4rem;font-size:.875rem;white-space:nowrap;}
+.tracking-resume-follow {position:absolute;left:50%;bottom:28px;transform:translateX(-50%);}
+.tracking-resume-follow button {box-shadow:0 4px 14px #0005;gap:.4rem;}
+.vehicle-cluster-icon {background:none;border:0;}
+.vehicle-cluster {display:grid;place-items:center;width:100%;height:100%;border-radius:50%;padding:4px;box-shadow:0 2px 8px #0006;}
+.vehicle-cluster strong {display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:var(--ui-panel);color:var(--ui-ink);font:700 13px/1 system-ui;border:1px solid #fff8;}
+.leaflet-cluster-anim .leaflet-marker-icon {transition:transform .3s ease-out,opacity .3s ease-in;}
+@media (prefers-reduced-motion: reduce) {.leaflet-cluster-anim .leaflet-marker-icon {transition:none;}}
+.tracking-map-options>div {width:min(17rem,72vw);}
+.tracking-map-options .tracking-orientation {display:flex;flex-wrap:wrap;gap:.3rem;}
+.tracking-map-options p {margin:0;font-size:.72rem;line-height:1.35;}
+.tracking-map-options .tracking-cluster-toggle {font-size:.78rem;}

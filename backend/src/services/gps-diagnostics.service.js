@@ -6,6 +6,7 @@
 const pool = require("../config/db");
 // C9: providers are resolved through the registry; this service never depends on a specific provider.
 const { registry } = require("./gps-diagnostics-providers");
+const { retentionPolicy, retainedFrom } = require("./gps-diagnostics-retention");
 
 const LIMITS = Object.freeze({ maxDurationMinutes: 30, minRecords: 10, maxRecords: 500, retentionDays: 7,
   recordIntervalSeconds: 5, maxActivePerOperator: 3, maxActiveTotal: 20, pageSize: 200 });
@@ -35,7 +36,7 @@ async function audit(db, actor, action, captureId, details = {}) {
 // Retention: captures (and their records) older than the retention period are removed. Audit rows are kept.
 async function purge(db = pool) {
   await db.query(`DELETE FROM gps_diagnostic_captures WHERE id IN (SELECT id FROM gps_diagnostic_captures
-    WHERE started_at < clock_timestamp() - make_interval(days => $1) ORDER BY started_at LIMIT 200)`, [LIMITS.retentionDays]);
+    WHERE started_at < clock_timestamp() - make_interval(days => $1) ORDER BY started_at LIMIT 200)`, [retentionPolicy().captureDays]);
 }
 
 async function installedDevice(db, actor, vehicleId) {
@@ -59,7 +60,9 @@ async function overview(actor, vehicleId) {
   const vehicle = await installedDevice(pool, actor, vehicleId);
   const { rows } = await pool.query(`SELECT ${captureFields} FROM gps_diagnostic_captures c ${captureJoins}
     WHERE c.vehicle_id=$1 AND c.tenant_id=$2 ORDER BY c.started_at DESC LIMIT 20`, [vehicleId, actor.tenantId]);
-  return { provider: provider(), dependencies: DEPENDENCIES, limits: LIMITS,
+  const policy = retentionPolicy();
+  return { provider: provider(), dependencies: DEPENDENCIES, limits: { ...LIMITS, retentionDays: policy.captureDays },
+    retention: publicPolicy(policy), history: { supported: typeof registry.resolve()?.history === "function" },
     device: vehicle.device_id && !vehicle.archived_at ? { id: String(vehicle.device_id), name: vehicle.device_name,
       identifier: masked(vehicle.unique_identifier), protocol: registry.resolve()?.protocol ?? null } : null,
     captures: rows.map(shape) };
@@ -213,10 +216,107 @@ async function exportCapture(actor, vehicleId, captureId, format) {
     header.join(","), ...data.map(row => header.map(key => csvCell(row[key])).join(","))].join("\r\n") };
 }
 
+// WC-04 / WC-D03: retained communication history, shown without starting a capture. Scope: the tracker currently
+// installed on this vehicle, and only since that installation. Payload bytes exist only inside the raw packet window;
+// connection and error events inside the event window. Identifiers are masked by the provider and scrubbed again here.
+const HISTORY_KINDS = ["packet", "connection", "error"];
+const HISTORY_LIMITS = Object.freeze({ pageSize: 100, maxPageSize: 200, exportRecords: 5000 });
+const publicPolicy = policy => ({ rawPacketHours: policy.rawPacketHours, eventDays: policy.eventDays, captureDays: policy.captureDays,
+  enforcement: policy.enforcement, rawLogging: policy.rawLogging });
+const instant = value => {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
+  return Date.parse(value);
+};
+
+function historyQuery(query, now, policy, exporting = false) {
+  const allowed = ["from", "to", "kind", "direction", "before", "limit", ...(exporting ? ["format"] : [])];
+  if (!query || Object.keys(query).some(key => !allowed.includes(key) || typeof query[key] !== "string")) fail(400, "Unsupported history filter.");
+  const to = query.to === undefined ? now : instant(query.to);
+  const from = query.from === undefined ? to - 86400000 : instant(query.from);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !(to > from) || to > now + 60000 || to - from > policy.eventDays * 86400000 + 3600000) {
+    fail(400, `Choose a valid period of up to ${policy.eventDays} days.`);
+  }
+  const before = query.before === undefined ? undefined : instant(query.before);
+  if (before !== undefined && !Number.isFinite(before)) fail(400, "Invalid history position.");
+  const kind = query.kind ?? "all";
+  if (kind !== "all" && !HISTORY_KINDS.includes(kind)) fail(400, "Unsupported record type.");
+  const direction = query.direction ?? "all";
+  if (!["all", "inbound", "outbound"].includes(direction)) fail(400, "Unsupported direction.");
+  const limit = query.limit === undefined ? HISTORY_LIMITS.pageSize : /^\d{1,3}$/.test(query.limit) ? Number(query.limit) : NaN;
+  if (!exporting && !(limit >= 1 && limit <= HISTORY_LIMITS.maxPageSize)) fail(400, "Invalid page size.");
+  return { from, to, before, kinds: kind === "all" ? null : [kind], direction: direction === "all" ? null : direction,
+    limit: exporting ? HISTORY_LIMITS.exportRecords : limit, kind, directionLabel: direction };
+}
+
+async function operatorAudit(actor, action, vehicleId, details) {
+  const body = JSON.stringify({ tenantId: String(actor.tenantId), ...details });
+  if (actor.actor === "reseller") {
+    await pool.query(`INSERT INTO reseller_audit(reseller_id,reseller_admin_id,action,target_id,lifecycle_details) VALUES($1,$2,$3,$4,$5::jsonb)`,
+      [actor.resellerId, actor.adminId, action, vehicleId, body]);
+  } else {
+    await pool.query(`INSERT INTO platform_audit_logs(platform_admin_id,action,resource_type,resource_id,details) VALUES($1,$2,'vehicle',$3,$4::jsonb)`,
+      [actor.adminId, action, vehicleId, body]);
+  }
+}
+
+async function retained(actor, vehicleId, query, exporting) {
+  const policy = retentionPolicy();
+  const now = Date.now();
+  const filters = historyQuery(query, now, policy, exporting);
+  const { rows: [vehicle] } = await pool.query(`SELECT v.id,v.archived_at,v.gps_installed_at,d.id AS device_id,d.unique_identifier
+    FROM vehicles v LEFT JOIN gps_devices d ON v.gps_installed_at IS NOT NULL AND d.tenant_id=v.tenant_id AND d.traccar_device_id=v.traccar_device_id
+    WHERE v.id=$1 AND v.tenant_id=$2`, [vehicleId, actor.tenantId]);
+  if (!vehicle) fail(404, "Vehicle not found.");
+  const source = registry.resolve();
+  const installed = vehicle.device_id && !vehicle.archived_at;
+  const { rawFrom, eventFrom } = retainedFrom(policy, now, installed ? vehicle.gps_installed_at : null);
+  const availability = { provider: provider(), supported: typeof source?.history === "function", installed: Boolean(installed),
+    installedAt: installed ? vehicle.gps_installed_at : null, requested: { from: new Date(filters.from).toISOString(), to: new Date(filters.to).toISOString() },
+    rawPackets: { hours: policy.rawPacketHours, retainedFrom: installed ? new Date(rawFrom).toISOString() : null, partial: filters.from < rawFrom },
+    events: { days: policy.eventDays, retainedFrom: installed ? new Date(eventFrom).toISOString() : null, partial: filters.from < eventFrom } };
+  if (!installed || !availability.supported) return { filters, policy, availability, records: [], nextBefore: null, vehicle };
+  const page = source.history({ seed: Number(vehicle.device_id), from: filters.from, to: filters.to, before: filters.before,
+    kinds: filters.kinds, direction: filters.direction, limit: filters.limit, rawFrom, eventFrom });
+  const records = page.records.map(item => ({ id: item.id, occurredAt: item.occurredAt, direction: item.direction, kind: item.kind,
+    summary: scrub(item.summary, vehicle.unique_identifier), payloadHex: item.payloadHex, payloadAscii: scrub(item.payloadAscii, vehicle.unique_identifier),
+    decoded: item.decoded ? JSON.parse(scrub(JSON.stringify(item.decoded), vehicle.unique_identifier)) : null, error: item.error,
+    retention: item.retention, payloadNotice: item.payloadNotice ?? null }));
+  return { filters, policy, availability, records, vehicle,
+    nextBefore: page.nextBefore == null ? null : new Date(page.nextBefore).toISOString() };
+}
+
+async function history(actor, vehicleId, query) {
+  const result = await retained(actor, vehicleId, query, false);
+  // The first page of a history view is audited; paging to older records is not, to keep the trail meaningful.
+  if (result.filters.before === undefined) {
+    await operatorAudit(actor, "vehicle.diagnostics_history_viewed", vehicleId,
+      { from: result.availability.requested.from, to: result.availability.requested.to, kind: result.filters.kind });
+  }
+  return { simulated: result.availability.provider.simulated, retention: publicPolicy(result.policy), availability: result.availability,
+    records: result.records, nextBefore: result.nextBefore };
+}
+
+async function exportHistory(actor, vehicleId, query) {
+  if (!["json", "csv"].includes(query?.format)) fail(400, "Choose JSON or CSV.");
+  const result = await retained(actor, vehicleId, query, true);
+  await operatorAudit(actor, "vehicle.diagnostics_history_exported", vehicleId,
+    { format: query.format, records: result.records.length, from: result.availability.requested.from, to: result.availability.requested.to });
+  const notice = result.availability.provider.simulated ? `Synthetic diagnostic history from the ${result.availability.provider.name} provider. Identifiers are masked.`
+    : "Retained diagnostic history. Identifiers are masked.";
+  const truncated = result.records.length >= HISTORY_LIMITS.exportRecords;
+  if (query.format === "json") {
+    return { type: "application/json", body: JSON.stringify({ notice, truncated, availability: result.availability, records: result.records }, null, 2) };
+  }
+  const header = ["occurredAt", "direction", "kind", "summary", "payloadHex", "payloadAscii", "decoded", "error", "retention"];
+  return { type: "text/csv", body: [`# ${notice}${truncated ? ` Limited to the newest ${HISTORY_LIMITS.exportRecords} records.` : ""}`,
+    header.join(","), ...result.records.map(row => header.map(key => csvCell(row[key])).join(","))].join("\r\n") };
+}
+
 async function unknownDevices(platformAuth) {
   if (!provider().available) return { provider: provider(), devices: [] };
   await audit(pool, { actor: "platform", adminId: platformAuth.adminId, tenantId: null }, "unknown_devices_viewed", null);
   return { provider: provider(), dependencies: DEPENDENCIES, devices: registry.resolve().unknownDevices() };
 }
 
-module.exports = { DiagnosticsError, LIMITS, provider, overview, start, records, stop, exportCapture, unknownDevices, purge, scrub };
+module.exports = { DiagnosticsError, LIMITS, HISTORY_LIMITS, provider, overview, start, records, stop, exportCapture, history, exportHistory,
+  historyQuery, unknownDevices, purge, scrub };

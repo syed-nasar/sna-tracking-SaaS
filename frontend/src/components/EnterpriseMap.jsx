@@ -39,10 +39,10 @@ export function MapLayerButtons({ layer, onChange, className = "" }) {
 export function EnterpriseTileLayer({ layer, revision = 0, onTileError }) {
   return <TileLayer key={`${layer}:${revision}`} url={layer === "street" ? STREET_URL : SATELLITE_URL}
     attribution={layer === "street" ? STREET_ATTRIBUTION : SATELLITE_ATTRIBUTION}
-    maxZoom={19} eventHandlers={onTileError ? { tileerror: onTileError } : undefined} />;
+    className={`enterprise-tiles enterprise-tiles-${layer}`} maxZoom={19} eventHandlers={onTileError ? { tileerror: onTileError } : undefined} />;
 }
 
-function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint, follow, onManualViewport, expanded }) {
+function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint, follow, followCentered, onManualViewport, expanded }) {
   const map = useMap();
   const latestFitPoints = useRef(fitPoints);
   const latestExpanded = useRef(expanded);
@@ -175,13 +175,15 @@ function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint
   useEffect(() => {
     if (follow && Number.isFinite(followLatitude) && Number.isFinite(followLongitude)) {
       const point = [followLatitude,followLongitude];
+      // WC-02: centred following keeps the moving playback marker in the middle of the map frame by frame.
+      if (followCentered) { map.panTo(point,{animate:false}); return; }
       const pixel = map.latLngToContainerPoint(point);
       const {x,y} = map.getSize();
       if (pixel.x < x*0.2 || pixel.x > x*0.8 || pixel.y < y*0.2 || pixel.y > y*0.8) {
         map.panTo(point,{animate:!window.matchMedia("(prefers-reduced-motion: reduce)").matches,duration:0.25});
       }
     }
-  }, [follow, followLatitude, followLongitude, map]);
+  }, [follow, followCentered, followLatitude, followLongitude, map]);
 
   return null;
 }
@@ -195,6 +197,7 @@ export default function EnterpriseMap({
   fitKey = "",
   followPoint = null,
   follow = false,
+  followCentered = false,
   onManualViewport,
   children,
   className = "",
@@ -300,7 +303,7 @@ export default function EnterpriseMap({
         scrollWheelZoom className="h-full w-full" aria-label={label}>
         <EnterpriseTileLayer layer={layer} revision={tileRevision} onTileError={() => setTileFailed(true)} />
         <MapCommands fitPoints={fitPoints} initialBounds={initialBounds} fitRequest={fitRequest} fitKey={fitKey}
-          followPoint={followPoint} follow={follow} onManualViewport={onManualViewport} expanded={expanded} />
+          followPoint={followPoint} follow={follow} followCentered={followCentered} onManualViewport={onManualViewport} expanded={expanded} />
         {children}
       </MapContainer>
       {tileFailed && <div className="enterprise-map-tile-warning" role="status">

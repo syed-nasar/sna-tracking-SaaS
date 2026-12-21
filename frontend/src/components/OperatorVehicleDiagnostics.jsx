@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatCount, formatTimestamp } from "./design-system-format";
+import GpsCommunicationHistory from "./GpsCommunicationHistory";
 
 // GPS-TRACE-01: bounded, audited diagnostic captures of the installed tracker for Platform and Reseller
 // administrators. Only the mock provider exists, so every trace shown here is synthetic and labelled as such.
@@ -134,7 +135,7 @@ export default function OperatorVehicleDiagnostics({ client, base, vehicleId }) 
       <h2 className="text-lg font-semibold">GPS Diagnostics</h2>
       {data?.provider.simulated && <StatusBadge tone="caution">Simulated — synthetic data</StatusBadge>}
     </div>
-    <p className="text-sm text-muted">Capture the tracker's communication for a limited time: packets in HEX and ASCII, decoded values, connection events and decoding errors. Every capture is attributed to you and audited, identifiers are masked, and traces are deleted after {formatCount(data?.limits.retentionDays ?? 7, "day")}.</p>
+    <p className="text-sm text-muted">Review the tracker's retained communication, or capture it live for a limited time: packets in HEX and ASCII, decoded values, connection events and decoding errors. Every view and capture is attributed to you and audited, identifiers are masked, and captures are deleted after {formatCount(data?.limits.retentionDays ?? 7, "day")}.</p>
     {!state && <StateNotice loading>Loading diagnostics</StateNotice>}
     {state?.error && <StateNotice error>{state.error}</StateNotice>}
     {data && <>
@@ -143,7 +144,9 @@ export default function OperatorVehicleDiagnostics({ client, base, vehicleId }) 
         <summary className="cursor-pointer text-accent">Provider limitations</summary>
         <ul className="mt-1 list-disc ps-5 text-muted">{data.dependencies.map(item => <li key={item}>{item}</li>)}</ul>
       </details>
-      <p className="break-words text-sm">{data.device ? <>Tracker: <strong>{data.device.name}</strong> ({data.device.identifier}) · protocol {data.device.protocol.toUpperCase()}</> : "No tracker is installed, so no capture can be started."}</p>
+      <p className="break-words text-sm">{data.device ? <>Tracker: <strong>{data.device.name}</strong> ({data.device.identifier}){data.device.protocol ? ` · protocol ${data.device.protocol.toUpperCase()}` : ""}</> : "No tracker is installed, so no capture can be started."}</p>
+      {data.device && data.history?.supported && <GpsCommunicationHistory client={client} path={path} />}
+      <h3 className="border-t border-line pt-3 text-base font-semibold">Live Capture</h3>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={feedback.tone === "error" ? "text-negative" : "text-positive"}>{feedback.text}</p>}
       {data.device && data.provider.available && !running && <form className="grid gap-2 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:items-end" aria-label="Start diagnostic capture" onSubmit={start}>
         <label className="grid gap-1 text-sm">Duration

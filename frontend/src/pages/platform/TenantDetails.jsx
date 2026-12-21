@@ -372,6 +372,7 @@ function CustomerDetails({ id }) {
                 {tenant.recent_activity.map(event=><li key={event.id}>{formatDate(event.created_at)}{" \u00B7 "}{auditActionLabel(event.action)}</li>)}
               </ul>:<p>No activity recorded.</p>}
               <Link className="text-accent" to={`/platform/audit?tenantId=${tenant.id}`}>Customer Audit Events</Link>
+              {" "}<Link className="text-accent" to={`/platform/vehicles?tenantId=${tenant.id}`}>Customer Vehicles</Link>
             </Panel></div>
             <div className="grid gap-6 lg:grid-cols-3">
               <section className="rounded-panel border border-line bg-panel p-7 lg:col-span-2">

@@ -49,6 +49,8 @@ function parseFilters(query) {
     page:bounded(query.page,10000,1),limit:bounded(query.limit,100,25)};
 }
 
+// WC-03 / WC-D05: an operator scope ({operator:true,tenantId}) comes only from operatorForVehicle, which has already
+// resolved the Platform or Reseller administrator's access to this customer; customer scopes keep the user check.
 async function scope(auth,ids,limit=MAX_VEHICLES+1,search=null) {
   return (await pool.query(`SELECT v.id,v.name,v.registration_number AS registration,
     v.traccar_device_id AS device_id,d.id AS inventory_id,
@@ -56,14 +58,14 @@ async function scope(auth,ids,limit=MAX_VEHICLES+1,search=null) {
     EXISTS (SELECT 1 FROM vehicle_completed_installations h WHERE (h.vehicle_id,h.tenant_id)=(v.id,v.tenant_id)) AS completed_history,
     extract(epoch FROM v.gps_installed_at)*1000 AS installed_ms,
     extract(epoch FROM v.archived_at)*1000 AS archived_ms
-    FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND t.status='active'
-    JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
-      AND u.role IN ('tenant_admin','manager','viewer')
+    FROM vehicles v JOIN tenants t ON t.id=v.tenant_id AND (${auth.operator?"$2::text IS NULL AND $3::text IS NULL":"t.status='active'"})
+    ${auth.operator?"":`JOIN users u ON u.tenant_id=t.id AND u.id=$2 AND u.is_active AND u.token_version=$3
+      AND u.role IN ('tenant_admin','manager','viewer')`}
     LEFT JOIN gps_devices d ON d.traccar_device_id=v.traccar_device_id AND d.tenant_id=v.tenant_id
       AND d.lifecycle_status='installed'
     WHERE v.tenant_id=$1 AND ($4::bigint[] IS NULL OR v.id=ANY($4))
       AND ($6::text IS NULL OR strpos(lower(v.name),lower($6))>0 OR strpos(lower(v.registration_number),lower($6))>0)
-    ORDER BY v.id LIMIT $5`,[auth.tenantId,auth.userId,auth.tokenVersion,ids.length?ids:null,limit,search])).rows;
+    ORDER BY v.id LIMIT $5`,[auth.tenantId,auth.operator?null:auth.userId,auth.operator?null:auth.tokenVersion,ids.length?ids:null,limit,search])).rows;
 }
 function eligible(v) { return v.inventory_id!=null && v.installation!=null; }
 function vehicle(v) { return {id:v.id,name:v.name,registration:v.registration,historyAvailable:eligible(v)||v.completed_history===true}; }

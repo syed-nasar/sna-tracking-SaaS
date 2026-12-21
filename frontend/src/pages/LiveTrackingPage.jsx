@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
 import VehicleIconBadge from "../components/VehicleIconBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Crosshair, Layers, List, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
+import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Compass as CompassIcon, Crosshair, Layers, List, LocateFixed, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
+import { useLeafletContext } from "@react-leaflet/core";
 import { divIcon } from "leaflet";
 import { Circle, MapContainer, Marker, Polygon, Polyline, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -19,13 +20,17 @@ import { formatCount, formatTimestamp, statusPresentation } from "../components/
 import { Pagination } from "../components/EnterpriseUi";
 import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
 import RouteArrows from "../components/RouteArrows";
+import RotatingMapFrame, { Compass, MapRotationBridge } from "../components/RotatingMapFrame";
+import { VehicleClusterLayer } from "../components/VehicleClusterLayer";
+import { glideDuration, nextMapBearing } from "../components/map-motion";
 import useViewportScrollLock from "../components/use-viewport-scroll-lock";
 import { applicationDay, applicationDayBoundary } from "../services/application-time";
 import { tenantApi } from "../services/api";
 import { orderByNeedsAttention } from "./vehicle-attention";
 import { incidentTypes } from "../components/alert-incidents";
-import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, ignitionState, installed, motionStatus } from "./live-tracking-data";
+import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
+import VehicleTelemetryFacts from "../components/VehicleTelemetryFacts";
 
 const DEFAULT_CENTER = [24.8607,67.0011];
 const PAGE_SIZE = 25;
@@ -39,10 +44,16 @@ const positionMessage = vehicle => !installed(vehicle) ? "GPS is not installed o
   : vehicle.positionRejected ? "The reported GPS fix was invalid."
   : "This vehicle has no reported GPS coordinates yet.";
 const animates = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-// GPS-MOTION-01: every marker glides (450 ms) between two consecutive bridgeable fresh fixes on fleets up to this size;
-// larger fleets glide only the selected marker to bound rendering cost. Movement always ends on the reported fix and is
+// GPS-MOTION-01 / WC-01: every visible marker glides between two consecutive bridgeable fresh fixes. The marker is placed
+// on the recorded fix at once (clusters and accessibility use it) and only its drawn icon is offset and animated back,
+// on the compositor, over about 80% of the reporting interval (0.4-4 s). Movement always ends on the recorded fix and is
 // never extrapolated or drawn across stale, degraded, gap or installation boundaries; reduced motion disables it.
-const GLIDE_LIMIT = 100;
+// Clustered and off-screen markers have no drawn icon and simply move. Above this fleet size only the selected glides.
+const GLIDE_LIMIT = 500;
+const ORIENTATION_KEY = "sna.tracking.orientation";
+const CLUSTER_KEY = "sna.tracking.cluster";
+const readPreference = (key, fallback) => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } };
+const writePreference = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Preference is optional. */ } };
 
 function statusOf(vehicle) {
   const status = connectivity(vehicle);
@@ -63,6 +74,7 @@ function VehicleStatuses({ vehicle, installation = false, inline = false }) {
 function MapCamera({ located, command, following, onStop }) {
   const map = useMap();
   const initialized = useRef(false);
+  const followed = useRef(null);
   useEffect(() => {
     const el = map.getContainer();
     const resize = new ResizeObserver(() => map.invalidateSize({pan:false}));
@@ -98,8 +110,15 @@ function MapCamera({ located, command, following, onStop }) {
     else if (points.length) map.fitBounds(points,{padding:[45,45],maxZoom:15,animate:animates()});
   },[command,map]);
 
+  // WC-01: the camera pans linearly over the same duration as the marker glide, so the followed vehicle stays centred.
   useEffect(() => {
-    if (following) map.panTo(coords(following),{animate:false});
+    const prior = followed.current;
+    followed.current = following;
+    if (!following) return;
+    const motion = animates();
+    if (!prior) { map.panTo(coords(following),{animate:motion,duration:0.5}); return; }
+    const duration = glideDuration(Date.parse(fixTime(prior)),Date.parse(fixTime(following)),!motion);
+    map.panTo(coords(following),duration ? {animate:true,duration:duration/1000,easeLinearity:1,noMoveStart:true} : {animate:false});
   },[following,map]);
   return null;
 }
@@ -142,10 +161,14 @@ function SelectedTrail({ vehicle }) {
 
   return online && freshPosition(position) && points.length > 1 &&
     <><Polyline positions={points.map(coords)} pathOptions={{color:"#0891b2",weight:5,opacity:0.85}} />
-      <RouteArrows segments={[points.map(coords)]} /></>;
+      <RouteArrows segments={[points.map(coords)]} maxArrows={12} /></>;
 }
 
-function VehicleMarker({vehicle,selected,onSelect,iconKey="car",glide=false}) {
+// openPopup: the selection came from this marker while clustering moved it out of the cluster layer (a new Leaflet
+// marker), so its popup is reopened once mounted.
+function VehicleMarker({vehicle,selected,onSelect,iconKey="car",glide=false,openPopup=false,onPopupOpened}) {
+  const map = useMap();
+  const { layerContainer } = useLeafletContext();
   const marker = useRef(null);
   const popup = useRef(null);
   const previous = useRef(null);
@@ -158,53 +181,74 @@ function VehicleMarker({vehicle,selected,onSelect,iconKey="car",glide=false}) {
   }, []);
   const online = connectivity(vehicle) === "online";
   useEffect(() => {
+    if (!openPopup) return;
+    marker.current?.openPopup();
+    onPopupOpened?.();
+  }, [openPopup, onPopupOpened]);
+  useEffect(() => {
     const node = marker.current;
     const prior = previous.current;
     previous.current = {position,gpsInstalledAt,traccarDeviceId};
     if (!node) return;
+    const from = prior?.position && node.getElement() ? map.latLngToLayerPoint(coords(prior.position)) : null;
     node.setLatLng(coords(position));
-    if (!(selected || glide) || !online || positionDegraded || !freshPosition(position) || !animates() ||
+    const element = node.getElement();
+    if (!from || !element || !(selected || glide) || !online || positionDegraded || !freshPosition(position) ||
         prior?.gpsInstalledAt !== gpsInstalledAt || prior?.traccarDeviceId !== traccarDeviceId ||
         !canBridge(prior?.position, position)) return;
-    const [lat, lng] = coords(prior.position);
-    const start = performance.now();
-    let frame;
-    function draw(now) {
-      const progress = Math.min(1, (now - start) / 450);
-      node.setLatLng([lat + (position.latitude - lat) * progress, lng + (position.longitude - lng) * progress]);
-      if (progress < 1) frame = requestAnimationFrame(draw);
-    }
-    node.setLatLng([lat, lng]);
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [position,gpsInstalledAt,traccarDeviceId,positionDegraded,online,selected,glide]);
+    const duration = glideDuration(Date.parse(fixTime(prior.position)), Date.parse(fixTime(position)), !animates());
+    const to = map.latLngToLayerPoint(coords(position));
+    const [dx, dy] = [from.x - to.x, from.y - to.y];
+    if (!duration || (!dx && !dy) || Math.hypot(dx, dy) > 2000) return;
+    for (const running of element.getAnimations?.() ?? []) running.cancel();
+    const animation = element.animate?.([{translate:`${dx}px ${dy}px`},{translate:"0px 0px"}],{duration,easing:"linear"});
+    const settle = () => animation?.finish();
+    map.once("zoomstart", settle);
+    return () => { map.off("zoomstart", settle); animation?.cancel(); };
+  }, [map,position,gpsInstalledAt,traccarDeviceId,positionDegraded,online,selected,glide]);
   const [state,tone] = motionStatus(vehicle);
   const course = direction(vehicle);
   const name = nameOf(vehicle);
+  useEffect(() => {
+    const node = marker.current;
+    if (!node || node.options.motionState === state) return;
+    node.options.motionState = state;
+    layerContainer?.refreshClusters?.(node);
+  }, [layerContainer,state]);
   const icon = useMemo(() => divIcon({className:"tracking-leaflet-marker",iconSize:[36,38],iconAnchor:[18,35],popupAnchor:[0,-32],
     // The top-down icon rotates only with a reliable fresh heading; otherwise it points north.
     html:`<span class="tracking-marker ${selected?"is-selected":""}" data-tone="${tone}" data-icon="${vehicleIconKey(iconKey)}"><span class="tracking-vehicle-icon" style="transform:rotate(${course??0}deg)">${vehicleIconSvg(iconKey,20)}</span><i>${markerSymbols[state]}</i>${course===null?"":`<b style="transform:rotate(${course}deg)"></b>`}</span>`}),[selected,tone,course,state,iconKey]);
 
   useEffect(() => {
-    const element = marker.current?.getElement();
-    if (!element) return;
-    element.setAttribute("role","button");
-    element.setAttribute("tabindex","0");
-    element.setAttribute("aria-label",`Select ${name} on map. ${statusOf(vehicle)}. ${state}. ${vehicle.positionDegraded || !freshPosition(vehicle.position) ? "Last known position." : "Fresh position."}`);
-    element.setAttribute("aria-pressed",String(selected));
+    const node = marker.current;
+    if (!node) return;
     const key = event => {
       if (event.key===" " || event.key==="Enter") {
         event.preventDefault();
         event.stopPropagation();
         marker.current?.openPopup();
-        onSelect(vehicle);
+        onSelect(vehicle,false,true);
       }
     };
-    element.addEventListener("keydown",key);
-    return () => element.removeEventListener("keydown",key);
+    let element = null;
+    // Clustered markers have no element until the cluster layer adds them, so decorate on every add.
+    const decorate = () => {
+      const current = node.getElement();
+      if (!current) return;
+      if (element && element !== current) element.removeEventListener("keydown",key);
+      current.setAttribute("role","button");
+      current.setAttribute("tabindex","0");
+      current.setAttribute("aria-label",`Select ${name} on map. ${statusOf(vehicle)}. ${state}. ${vehicle.positionDegraded || !freshPosition(vehicle.position) ? "Last known position." : "Fresh position."}`);
+      current.setAttribute("aria-pressed",String(selected));
+      if (element !== current) current.addEventListener("keydown",key);
+      element = current;
+    };
+    decorate();
+    node.on("add",decorate);
+    return () => { node.off("add",decorate); element?.removeEventListener("keydown",key); };
   },[icon,name,onSelect,selected,state,vehicle]);
 
-  return <Marker ref={marker} position={coords(vehicle.position)} icon={icon} eventHandlers={{click:()=>onSelect(vehicle)}}>
+  return <Marker ref={marker} position={coords(vehicle.position)} icon={icon} motionState={state} eventHandlers={{click:()=>onSelect(vehicle,false,true)}}>
     <Tooltip direction="top">{name}</Tooltip>
     <Popup ref={popup} className="tracking-vehicle-popup" minWidth={174} maxWidth={295}>
       <div className="tracking-popup">
@@ -268,8 +312,6 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
           <div><dt>Lifecycle</dt><dd><StatusBadge domain="lifecycle" status={vehicle.status}/></dd></div>
           <div><dt>GPS Installation</dt><dd>{installed(vehicle)?"Installed":"Not installed"}</dd></div>
           <div><dt>GPS Device ID</dt><dd>{vehicle.traccarDeviceId ?? "Unavailable"}</dd></div>
-          <div><dt>Reported Speed</dt><dd>{speedOf(position)}</dd></div>
-          <div><dt>Ignition</dt><dd>{ignitionState(vehicle)}</dd></div>
           <div><dt>Last GPS Fix</dt><dd>{formatTimestamp(position?.fixTime)}</dd></div>
           <div><dt>Last Updated</dt><dd>{formatTimestamp(vehicle.lastUpdate)}</dd></div>
           <div><dt>Position</dt><dd>{position?coords(position).map(value=>value.toFixed(5)).join(", "):"Unavailable"}</dd></div>
@@ -277,6 +319,10 @@ function VehicleDetailsDialog({ vehicle, business, dialogRef, onClose, onRecente
             <div><dt>Driver</dt><dd>{vehicle.driverName || "Unassigned"}</dd></div>
             <div><dt>Fleet Number</dt><dd>{vehicle.fleetNumber || "Unspecified"}</dd></div></>}
         </dl>
+        {installed(vehicle) && <section className="grid gap-2" aria-labelledby="tracking-telemetry-title">
+          <h3 id="tracking-telemetry-title" className="font-semibold">Device Telemetry</h3>
+          <VehicleTelemetryFacts vehicle={vehicle} omit={["lastValid"]} />
+        </section>}
         {position && <details className="text-sm text-muted">
           <summary>Technical timing</summary>
           <dl className="tracking-detail-fields">
@@ -347,6 +393,12 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const selectedId = vehicleId ? vehicles[0]?.id : selection;
   const [command,setCommand] = useState(null);
   const [followId,setFollowId] = useState(null);
+  const [pausedFollowId,setPausedFollowId] = useState(null);
+  const [orientation,setOrientationState] = useState(()=>readPreference(ORIENTATION_KEY,"north")==="heading"?"heading":"north");
+  const [clustering,setClusteringState] = useState(()=>readPreference(CLUSTER_KEY,"on")!=="off");
+  const [bearing,setBearing] = useState(0);
+  const [bearingSource,setBearingSource] = useState(null);
+  const [leafletMap,setLeafletMap] = useState(null);
   const [layer,setLayer] = useState("street");
   const [tileFailed,setTileFailed] = useState(false);
   const [tileRevision,setTileRevision] = useState(0);
@@ -401,6 +453,10 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   },[shouldLoadFences,fenceRevision]);
 
   const stopFollow = useCallback(()=>setFollowId(null),[]);
+  // Manual pan, zoom or investigation pauses following; Resume Follow returns to the same vehicle (WC-01).
+  const pauseFollow = useCallback(()=>setFollowId(current=>{ if (current!==null) setPausedFollowId(current); return null; }),[]);
+  const setOrientation = useCallback(value=>{ setOrientationState(value); writePreference(ORIENTATION_KEY,value); },[]);
+  const setClustering = useCallback(value=>{ setClusteringState(value); writePreference(CLUSTER_KEY,value?"on":"off"); },[]);
   useEffect(() => {
     const node = workspace.current;
     const onFullscreen = () => {
@@ -473,12 +529,28 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const freshnessClock = Math.max(clock, Date.parse(lastSuccess ?? "") || 0);
   const canFollow = Boolean(selectedInFilters?.position && !positionUnavailable && freshPosition(selectedInFilters.position,freshnessClock));
   const following = followId!==null && selectedInFilters?.id===followId;
+  const followedPosition = following&&canFollow?selected.position:null;
+  const followCourse = following&&canFollow?direction(selected):null;
+  const headingUp = orientation==="heading" && Boolean(followedPosition);
+  // Heading-up turns the map only for a reliable heading beyond a small hysteresis and holds the last bearing while
+  // stationary or when the heading is unreliable. North-up and stopped following always return to 0°.
+  if (bearingSource?.position !== followedPosition || bearingSource?.headingUp !== headingUp) {
+    setBearingSource({position:followedPosition,headingUp});
+    setBearing(current => headingUp ? nextMapBearing(current, followCourse) : Math.round(current/360)*360);
+  }
+  const shownBearing = headingUp ? bearing : Math.round(bearing/360)*360;
+  const pausedVehicle = pausedFollowId!==null && followId===null ? eligible.find(vehicle=>vehicle.id===pausedFollowId) : null;
   const overlays = fenceMode==="hidden" ? [] : (fenceState?.rows ?? []).filter(fence=>
     (showDisabled || fence.enabled) && (fenceMode==="all" || (selected && fence.vehicles?.some(id=>String(id)===String(selected.id)))));
 
-  const select = useCallback((vehicle,toggle=false)=>{
+  // fromMarker: chosen on the map; with clustering the marker moves out of the cluster layer and reopens its popup.
+  const [popupFor,setPopupFor] = useState(null);
+  const popupOpened = useCallback(()=>setPopupFor(null),[]);
+  const select = useCallback((vehicle,toggle=false,fromMarker=false)=>{
     setSelectedId(previous=>toggle&&previous===vehicle.id?null:vehicle.id);
+    setPopupFor(fromMarker?vehicle.id:null);
     setFollowId(null);
+    setPausedFollowId(null);
     if (vehicle.position && (!toggle || selectedId!==vehicle.id)) setCommand({points:[coords(vehicle.position)],zoom:16});
   },[selectedId]);
   const openDetails = useCallback(trigger=>{
@@ -583,7 +655,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               pageVehicles.map(vehicle=><TrackingVehicleRow key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id}
                 incident={incidentByVehicle.get(String(vehicle.id))}
                 following={following&&selected?.id===vehicle.id} canFollow={canFollow} onSelect={()=>select(vehicle,true)}
-                onFollow={()=>setFollowId(following?null:vehicle.id)} onDetails={event=>openDetails(event.currentTarget)}
+                onFollow={()=>{setPausedFollowId(null);setFollowId(following?null:vehicle.id);}} onDetails={event=>openDetails(event.currentTarget)}
                 playbackTo={vehicleId?null:`/vehicles?vehicle=${vehicle.id}&section=playback`}
                 sharingTo={vehicleId?null:`/vehicles?vehicle=${vehicle.id}&section=sharing`}
                 iconKey={mapIcons.get(String(vehicle.id))}/>)}
@@ -598,9 +670,23 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
         <section className="tracking-surface" aria-label={personal?"My Vehicles on Map":"Fleet Tracking Map"}>
           <div className="tracking-toolbar fleet-map-toolbar">
             <MapLayerButtons className="tracking-layer" layer={layer} onChange={changeLayer} />
-            <Button onClick={()=>{stopFollow();setCommand({points:located.map(vehicle=>coords(vehicle.position)),zoom:15});}} disabled={!located.length} aria-describedby={!located.length?"tracking-fit-hint":undefined}><Users size={15} aria-hidden="true"/>Show All Vehicles</Button>
+            <Button onClick={()=>{stopFollow();setPausedFollowId(null);setCommand({points:located.map(vehicle=>coords(vehicle.position)),zoom:15});}} disabled={!located.length} aria-describedby={!located.length?"tracking-fit-hint":undefined}><Users size={15} aria-hidden="true"/>Show All Vehicles</Button>
             <Button onClick={()=>setCommand({points:[coords(selectedInFilters.position)],zoom:16})} disabled={!selectedInFilters?.position} title="Recenter selected vehicle" aria-describedby={!selectedInFilters?.position?"tracking-recenter-hint":undefined}><Crosshair size={15} aria-hidden="true"/>Recenter</Button>
-            <details className="tracking-overlay-control">
+            {/* WC-01: orientation and grouping live in one compact menu so the toolbar stays on one line and the map keeps its height. */}
+            <details className="tracking-overlay-control tracking-map-options">
+              <summary aria-label={`Map options: ${orientation==="heading"?"Heading Up":"North Up"}${clustering?", nearby vehicles grouped":""}`}>
+                <CompassIcon size={15} aria-hidden="true"/>{orientation==="heading"?"Heading Up":"North Up"}</summary>
+              <div>
+                <div className="enterprise-map-layers tracking-orientation" role="group" aria-label="Map orientation">
+                  <Button variant={orientation==="north"?"primary":"secondary"} aria-pressed={orientation==="north"} onClick={()=>setOrientation("north")}>North Up</Button>
+                  <Button variant={orientation==="heading"?"primary":"secondary"} aria-pressed={orientation==="heading"} onClick={()=>setOrientation("heading")}
+                    title="Turns the map to the followed vehicle's direction of travel"><CompassIcon size={15} aria-hidden="true"/>Heading Up</Button>
+                </div>
+                <p className="text-muted">Heading Up turns the map with the followed vehicle. Moving the map returns to North Up; Resume Follow restores it.</p>
+                <label className="tracking-cluster-toggle"><input type="checkbox" checked={clustering} onChange={event=>setClustering(event.target.checked)}/>Group Nearby Vehicles</label>
+              </div>
+            </details>
+            <details className="tracking-overlay-control tracking-geofence-control">
               <summary><Layers size={15} aria-hidden="true"/>Geofences ({overlays.length})</summary>
               <div><label className="grid gap-1">Visibility<select className="field-control" value={fenceMode} onChange={event=>setFenceMode(event.target.value)}>
                 <option value="hidden">Hide Geofences</option><option value="selected">Selected Vehicle's Geofences</option>{!vehicleId && <option value="all">All Loaded Geofences</option>}
@@ -618,23 +704,39 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
           <span className="sr-only" id="tracking-fit-hint">No usable vehicle positions are available to fit.</span>
           <span className="sr-only" id="tracking-recenter-hint">Select a vehicle with a valid position to recenter.</span>
           <div className="tracking-map fleet-map" data-layer={layer} onClick={event=>{if(event.target.closest(".leaflet-control-zoom"))stopFollow();}}>
+            <RotatingMapFrame bearing={shownBearing} rotated={headingUp} map={leafletMap} onManualExit={pauseFollow}
+              overlay={<>
+                <Compass bearing={shownBearing} headingUp={headingUp} onResetNorth={()=>setOrientation("north")}/>
+                {pausedVehicle && <div className="tracking-resume-follow"><Button variant="primary" onClick={()=>{
+                  setPausedFollowId(null);setFollowId(pausedVehicle.id);
+                }} disabled={!(pausedVehicle.id===selectedInFilters?.id && canFollow)}><LocateFixed size={15} aria-hidden="true"/>Resume Follow · {nameOf(pausedVehicle)}</Button></div>}
+              </>}>
             <MapContainer center={DEFAULT_CENTER} zoom={11} scrollWheelZoom className="h-full w-full">
+              <MapRotationBridge rotated={headingUp} onMap={setLeafletMap}/>
               <EnterpriseTileLayer layer={layer} revision={tileRevision} onTileError={()=>setTileFailed(true)} />
-              <MapCamera located={located} command={command} following={following&&canFollow?selected.position:null} onStop={stopFollow}/>
+              <MapCamera located={located} command={command} following={followedPosition} onStop={pauseFollow}/>
               <Fences fences={overlays}/>
               {selectedInFilters?.position && <SelectedTrail key={JSON.stringify([selectedInFilters.id,selectedInFilters.traccarDeviceId,selectedInFilters.gpsInstalledAt])} vehicle={selectedInFilters} />}
-              {located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={selectedId===vehicle.id} onSelect={select}
-          iconKey={mapIcons.get(String(vehicle.id))} glide={located.length<=GLIDE_LIMIT}/>)}
+              {/* With clustering, the selected vehicle is drawn outside the cluster layer so it is never grouped. Without it,
+                  one keyed list keeps each Leaflet marker (and its open popup) when the selection changes. */}
+              {clustering && located.length>1 ? <>
+                {located.filter(vehicle=>vehicle.id===selectedId).map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected onSelect={select}
+                  iconKey={mapIcons.get(String(vehicle.id))} glide openPopup={popupFor===vehicle.id} onPopupOpened={popupOpened}/>)}
+                <VehicleClusterLayer>{located.filter(vehicle=>vehicle.id!==selectedId).map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={false} onSelect={select}
+                  iconKey={mapIcons.get(String(vehicle.id))} glide={located.length<=GLIDE_LIMIT}/>)}</VehicleClusterLayer>
+              </> : located.map(vehicle=><VehicleMarker key={vehicle.id} vehicle={vehicle} selected={vehicle.id===selectedId} onSelect={select}
+                  iconKey={mapIcons.get(String(vehicle.id))} glide={vehicle.id===selectedId||located.length<=GLIDE_LIMIT}/>)}
             </MapContainer>
+            </RotatingMapFrame>
             {tileFailed && <div className="tracking-tile-warning" role="status">Map tiles could not load. Vehicle information is still available.
               <Button onClick={()=>{setTileFailed(false);setTileRevision(value=>value+1);}}>Retry Tiles</Button></div>}
             {loaded&&!located.length && <div className="tracking-map-empty" role="status"><MapPin size={18} aria-hidden="true"/><div><strong>{mapEmpty}</strong><p>Default map view. No vehicle location is shown.</p></div></div>}
           </div>
           <div className="tracking-map-caption">
             {vehicleId && selected && <Button disabled={!following && !canFollow} onClick={() => setFollowId(following ? null : selected.id)}>
-              {following ? "Stop Following" : "Follow Vehicle"}
+              {following ? "Stop Following" : pausedVehicle ? "Resume Follow" : "Follow Vehicle"}
             </Button>}
-            <span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible</span>
+            <span>{formatCount(located.length,positionUnavailable?"last known vehicle":"located vehicle")} &middot; Search, paging and list collapse leave map markers visible &middot; Markers glide between recorded fixes and stop on the latest one{headingUp?" · Heading up: moving the map returns to north up":""}</span>
             {selected&&!selectedVisible&&!listOpen&&<div className="tracking-selection-notice"><span>Selected: <strong>{nameOf(selected)}</strong></span>
               <Button ref={selectionDetailsFallback} onClick={event=>openDetails(event.currentTarget)}>Vehicle Details</Button></div>}
             <span role="status">{following?(canFollow?"Following Vehicle":"Follow Paused"):""}</span></div>

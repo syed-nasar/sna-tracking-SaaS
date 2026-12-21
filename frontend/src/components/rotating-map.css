@@ -1,0 +1,22 @@
+.map-frame { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.map-frame-rotor { position: absolute; transform-origin: 50% 50%; transition: transform .7s cubic-bezier(.2,.7,.2,1); will-change: transform; }
+.map-frame-rotor > .leaflet-container { width: 100%; height: 100%; }
+/* Leaflet's own corner controls sit outside the visible viewport while the container is enlarged and rotated. */
+.map-frame[data-rotated] .leaflet-control-container { visibility: hidden; }
+/* Hover labels would read at an angle; names stay available through each marker's accessible label. */
+.map-frame[data-rotated] .leaflet-tooltip { display: none; }
+.map-frame-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 600; }
+.map-frame-overlay > * { pointer-events: auto; }
+.map-frame-zoom { position: absolute; left: 10px; top: 10px; display: grid; border: 1px solid var(--ui-line); border-radius: .6rem; overflow: hidden; background: var(--ui-panel); box-shadow: 0 2px 8px #0003; }
+.map-frame-zoom button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--ui-ink); }
+.map-frame-zoom button + button { border-top: 1px solid var(--ui-line); }
+.map-frame-zoom button:hover { background: var(--ui-hover); }
+.map-frame-attribution { position: absolute; right: 0; bottom: 0; z-index: 600; padding: 1px 6px; font-size: 11px; background: color-mix(in srgb, var(--ui-panel) 85%, transparent); color: var(--ui-ink); }
+.map-frame-attribution a { color: var(--ui-accent); }
+.map-compass { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--ui-line); background: var(--ui-panel); color: var(--ui-ink); box-shadow: 0 2px 8px #0003; }
+.map-compass:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.map-compass[data-heading-up] { border-color: var(--ui-accent); }
+.map-compass-needle { position: relative; display: grid; place-items: center; transition: transform .7s cubic-bezier(.2,.7,.2,1); }
+.map-compass-needle b { position: absolute; top: -9px; font: 700 9px/1 system-ui; color: #dc2626; }
+@media (prefers-reduced-motion: reduce) { .map-frame-rotor, .map-compass-needle { transition: none; } }
+@media (pointer: coarse) { .map-frame-zoom button { width: 44px; height: 44px; } }

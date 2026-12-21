@@ -8,6 +8,7 @@ const { authorize } = require("../middleware/authorize.middleware");
 const vehicleRepository = require("../repositories/vehicle.repository");
 
 const imageService = require("../services/vehicle-image.service");
+const actions = require("../services/vehicle-image-actions");
 
 const router = express.Router();
 
@@ -66,239 +67,38 @@ async function loadVehicle(req, res, next) {
 
 router.use(requireAuth, authorize("vehicles:read"));
 
-// GET /api/vehicles/:id/image
-router.get(
-  "/:id/image",
-  loadVehicle,
-  async (req, res, next) => {
-    try {
-      const vehicle = req.vehicleRecord;
-
-      if (!vehicle.image_url || await vehicleRepository.imageReferenceExists(vehicle.image_url,req.auth.tenantId)) {
-        return res.status(404).json({
-          message: "Vehicle image not found",
-        });
-      }
-
-      const imageBuffer = await imageService.readImage(
-        vehicle.image_url
-      );
-
-      if (!imageBuffer) {
-        return res.status(404).json({
-          message: "Vehicle image file not found",
-        });
-      }
-
-      const format = imageService.detectImageFormat(
-        imageBuffer
-      );
-
-      if (!format) {
-        return res.status(500).json({
-          message: "Invalid stored vehicle image",
-        });
-      }
-
-      res.setHeader(
-        "Content-Type",
-        imageService.IMAGE_FORMATS[format].mimeType
-      );
-
-      res.setHeader(
-        "Cache-Control",
-        "private, no-store"
-      );
-
-      res.setHeader(
-        "X-Content-Type-Options",
-        "nosniff"
-      );
-
-      return res.send(imageBuffer);
-    } catch (error) {
-      next(error);
+const uploadSingle = (req, res, next) => {
+  upload.single("image")(req, res, (error) => {
+    if (error instanceof multer.MulterError) {
+      if (error.code === "LIMIT_FILE_SIZE") return res.status(413).json({ message: "Image must be 5 MB or smaller" });
+      return res.status(400).json({ message: "Invalid image upload" });
     }
-  }
-);
+    if (error) return next(error);
+    next();
+  });
+};
+
+// GET /api/vehicles/:id/image
+router.get("/:id/image", loadVehicle, async (req, res, next) => {
+  try { return await actions.sendImage(res, req.auth.tenantId, req.vehicleRecord); } catch (error) { next(error); }
+});
 
 // POST /api/vehicles/:id/image
-router.post(
-  "/:id/image",
-  authorize("vehicles:write"),
-  loadVehicle,
-  (req, res, next) => {
-    upload.single("image")(req, res, (error) => {
-      if (error instanceof multer.MulterError) {
-        if (error.code === "LIMIT_FILE_SIZE") {
-          return res.status(413).json({
-            message: "Image must be 5 MB or smaller",
-          });
-        }
-
-        return res.status(400).json({
-          message: "Invalid image upload",
-        });
-      }
-
-      if (error) {
-        return next(error);
-      }
-
-      next();
-    });
-  },
-  async (req, res, next) => {
-    if (!req.file) {
-      return res.status(400).json({
-        message: "Image file is required",
-      });
-    }
-
-    const imageType = req.body?.imageType;
-
-    if (!["photo", "illustration"].includes(imageType)) {
-      return res.status(400).json({
-        message:
-          "Image type must be photo or illustration",
-      });
-    }
-
-    const format = imageService.detectImageFormat(
-      req.file.buffer
-    );
-
-    if (!format) {
-      return res.status(400).json({
-        message:
-          "Only valid JPG, PNG, or WebP images are allowed",
-      });
-    }
-
-    let savedImage = null;
-
-    try {
-      savedImage = await imageService.saveImage(
-        req.file.buffer,
-        format
-      );
-
-      const current = req.vehicleRecord;
-
-      const updated = await vehicleRepository.updateVehicleImage(
-        req.auth.tenantId,
-        current.id,
-        {
-          previousUrl: current.image_url,
-          imageUrl: savedImage.imageUrl,
-          imageType,
-        }
-      );
-
-      if (!updated) {
-        await imageService.deleteImage(
-          savedImage.imageUrl
-        );
-
-        return res.status(409).json({
-          message: "Vehicle or image changed. Refresh and try again.",
-        });
-      }
-
-      // Remove the previous file only after DB update.
-      if (
-        current.image_url &&
-        current.image_url !== savedImage.imageUrl
-      ) {
-        try {
-          if (!await vehicleRepository.imageReferenceExists(current.image_url)) {
-            await imageService.deleteImage(current.image_url);
-          }
-        } catch (cleanupError) {
-          console.error(
-            "Old vehicle image cleanup failed:",
-            cleanupError.message
-          );
-        }
-      }
-
-      return res.json({
-        vehicleId: updated.id,
-        imageUrl: updated.image_url,
-        imageType: updated.image_type,
-        message: "Vehicle image uploaded successfully",
-      });
-    } catch (error) {
-      if (savedImage) {
-        try {
-          await imageService.deleteImage(
-            savedImage.imageUrl
-          );
-        } catch (cleanupError) {
-          console.error(
-            "Uploaded image cleanup failed:",
-            cleanupError.message
-          );
-        }
-      }
-
-      next(error);
-    }
-  }
-);
+router.post("/:id/image", authorize("vehicles:write"), loadVehicle, uploadSingle, async (req, res, next) => {
+  try {
+    const { status, body } = await actions.replaceImage(req.auth.tenantId, req.vehicleRecord, req.file, req.body?.imageType);
+    return res.status(status).json(body);
+  } catch (error) { next(error); }
+});
 
 // DELETE /api/vehicles/:id/image
-router.delete(
-  "/:id/image",
-  authorize("vehicles:write"),
-  loadVehicle,
-  async (req, res, next) => {
-    try {
-      const current = req.vehicleRecord;
-
-      if (!current.image_url) {
-        return res.status(404).json({
-          message: "Vehicle image not found",
-        });
-      }
-
-      const updated = await vehicleRepository.updateVehicleImage(
-        req.auth.tenantId,
-        current.id,
-        {
-          previousUrl: current.image_url,
-          imageUrl: null,
-          imageType: null,
-        }
-      );
-
-      if (!updated) {
-        return res.status(409).json({
-          message: "Vehicle or image changed. Refresh and try again.",
-        });
-      }
-
-      try {
-        if (!await vehicleRepository.imageReferenceExists(current.image_url)) {
-          await imageService.deleteImage(current.image_url);
-        }
-      } catch (cleanupError) {
-        console.error(
-          "Vehicle image cleanup failed:",
-          cleanupError.message
-        );
-      }
-
-      return res.json({
-        vehicleId: updated.id,
-        imageUrl: null,
-        imageType: null,
-        message: "Vehicle image removed successfully",
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
+router.delete("/:id/image", authorize("vehicles:write"), loadVehicle, async (req, res, next) => {
+  try {
+    const { status, body } = await actions.removeImage(req.auth.tenantId, req.vehicleRecord);
+    return res.status(status).json(body);
+  } catch (error) { next(error); }
+});
 
 module.exports = router;
+module.exports.upload = upload;
+module.exports.uploadSingle = uploadSingle;

@@ -24,7 +24,7 @@ export const resellerGroups = [
   ] },
   { name: "Operations", items: [
     { to: "/reseller/vehicles", label: "Customer Vehicles", icon: Truck, operator: true,
-      details: [{ path: detailPaths.resellerVehicle, title: "Vehicle Actions" }] },
+      details: [{ path: detailPaths.resellerVehicle, title: "Vehicle Workspace" }] },
     { to: "/reseller/inventory", label: "GPS Inventory", icon: Cpu },
     { to: "/reseller/sims", label: "SIM Cards", icon: Signal, operator: true },
     { to: "/reseller/imports", label: "Data Import", icon: FileUp },
