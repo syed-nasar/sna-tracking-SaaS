@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import { resellerGroups } from "../components/workspace-navigation";
 import { Button, PageHeader, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import MigrationRollout from "../components/MigrationRollout";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { platformApi, resellerApi } from "../services/api";
@@ -153,12 +154,7 @@ export function DataImportPanel({ kind }) {
   const ready = entity && file && (definition?.scope !== "tenant" || customerId);
   const reportColumns = report ? Object.keys(report.rows[0]?.values ?? {}) : [];
   return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import order">
-      <h2 className="text-lg font-semibold">Recommended order</h2>
-      <p className="text-sm text-muted">Import records that others depend on first. A row whose dependency is missing is reported in the preview, or kept as failed so you can retry it after importing the dependency.</p>
-      <ol className="flex flex-wrap gap-2 text-sm">{catalog.order.filter(key => key === "vehicles" || catalog.entities.some(item => item.key === key)).map((key, index) =>
-        <li key={key} className="rounded-control border border-line px-2 py-1">{index + 1}. {STEP_LABELS[key] ?? catalog.entities.find(item => item.key === key)?.label}</li>)}</ol>
-    </section>
+    <MigrationRollout client={client} base={base} customers={customers} version={version} onOpenJob={id => void openJob(id)} />
     <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="New import">
       <h2 className="text-lg font-semibold">New Import</h2>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

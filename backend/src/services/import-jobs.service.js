@@ -56,6 +56,25 @@ const T = {
     return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === text
       ? [text] : [null, "must be a date (YYYY-MM-DD)"];
   } }),
+  // WC-10: polygon vertices as "latitude,longitude" pairs separated by semicolons (or "|"). A closing vertex
+  // equal to the first is accepted and dropped. Geometry (3 to 100 distinct points, not collinear, not
+  // self-intersecting, less than 180 degrees of longitude) is checked by the same rules as the geofence editor.
+  polygon: (max = 4000) => ({ max, required: false, parse: value => {
+    const parts = value.split(/[;|]/).map(part => part.trim()).filter(Boolean);
+    const vertices = [];
+    for (const part of parts) {
+      const match = part.match(/^(-?\d{1,2}(?:\.\d{1,10})?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d{1,10})?)$/);
+      if (!match) return [null, `has an invalid coordinate "${part.slice(0, 40)}" (use latitude,longitude pairs separated by semicolons)`];
+      const point = [Number(match[1]), Number(match[2])];
+      if (Math.abs(point[0]) > 90 || Math.abs(point[1]) > 180) return [null, `has a coordinate out of range "${part.slice(0, 40)}"`];
+      vertices.push(point);
+    }
+    if (vertices.length > 1 && vertices[0].join(",") === vertices.at(-1).join(",")) vertices.pop();
+    if (vertices.length < 3) return [null, "needs at least 3 distinct points"];
+    if (vertices.length > 100) return [null, "has more than 100 points"];
+    return geometry({ type: "polygon", vertices }) ? [vertices]
+      : [null, "is not a valid area (repeated points, a straight line, crossing edges or wider than 180 degrees)"];
+  } }),
   list: (max, item = 50) => ({ max, required: false, parse: value => {
     const items = [...new Set(value.split(/[;|]/).map(part => part.trim()).filter(Boolean))];
     return items.every(part => part.length <= item) && items.length <= 200 ? [items] : [null, "has an invalid list"];
@@ -97,8 +116,10 @@ const ENTITIES = {
   },
   geofences: {
     label: "Geofences", scope: "tenant", actors: ["platform", "reseller"], order: 7, dependsOn: ["vehicles"],
-    columns: { name: T.text(100, true), description: T.text(500), latitude: T.decimal(-90, 90, true), longitude: T.decimal(-180, 180, true),
-      radius_m: T.integer(10, 100000, true), enabled: T.boolean(), vehicle_registrations: T.list(4000) },
+    // A circle (latitude, longitude, radius_m) or a polygon (polygon); shape may name which one is meant.
+    columns: { name: T.text(100, true), description: T.text(500), shape: T.choice(["circle", "polygon"]),
+      latitude: T.decimal(-90, 90), longitude: T.decimal(-180, 180), radius_m: T.integer(10, 100000), polygon: T.polygon(),
+      enabled: T.boolean(), vehicle_registrations: T.list(4000) },
     unique: ["name"],
   },
   alert_rules: {
@@ -115,7 +136,9 @@ const ENTITIES = {
   },
   tracking_subscriptions: {
     label: "GPS tracking subscriptions", scope: "tenant", actors: ["platform", "reseller"], order: 10, dependsOn: ["vehicles"],
-    columns: { gps_identifier: T.text(100, true), starts_on: T.date(true), term_ends_on: T.date(), reason: T.text(500) },
+    // prepaid_until and prepaid_reference record service the customer already paid for (WC-D09, Platform only).
+    columns: { gps_identifier: T.text(100, true), starts_on: T.date(true), term_ends_on: T.date(), reason: T.text(500),
+      prepaid_until: T.date(), prepaid_reference: T.text(200) },
     unique: ["gps_identifier"],
   },
 };
@@ -161,10 +184,12 @@ function rowsFrom(def, records, mapping) {
   if (lines.length > MAX_ROWS) fail(413, `Import at most ${MAX_ROWS} rows at a time.`);
   return lines.map(({ fields, rowNumber }) => {
     const row = { rowNumber, values: {}, errors: [] };
+    Object.defineProperty(row, "raw", { value: {}, enumerable: false });
     if (fields.length > header.length && fields.slice(header.length).some(value => String(value).trim())) row.errors.push("The row has more values than columns.");
     for (const [name, type] of Object.entries(def.columns)) {
       const position = header.indexOf(name);
       const raw = position < 0 ? "" : String(fields[position] ?? "").trim();
+      row.raw[name] = Boolean(raw);
       if (!raw) { row.values[name] = null; if (type.required) row.errors.push(`${name} is required.`); continue; }
       if (raw.length > type.max) { row.values[name] = null; row.errors.push(`${name} is longer than ${type.max} characters.`); continue; }
       if (/[\u0000-\u001f\u007f]/.test(raw)) { row.values[name] = null; row.errors.push(`${name} contains control characters.`); continue; }
@@ -201,6 +226,29 @@ function duplicates(def, rows) {
 }
 
 const any = (values) => values.filter(value => value != null).map(fold);
+
+// Which geometry a geofence row describes; records an error when it is missing, mixed or incomplete.
+// Values that failed to parse are null and already carry their own error.
+function fenceShape(row) {
+  const v = row.values;
+  const raw = row.raw ?? {};
+  const hasCircle = ["latitude", "longitude", "radius_m"].some(key => v[key] != null || raw[key]);
+  const hasPolygon = v.polygon != null || Boolean(raw.polygon);
+  const shape = v.shape ?? (hasPolygon && !hasCircle ? "polygon" : hasCircle && !hasPolygon ? "circle" : null);
+  if (!shape) {
+    row.errors.push(hasPolygon ? "Give either a circle (latitude, longitude, radius_m) or a polygon, not both."
+      : "Give a circle (latitude, longitude, radius_m) or a polygon.");
+    return null;
+  }
+  if (shape === "circle") {
+    if (hasPolygon) row.errors.push("A circle geofence must not include a polygon.");
+    for (const key of ["latitude", "longitude", "radius_m"]) if (!raw[key]) row.errors.push(`${key} is required for a circle.`);
+  } else {
+    if (hasCircle) row.errors.push("A polygon geofence must not include latitude, longitude or radius_m.");
+    if (!raw.polygon) row.errors.push("polygon is required for a polygon geofence.");
+  }
+  return shape;
+}
 
 // Checks against existing records. The same checks run again when each row is applied.
 const CHECKS = {
@@ -261,7 +309,8 @@ const CHECKS = {
       if (row.values.name && taken.some(item => item.name === fold(row.values.name))) row.errors.push("A geofence with this name already exists.");
       const missing = (row.values.vehicle_registrations ?? []).filter(reg => !vehicles.some(item => item.registration === fold(reg)));
       if (missing.length) row.errors.push(`No active vehicle has registration ${missing.slice(0, 3).join(", ")}. Import the vehicles first.`);
-      if (row.values.latitude != null && row.values.longitude != null && row.values.radius_m != null &&
+      const shape = fenceShape(row);
+      if (shape === "circle" && row.values.latitude != null && row.values.longitude != null && row.values.radius_m != null &&
           !geometry({ type: "circle", center: [row.values.latitude, row.values.longitude], radius: row.values.radius_m })) row.errors.push("The geofence area is not valid.");
     }
   },
@@ -287,7 +336,7 @@ const CHECKS = {
       [tenant.id, any(rows.map(row => row.values.email))]);
     for (const row of rows) if (row.values.email && taken.some(item => item.email === row.values.email)) row.errors.push("A user with this email already exists for this customer.");
   },
-  async tracking_subscriptions(db, rows, tenant) {
+  async tracking_subscriptions(db, rows, tenant, actor) {
     const { rows: devices } = await db.query(`SELECT d.id,lower(btrim(d.unique_identifier)) AS identifier,
       EXISTS(SELECT 1 FROM tracking_subscriptions s WHERE s.device_id=d.id AND s.status<>'cancelled') AS subscribed
       FROM gps_devices d WHERE d.tenant_id=$1 AND lower(btrim(d.unique_identifier))=ANY($2::text[])`, [tenant.id, any(rows.map(row => row.values.gps_identifier))]);
@@ -297,6 +346,13 @@ const CHECKS = {
       else if (device?.subscribed) row.errors.push("The GPS device already has a tracking subscription.");
       else if (device) row.values.device_id = String(device.id);
       if (row.values.term_ends_on && row.values.starts_on && row.values.term_ends_on < row.values.starts_on) row.errors.push("term_ends_on must not be before starts_on.");
+      const { prepaid_until: until, prepaid_reference: reference } = row.values;
+      if (until || reference) {
+        if (actor?.actor !== "platform") row.errors.push("Only SNA can record a prepaid entitlement.");
+        else if (!until || !reference || reference.length < 3) row.errors.push("prepaid_until and prepaid_reference (at least 3 characters) must be given together.");
+        else if (row.values.starts_on && until < row.values.starts_on) row.errors.push("prepaid_until must not be before starts_on.");
+        else if (row.values.term_ends_on && until > row.values.term_ends_on) row.errors.push("prepaid_until must not be after term_ends_on.");
+      }
     }
   },
 };
@@ -316,7 +372,7 @@ async function analyse(actor, body) {
   }
   const rows = rowsFrom(def, records, body.mapping);
   duplicates(def, rows);
-  await CHECKS[body.entity](pool, rows, tenant);
+  await CHECKS[body.entity](pool, rows, tenant, actor);
   return { def, tenant, rows };
 }
 
@@ -415,7 +471,8 @@ const APPLY = {
   async geofences(job, actor, v) {
     return tenantTx(job, actor, async client => {
       if ((await client.query("SELECT 1 FROM alert_geofences WHERE tenant_id=$1 AND lower(name)=lower($2)", [job.tenant_id, v.name])).rowCount) fail(409, "A geofence with this name already exists.");
-      const shape = geometry({ type: "circle", center: [v.latitude, v.longitude], radius: v.radius_m });
+      const shape = v.polygon ? geometry({ type: "polygon", vertices: v.polygon })
+        : geometry({ type: "circle", center: [v.latitude, v.longitude], radius: v.radius_m });
       if (!shape) fail(400, "The geofence area is not valid.");
       const registrations = (v.vehicle_registrations ?? []).map(fold);
       const { rows: vehicles } = registrations.length ? await client.query(`SELECT id FROM vehicles WHERE tenant_id=$1 AND archived_at IS NULL
@@ -467,7 +524,8 @@ const APPLY = {
     if (!device) fail(404, "No GPS device with this identifier belongs to this customer.");
     const ctx = ctxFor(actor);
     const result = await subscriptions.activate({ tenantId: String(job.tenant_id), deviceId: String(device.id), startsOn: v.starts_on,
-      ...(v.term_ends_on && { termEndsOn: v.term_ends_on }), reason: v.reason ?? `Import job ${job.id}` }, ctx.platform ? ctx.adminId : ctx.session);
+      ...(v.term_ends_on && { termEndsOn: v.term_ends_on }), ...(v.prepaid_until && { prepaidUntil: v.prepaid_until, prepaidReference: v.prepaid_reference }),
+      reason: v.reason ?? `Import job ${job.id}` }, ctx.platform ? ctx.adminId : ctx.session);
     return result.id;
   },
 };
@@ -599,4 +657,105 @@ async function list(actor, query = {}) {
     importedBy: row.by_platform ? "platform" : "reseller" }));
 }
 
-module.exports = { ImportJobError, ENTITIES, ORDER, MAX_ROWS, catalog, template, preview, execute, retry, status, list, rowsFrom };
+// ---- MIG-04 combined rollout view (WC-10) ----------------------------------------------------------------
+// One read-only view across every import type, in the published dependency order: jobs, pending, succeeded and
+// failed rows, partial completion, retry eligibility, recent errors, imported trackers' provisioning states and
+// the audit trail. Scope is the operator's own: a Reseller sees only its own jobs and customer-scoped types; a
+// Platform administrator sees everything, optionally for one customer. Tracker connection and valid-fix states
+// depend on the GPS provider and are never assumed here; they stay on each vehicle import's status view.
+const STAGE_LABELS = { vehicles: "Vehicles (with optional trackers)" };
+const DEPENDS = { vehicles: ["customers", "gps_devices"], tracking_subscriptions: ["vehicles"] };
+
+function stageState(stage) {
+  if (!stage.jobs) return "not_started";
+  if (stage.processing) return "in_progress";
+  if (!stage.failed && !stage.pending) return "complete";
+  return stage.succeeded ? "partial" : "failed";
+}
+
+async function rollout(actor, query = {}) {
+  if (Object.keys(query).some(key => key !== "tenantId")) fail(400, "Unsupported filter.");
+  const tenantId = query.tenantId ? id(query.tenantId) ?? fail(400, "Choose a customer.") : null;
+  const resellerId = actor.actor === "reseller" ? actor.resellerId : null;
+  if (tenantId) {
+    const { rows: [tenant] } = await pool.query("SELECT id,reseller_id FROM tenants WHERE id=$1", [tenantId]);
+    if (!tenant || (resellerId && String(tenant.reseller_id) !== String(resellerId))) fail(404, "Customer not found.");
+  }
+  const types = ORDER.filter(entity => entity === "vehicles" || ENTITIES[entity].actors.includes(actor.actor));
+  // Platform-wide types (customers, SIM, GPS, associations) have no customer; with a customer filter they are
+  // reported as outside that scope instead of being silently counted or dropped.
+  const inScope = entity => !tenantId || entity === "vehicles" || ENTITIES[entity].scope === "tenant";
+
+  const { rows: jobRows } = await pool.query(`SELECT j.entity,count(*)::int AS jobs,
+      count(*) FILTER (WHERE j.status='processing')::int AS processing,
+      count(*) FILTER (WHERE j.status='completed_with_errors' AND j.runs<20)::int AS retryable,
+      coalesce(sum(j.row_count),0)::int AS total,coalesce(sum(j.succeeded_count),0)::int AS succeeded,coalesce(sum(j.failed_count),0)::int AS failed,
+      max(j.updated_at) AS last_activity
+    FROM import_jobs j WHERE ($1::bigint IS NULL OR j.tenant_id=$1) AND ($2::bigint IS NULL OR j.reseller_id=$2)
+    GROUP BY j.entity`, [tenantId, resellerId]);
+  const { rows: [batches] } = await pool.query(`SELECT count(*)::int AS jobs,coalesce(sum(row_count),0)::int AS total,
+      coalesce(sum(created_count),0)::int AS succeeded,coalesce(sum(installed_count),0)::int AS trackers,max(created_at) AS last_activity
+    FROM import_batches WHERE ($1::bigint IS NULL OR tenant_id=$1) AND ($2::bigint IS NULL OR reseller_id=$2)`, [tenantId, resellerId]);
+  const { rows: errors } = await pool.query(`SELECT j.id AS job_id,j.entity,r.row_number,r.error,r.attempts,j.tenant_id,t.name AS tenant_name
+    FROM import_job_rows r JOIN import_jobs j ON j.id=r.job_id LEFT JOIN tenants t ON t.id=j.tenant_id
+    WHERE r.status='failed' AND ($1::bigint IS NULL OR j.tenant_id=$1) AND ($2::bigint IS NULL OR j.reseller_id=$2)
+    ORDER BY r.updated_at DESC,j.id DESC,r.row_number LIMIT 200`, [tenantId, resellerId]);
+  // Provisioning of imported GPS devices (Platform only): pending until the provider verifies the tracker.
+  const { rows: provisioning } = actor.actor === "platform" && !tenantId ? await pool.query(`SELECT d.provisioning_status AS status,count(*)::int AS count
+    FROM import_job_rows r JOIN import_jobs j ON j.id=r.job_id AND j.entity='gps_devices'
+    JOIN gps_devices d ON d.id=r.result_id::bigint WHERE r.status='succeeded' GROUP BY d.provisioning_status ORDER BY 1`) : { rows: [] };
+
+  const stages = types.map((entity, index) => {
+    const label = STAGE_LABELS[entity] ?? ENTITIES[entity].label;
+    const dependsOn = (DEPENDS[entity] ?? ENTITIES[entity]?.dependsOn ?? []).filter(item => types.includes(item));
+    if (!inScope(entity)) return { entity, label, order: index + 1, dependsOn, scope: "platform", state: "outside_customer_scope" };
+    let stage;
+    if (entity === "vehicles") {
+      // Vehicle imports are all-or-nothing: an executed import has no pending or failed rows.
+      stage = { jobs: batches.jobs, processing: 0, retryable: 0, total: batches.total, succeeded: batches.succeeded, failed: 0, pending: 0,
+        trackersInstalled: batches.trackers, lastActivity: batches.last_activity,
+        connectivity: "Tracker connection and valid-fix states depend on the GPS provider; see each vehicle import's status." };
+    } else {
+      const row = jobRows.find(item => item.entity === entity) ?? { jobs: 0, processing: 0, retryable: 0, total: 0, succeeded: 0, failed: 0, last_activity: null };
+      stage = { jobs: row.jobs, processing: row.processing, retryable: row.retryable, total: row.total, succeeded: row.succeeded, failed: row.failed,
+        pending: row.total - row.succeeded - row.failed, lastActivity: row.last_activity };
+    }
+    if (entity === "gps_devices" && provisioning.length) {
+      stage.provisioning = Object.fromEntries(provisioning.map(item => [item.status, item.count]));
+    }
+    stage.recentErrors = errors.filter(item => item.entity === entity).slice(0, 5).map(item => ({ jobId: String(item.job_id), rowNumber: item.row_number,
+      attempts: item.attempts, error: item.error, customer: item.tenant_id ? { id: String(item.tenant_id), name: item.tenant_name } : null }));
+    return { entity, label, order: index + 1, dependsOn, scope: entity === "vehicles" || ENTITIES[entity].scope === "tenant" ? "customer" : "platform",
+      ...stage, state: stageState(stage) };
+  });
+  // A stage whose dependency still has failed rows may be missing records it needs: say so, do not block.
+  for (const stage of stages) {
+    const unresolved = stage.dependsOn.filter(item => stages.find(other => other.entity === item && other.failed > 0));
+    if (unresolved.length) stage.dependencyWarning = `Earlier stages have failed rows: ${unresolved.map(item => stages.find(other => other.entity === item).label).join(", ")}.`;
+  }
+
+  const { rows: history } = await pool.query(`SELECT * FROM (
+      SELECT 'job' AS kind,e.job_id AS id,j.entity,e.action,e.succeeded,e.failed,e.created_at,(e.platform_admin_id IS NOT NULL) AS by_platform,
+        j.tenant_id,t.name AS tenant_name
+      FROM import_job_events e JOIN import_jobs j ON j.id=e.job_id LEFT JOIN tenants t ON t.id=j.tenant_id
+      WHERE ($1::bigint IS NULL OR j.tenant_id=$1) AND ($2::bigint IS NULL OR j.reseller_id=$2)
+      UNION ALL
+      SELECT 'vehicle_import',b.id,'vehicles','created',b.created_count,0,b.created_at,(b.platform_admin_id IS NOT NULL),b.tenant_id,t.name
+      FROM import_batches b JOIN tenants t ON t.id=b.tenant_id
+      WHERE ($1::bigint IS NULL OR b.tenant_id=$1) AND ($2::bigint IS NULL OR b.reseller_id=$2)
+    ) x ORDER BY created_at DESC,id DESC LIMIT 25`, [tenantId, resellerId]);
+
+  const counted = stages.filter(stage => stage.state !== "outside_customer_scope");
+  const sum = key => counted.reduce((total, stage) => total + (stage[key] ?? 0), 0);
+  const summary = { stages: counted.length, started: counted.filter(stage => stage.jobs).length,
+    complete: counted.filter(stage => stage.state === "complete").length, partial: counted.filter(stage => stage.state === "partial").length,
+    failedStages: counted.filter(stage => stage.state === "failed").length,
+    rows: sum("total"), succeeded: sum("succeeded"), failed: sum("failed"), pending: sum("pending"), retryableJobs: sum("retryable") };
+  summary.percentComplete = summary.rows ? Math.floor((summary.succeeded / summary.rows) * 100) : 0;
+  return { scope: { tenantId, reseller: Boolean(resellerId) }, order: types, stages, summary,
+    history: history.map(item => ({ kind: item.kind, id: String(item.id), entity: item.entity, label: STAGE_LABELS[item.entity] ?? ENTITIES[item.entity]?.label ?? item.entity,
+      action: item.action, succeeded: item.succeeded, failed: item.failed, createdAt: item.created_at, by: item.by_platform ? "platform" : "reseller",
+      customer: item.tenant_id ? { id: String(item.tenant_id), name: item.tenant_name } : null })) };
+}
+
+module.exports = { ImportJobError, ENTITIES, ORDER, MAX_ROWS, catalog, template, preview, execute, retry, status, list, rollout, rowsFrom };

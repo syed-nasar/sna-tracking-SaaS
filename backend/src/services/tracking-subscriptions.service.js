@@ -10,6 +10,11 @@
 // term (term_ends_on) ends billing after its last day: the subscription is then "expired" (derived, not stored).
 // Renewal extends an unexpired term (Platform only). An expired subscription can only be cancelled; a new
 // subscription is then activated explicitly. A start date in the future is "scheduled" (derived).
+//
+// Prepaid entitlement (WC-10, decision WC-D09, migration 040): SNA may record that the customer already paid for
+// service up to prepaid_until (with a receipt or approval reference). Such a subscription is billed only for
+// invoice periods that start after prepaid_until. Proration is not an approved policy, so a period that straddles
+// the end of the prepaid coverage is not charged at all: the protective reading, never a duplicate charge.
 const crypto = require("crypto");
 const b = require("./billing-common");
 const { pool, v, fail, transaction, audit } = b;
@@ -20,6 +25,8 @@ const reasonField = v.text(500, true);
 const MAX_TRANSITION = 500;
 const transitionKey = v.pattern(/^[A-Za-z0-9_-]{16,100}$/, undefined, false);
 const fingerprintField = v.pattern(/^[0-9a-f]{64}$/, undefined, false);
+const prepaidReference = v.text(200);
+const MAX_PREPAID_DAYS = 1830;
 
 function reason(value) {
   const text = reasonField(value);
@@ -28,6 +35,20 @@ function reason(value) {
 }
 
 const isReseller = (actor) => Boolean(actor && typeof actor === "object");
+
+// Both or neither; the coverage must reach the service start and at most five years beyond it.
+function prepaidValues(values, startsOn, actor) {
+  const given = values.prepaidUntil != null || values.prepaidReference != null;
+  if (!given) return { prepaidUntil: null, prepaidReference: null };
+  if (isReseller(actor)) fail(403, "Only SNA can record a prepaid entitlement.");
+  if (!values.prepaidUntil) fail(400, "Give the last prepaid day together with the receipt or approval reference.");
+  if (!values.prepaidReference || values.prepaidReference.length < 3) {
+    fail(400, "Give the receipt or approval reference (at least 3 characters) for the prepaid entitlement.");
+  }
+  if (values.prepaidUntil < startsOn) fail(400, "The prepaid coverage must end on or after the service start date.");
+  if (values.prepaidUntil > addDays(startsOn, MAX_PREPAID_DAYS)) fail(400, "A prepaid entitlement can cover at most five years.");
+  return { prepaidUntil: values.prepaidUntil, prepaidReference: values.prepaidReference };
+}
 function addDays(day, count) {
   const date = new Date(day + "T00:00:00Z");
   date.setUTCDate(date.getUTCDate() + count);
@@ -39,7 +60,10 @@ const serviceStatus = `CASE WHEN s.status<>'active' THEN s.status
   WHEN s.starts_on > ${b.TODAY} THEN 'scheduled' ELSE 'active' END`;
 const projection = `s.id,s.tenant_id,t.name AS tenant_name,t.customer_type,s.device_id,d.unique_identifier AS device_identifier,
   d.device_name,d.lifecycle_status AS device_lifecycle,s.vehicle_id,veh.name AS vehicle_name,veh.archived_at IS NOT NULL AS vehicle_archived,
-  s.status,${serviceStatus} AS service_status,s.starts_on::text,s.ends_on::text,s.term_ends_on::text,s.created_at`;
+  s.status,${serviceStatus} AS service_status,s.starts_on::text,s.ends_on::text,s.term_ends_on::text,s.created_at,
+  s.prepaid_until::text,s.prepaid_reference,(s.prepaid_until IS NOT NULL AND s.prepaid_until >= ${b.TODAY}) AS prepaid_active`;
+// Customers and resellers see their coverage dates; the internal receipt reference stays with SNA.
+const tenantShape = ({ device_lifecycle: _lifecycle, prepaid_reference: _reference, ...row }) => row;
 const joins = `FROM tracking_subscriptions s JOIN tenants t ON t.id=s.tenant_id JOIN gps_devices d ON d.id=s.device_id
   LEFT JOIN vehicles veh ON (veh.id,veh.tenant_id)=(s.vehicle_id,s.tenant_id)`;
 
@@ -51,20 +75,20 @@ async function list(query, tenantId) {
     ORDER BY CASE s.status WHEN 'active' THEN 0 WHEN 'suspended' THEN 1 ELSE 2 END,s.id DESC LIMIT $3 OFFSET $4`,
   [tenantId || v.optionalId(query.tenantId), status, paging.limit + 1, paging.offset]);
   // Customers and resellers see the service, not inventory internals.
-  const shaped = tenantId ? rows.map(({ device_lifecycle: _lifecycle, ...row }) => row) : rows;
+  const shaped = tenantId ? rows.map(tenantShape) : rows;
   return v.page(shaped, paging);
 }
 
 async function detail(id, tenantId) {
-  const { rows: [row] } = await pool.query(`SELECT ${projection} ${joins} WHERE s.id=$1 AND ($2::bigint IS NULL OR s.tenant_id=$2)`,
+  const { rows: [found] } = await pool.query(`SELECT ${projection} ${joins} WHERE s.id=$1 AND ($2::bigint IS NULL OR s.tenant_id=$2)`,
     [id, tenantId ?? null]);
-  if (!row) fail(404, "Tracking subscription not found.");
+  if (!found) fail(404, "Tracking subscription not found.");
+  const row = tenantId ? tenantShape(found) : found;
   const { rows: events } = await pool.query(`SELECT e.id,e.action,e.effective_on::text,e.term_ends_on::text,e.from_device_id,e.to_device_id,
-      e.from_vehicle_id,e.to_vehicle_id,e.reason,e.created_at,
+      e.from_vehicle_id,e.to_vehicle_id,e.reason,e.created_at,e.prepaid_until::text,
       CASE WHEN e.reseller_id IS NULL THEN 'sna' ELSE 'reseller' END AS actor_kind
       ${tenantId ? "" : ",e.platform_admin_id,e.reseller_id,e.reseller_admin_id,e.transition_id"}
     FROM tracking_subscription_events e WHERE e.subscription_id=$1 ORDER BY e.id DESC LIMIT 100`, [id]);
-  if (tenantId) delete row.device_lifecycle;
   return { ...row, events };
 }
 
@@ -122,13 +146,15 @@ async function eligibleDevice(client, tenantId, deviceId) {
 
 async function record(client, sub, action, effectiveOn, why, actor, change = {}) {
   const reseller = isReseller(actor) ? actor : null;
-  const { termEndsOn = null, transitionId = null, ...movement } = change;
+  const { termEndsOn = null, transitionId = null, prepaidUntil = null, prepaidReference = null, ...movement } = change;
   await client.query(`INSERT INTO tracking_subscription_events(subscription_id,tenant_id,action,effective_on,from_device_id,to_device_id,
-      from_vehicle_id,to_vehicle_id,reason,platform_admin_id,reseller_id,reseller_admin_id,term_ends_on,transition_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      from_vehicle_id,to_vehicle_id,reason,platform_admin_id,reseller_id,reseller_admin_id,term_ends_on,transition_id,prepaid_until)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
   [sub.id, sub.tenant_id, action, effectiveOn, movement.fromDevice ?? null, movement.toDevice ?? null, movement.fromVehicle ?? null,
-    movement.toVehicle ?? null, why, reseller ? null : actor, reseller?.resellerId ?? null, reseller?.id ?? null, termEndsOn, transitionId]);
-  const details = { effectiveOn, ...movement, ...(termEndsOn ? { termEndsOn } : {}), ...(transitionId ? { transitionId: String(transitionId) } : {}) };
+    movement.toVehicle ?? null, why, reseller ? null : actor, reseller?.resellerId ?? null, reseller?.id ?? null, termEndsOn, transitionId,
+    prepaidUntil]);
+  const details = { effectiveOn, ...movement, ...(termEndsOn ? { termEndsOn } : {}), ...(transitionId ? { transitionId: String(transitionId) } : {}),
+    ...(prepaidUntil ? { prepaidUntil, prepaidReference } : {}) };
   if (reseller) {
     // The reseller's actual identity is audited; SNA billing records are not written by resellers.
     await client.query(`INSERT INTO reseller_audit(reseller_id,reseller_admin_id,action,target_id,lifecycle_details)
@@ -140,8 +166,9 @@ async function record(client, sub, action, effectiveOn, why, actor, change = {})
 }
 
 async function activate(body, actor) {
-  const values = v.fields(body, { tenantId: v.id, deviceId: v.id, startsOn: b.date, termEndsOn: b.date, reason },
-    ["tenantId", "deviceId", "startsOn", "reason"]);
+  const values = v.fields(body, { tenantId: v.id, deviceId: v.id, startsOn: b.date, termEndsOn: b.date, reason,
+    prepaidUntil: b.date, prepaidReference }, ["tenantId", "deviceId", "startsOn", "reason"]);
+  const prepaid = prepaidValues(values, values.startsOn, actor);
   const id = await transaction(async (client) => {
     await scope(client, actor, values.tenantId);
     const tenant = await b.lockTenant(client, values.tenantId);
@@ -154,10 +181,13 @@ async function activate(body, actor) {
     }
     if (values.termEndsOn && values.termEndsOn < today) fail(400, "The service term must end today or later.");
     const device = await eligibleDevice(client, tenant.id, values.deviceId);
-    const { rows: [sub] } = await client.query(`INSERT INTO tracking_subscriptions(tenant_id,device_id,vehicle_id,status,starts_on,term_ends_on)
-      VALUES($1,$2,$3,'active',$4,$5) RETURNING id,tenant_id`, [tenant.id, device.id, device.vehicle_id, values.startsOn, values.termEndsOn ?? null]);
+    if (prepaid.prepaidUntil && prepaid.prepaidUntil < today) fail(400, "A prepaid entitlement must still cover today or later.");
+    const { rows: [sub] } = await client.query(`INSERT INTO tracking_subscriptions(tenant_id,device_id,vehicle_id,status,starts_on,term_ends_on,
+        prepaid_until,prepaid_reference)
+      VALUES($1,$2,$3,'active',$4,$5,$6,$7) RETURNING id,tenant_id`,
+    [tenant.id, device.id, device.vehicle_id, values.startsOn, values.termEndsOn ?? null, prepaid.prepaidUntil, prepaid.prepaidReference]);
     await record(client, sub, "activated", values.startsOn, values.reason, actor,
-      { toDevice: device.id, toVehicle: device.vehicle_id, termEndsOn: values.termEndsOn ?? null });
+      { toDevice: device.id, toVehicle: device.vehicle_id, termEndsOn: values.termEndsOn ?? null, ...prepaid });
     return sub.id;
   });
   return detail(id, isReseller(actor) ? values.tenantId : undefined);
@@ -249,10 +279,10 @@ async function transferVehicle(id, body, actor) {
   return detail(id, isReseller(actor) ? tenantId : undefined);
 }
 
-// Subscriptions billable for [periodStart, periodEnd): overlapping service that is not suspended and whose
-// fixed term (if any) has not ended before the period starts.
+// Subscriptions billable for [periodStart, periodEnd): overlapping service that is not suspended, whose fixed
+// term (if any) has not ended before the period starts and whose prepaid coverage (if any) ended before it.
 const BILLABLE = `status<>'suspended' AND starts_on<$3 AND (ends_on IS NULL OR ends_on>$2)
-  AND (term_ends_on IS NULL OR term_ends_on>=$2)`;
+  AND (term_ends_on IS NULL OR term_ends_on>=$2) AND (prepaid_until IS NULL OR prepaid_until<$2)`;
 async function billable(client, tenantId, periodStart, periodEnd) {
   const { rows } = await client.query(`SELECT id,device_id FROM tracking_subscriptions
     WHERE tenant_id=$1 AND ${BILLABLE} ORDER BY id FOR SHARE`, [tenantId, periodStart, periodEnd]);
@@ -276,7 +306,7 @@ function multiply(amount, quantity) {
 
 function transitionValues(body, execute) {
   const schema = {
-    tenantId: v.id, startsOn: b.date, termEndsOn: b.date, reason,
+    tenantId: v.id, startsOn: b.date, termEndsOn: b.date, reason, prepaidUntil: b.date, prepaidReference,
     deviceIds: (value) => {
       if (value == null) return null;
       if (!Array.isArray(value) || !value.length || value.length > MAX_TRANSITION) fail(400, `Select between 1 and ${MAX_TRANSITION} devices.`);
@@ -287,10 +317,13 @@ function transitionValues(body, execute) {
   return v.fields(body, schema, ["tenantId", "startsOn", "reason", ...(execute ? ["idempotencyKey", "fingerprint"] : [])]);
 }
 
-async function billingTerms(client, tenantId, startsOn) {
+async function billingTerms(client, tenantId, startsOn, prepaidUntil) {
   const { rows: [plan] } = await client.query(`SELECT id,status,next_bill_on::text,anchor_on::text FROM billing_subscriptions
     WHERE tenant_id=$1 AND status IN ('trialing','active','past_due','suspended') ORDER BY id DESC LIMIT 1`, [tenantId]);
-  if (!plan) return { warning: "This customer has no current SNA billing plan. No invoice will include these subscriptions until one exists." };
+  if (!plan) {
+    return { warning: "This customer has no current SNA billing plan. No invoice will include these subscriptions until one exists.",
+      ...(prepaidUntil ? { nextEligibleBillingDate: addDays(prepaidUntil, 1) } : {}) };
+  }
   let terms;
   try {
     terms = await require("./billing-subscriptions.service").termsFor(client, plan.id, startsOn > plan.next_bill_on ? startsOn : plan.next_bill_on);
@@ -305,11 +338,23 @@ async function billingTerms(client, tenantId, startsOn) {
     periodStart = periodEnd;
     periodEnd = b.renewalDate(periodStart, plan.anchor_on, terms.interval_months);
   }
+  const firstAffectedPeriod = { start: periodStart, end: periodEnd };
+  // With prepaid coverage, the first period these subscriptions are charged for is the first that starts after it.
+  let billable = firstAffectedPeriod;
+  if (prepaidUntil) {
+    for (let guard = 0; periodStart <= prepaidUntil && guard < 400; guard += 1) {
+      periodStart = periodEnd;
+      periodEnd = b.renewalDate(periodStart, plan.anchor_on, terms.interval_months);
+    }
+    billable = { start: periodStart, end: periodEnd };
+  }
   return {
     billingSubscriptionId: plan.id, billingStatus: plan.status, planName: terms.plan_name, currency: terms.currency,
     intervalMonths: terms.interval_months, includedDevices: terms.included_devices,
     basePrice: String(terms.effective_base), excessPrice: String(terms.effective_excess),
-    firstAffectedPeriod: { start: periodStart, end: periodEnd }
+    firstAffectedPeriod, firstBillablePeriod: billable, nextEligibleBillingDate: billable.start,
+    // Days after the prepaid coverage that fall in a period that is not charged (no proration is approved).
+    ...(prepaidUntil ? { uncoveredDaysNotCharged: Math.max(0, Math.round((Date.parse(billable.start) - Date.parse(prepaidUntil)) / 86400000) - 1) } : {})
   };
 }
 
@@ -322,6 +367,10 @@ async function plan(client, values, lock) {
   if (values.startsOn < today) fail(400, "A transition cannot start before today. Nothing is billed retrospectively.");
   if (values.startsOn > addDays(today, 366)) fail(400, "A transition can start at most 366 days ahead.");
   if (values.termEndsOn && values.termEndsOn < values.startsOn) fail(400, "The service term must end on or after the start date.");
+  const prepaid = prepaidValues(values, values.startsOn, null);
+  if (prepaid.prepaidUntil && values.termEndsOn && prepaid.prepaidUntil > values.termEndsOn) {
+    fail(400, "The prepaid coverage cannot extend beyond the service term.");
+  }
   const requested = values.deviceIds;
   const { rows } = await client.query(`${deviceQuery}
     WHERE ${requested ? "d.id=ANY($1::bigint[])" : "d.tenant_id=$1 AND d.lifecycle_status='installed'"}
@@ -348,19 +397,25 @@ async function plan(client, values, lock) {
   const nextDay = addDays(values.startsOn, 1);
   const { rows: [{ count }] } = await client.query(`SELECT count(*)::int AS count FROM tracking_subscriptions
     WHERE tenant_id=$1 AND ${BILLABLE}`, [tenant.id, values.startsOn, nextDay]);
-  const billing = await billingTerms(client, tenant.id, values.startsOn);
+  const billing = await billingTerms(client, tenant.id, values.startsOn, prepaid.prepaidUntil);
   const impact = { activeBefore: count, activeAfter: count + eligible.length };
   if (billing.includedDevices != null) {
     impact.excessBefore = Math.max(0, count - billing.includedDevices);
     impact.excessAfter = Math.max(0, impact.activeAfter - billing.includedDevices);
     impact.perPeriodDelta = multiply(billing.excessPrice, impact.excessAfter - impact.excessBefore);
+    // Prepaid service adds nothing to the first affected period unless that period already starts after it.
+    if (prepaid.prepaidUntil) {
+      impact.firstPeriodDelta = billing.firstBillablePeriod.start !== billing.firstAffectedPeriod.start
+        ? multiply(billing.excessPrice, 0) : impact.perPeriodDelta;
+    }
   }
   const fingerprint = crypto.createHash("sha256").update(JSON.stringify({
     tenantId: String(tenant.id), startsOn: values.startsOn, termEndsOn: values.termEndsOn ?? null,
-    devices: eligible.map((row) => [row.deviceId, row.vehicleId]), reason: values.reason
+    devices: eligible.map((row) => [row.deviceId, row.vehicleId]), reason: values.reason,
+    ...(prepaid.prepaidUntil ? { prepaid: [prepaid.prepaidUntil, prepaid.prepaidReference] } : {})
   })).digest("hex");
   return { tenant: { id: String(tenant.id), name: tenant.name, customerType: tenant.customer_type }, startsOn: values.startsOn,
-    termEndsOn: values.termEndsOn ?? null, today, eligible, rejected, billing, impact, fingerprint };
+    termEndsOn: values.termEndsOn ?? null, ...prepaid, today, eligible, rejected, billing, impact, fingerprint };
 }
 
 async function transitionPreview(body) {
@@ -379,10 +434,10 @@ async function transitionResult(client, transition) {
   const { rows } = await client.query(`SELECT e.subscription_id,e.to_device_id,e.to_vehicle_id FROM tracking_subscription_events e
     WHERE e.transition_id=$1 AND e.action='activated' ORDER BY e.to_device_id`, [transition.id]);
   return { transitionId: String(transition.id), tenantId: String(transition.tenant_id), startsOn: transition.starts_on,
-    termEndsOn: transition.term_ends_on, fingerprint: transition.fingerprint, deviceCount: transition.device_count,
+    termEndsOn: transition.term_ends_on, prepaidUntil: transition.prepaid_until, fingerprint: transition.fingerprint, deviceCount: transition.device_count,
     created: rows.map((row) => ({ subscriptionId: String(row.subscription_id), deviceId: String(row.to_device_id), vehicleId: String(row.to_vehicle_id) })) };
 }
-const transitionColumns = "id,tenant_id,fingerprint,device_count,starts_on::text,term_ends_on::text,reason";
+const transitionColumns = "id,tenant_id,fingerprint,device_count,starts_on::text,term_ends_on::text,reason,prepaid_until::text,prepaid_reference";
 
 async function transitionExecute(body, admin) {
   if (isReseller(admin)) fail(403, "Only SNA can run a subscription transition.");
@@ -394,7 +449,8 @@ async function transitionExecute(body, admin) {
         WHERE platform_admin_id=$1 AND idempotency_key=$2`, [admin, values.idempotencyKey]);
       if (previous) {
         const same = previous.fingerprint === values.fingerprint && String(previous.tenant_id) === String(values.tenantId) &&
-          previous.starts_on === values.startsOn && previous.term_ends_on === (values.termEndsOn ?? null) && previous.reason === values.reason;
+          previous.starts_on === values.startsOn && previous.term_ends_on === (values.termEndsOn ?? null) && previous.reason === values.reason &&
+          previous.prepaid_until === (values.prepaidUntil ?? null) && previous.prepaid_reference === (values.prepaidReference ?? null);
         if (!same) {
           fail(409, "This request key was already used for a different transition.");
         }
@@ -405,17 +461,22 @@ async function transitionExecute(body, admin) {
       if (!preview.eligible.length) fail(409, "No eligible devices to transition.");
       if (values.deviceIds && preview.rejected.length) fail(409, "Some selected devices are no longer eligible. Preview the transition again.");
       const { rows: [transition] } = await client.query(`INSERT INTO tracking_subscription_transitions
-          (tenant_id,platform_admin_id,idempotency_key,fingerprint,starts_on,term_ends_on,device_count,reason)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${transitionColumns}`,
-      [values.tenantId, admin, values.idempotencyKey, preview.fingerprint, preview.startsOn, preview.termEndsOn, preview.eligible.length, values.reason]);
+          (tenant_id,platform_admin_id,idempotency_key,fingerprint,starts_on,term_ends_on,device_count,reason,prepaid_until,prepaid_reference)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${transitionColumns}`,
+      [values.tenantId, admin, values.idempotencyKey, preview.fingerprint, preview.startsOn, preview.termEndsOn, preview.eligible.length, values.reason,
+        preview.prepaidUntil, preview.prepaidReference]);
+      const prepaid = { prepaidUntil: preview.prepaidUntil, prepaidReference: preview.prepaidReference };
       for (const device of preview.eligible) {
-        const { rows: [sub] } = await client.query(`INSERT INTO tracking_subscriptions(tenant_id,device_id,vehicle_id,status,starts_on,term_ends_on)
-          VALUES($1,$2,$3,'active',$4,$5) RETURNING id,tenant_id`, [values.tenantId, device.deviceId, device.vehicleId, preview.startsOn, preview.termEndsOn]);
+        const { rows: [sub] } = await client.query(`INSERT INTO tracking_subscriptions(tenant_id,device_id,vehicle_id,status,starts_on,term_ends_on,
+            prepaid_until,prepaid_reference)
+          VALUES($1,$2,$3,'active',$4,$5,$6,$7) RETURNING id,tenant_id`,
+        [values.tenantId, device.deviceId, device.vehicleId, preview.startsOn, preview.termEndsOn, prepaid.prepaidUntil, prepaid.prepaidReference]);
         await record(client, sub, "activated", preview.startsOn, values.reason, admin,
-          { toDevice: device.deviceId, toVehicle: device.vehicleId, termEndsOn: preview.termEndsOn, transitionId: transition.id });
+          { toDevice: device.deviceId, toVehicle: device.vehicleId, termEndsOn: preview.termEndsOn, transitionId: transition.id, ...prepaid });
       }
       await audit(client, admin, values.tenantId, "tracking", transition.id, "tracking_transition_executed",
-        { startsOn: preview.startsOn, termEndsOn: preview.termEndsOn, deviceCount: preview.eligible.length, impact: preview.impact });
+        { startsOn: preview.startsOn, termEndsOn: preview.termEndsOn, deviceCount: preview.eligible.length, impact: preview.impact,
+          ...(prepaid.prepaidUntil ? { ...prepaid, nextEligibleBillingDate: preview.billing.nextEligibleBillingDate } : {}) });
       return { ...(await transitionResult(client, transition)), impact: preview.impact, billing: preview.billing, replayed: false };
     });
   } catch (error) {
@@ -427,7 +488,7 @@ async function transitionExecute(body, admin) {
 async function transitions(query) {
   const paging = v.queryPage(query, ["tenantId"]);
   const { rows } = await pool.query(`SELECT x.id,x.tenant_id,t.name AS tenant_name,x.platform_admin_id,x.starts_on::text,
-      x.term_ends_on::text,x.device_count,x.reason,x.created_at
+      x.term_ends_on::text,x.device_count,x.reason,x.created_at,x.prepaid_until::text,x.prepaid_reference
     FROM tracking_subscription_transitions x JOIN tenants t ON t.id=x.tenant_id
     WHERE ($1::bigint IS NULL OR x.tenant_id=$1) ORDER BY x.id DESC LIMIT $2 OFFSET $3`,
   [v.optionalId(query.tenantId), paging.limit + 1, paging.offset]);

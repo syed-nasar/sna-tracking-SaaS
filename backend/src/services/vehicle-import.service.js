@@ -12,6 +12,7 @@ const R = require("./resellers");
 const traccar = require("./traccar.service");
 const vehicleRepository = require("../repositories/vehicle.repository");
 const { scopedLatestPositions } = require("./vehicle-telemetry");
+const formats = require("./import-formats");
 
 class ImportError extends Error { constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; } }
 const fail = (status, message, extra) => { throw new ImportError(status, message, extra); };
@@ -23,13 +24,13 @@ const COLUMNS = [
   { key: "model", header: "model", max: 100, label: "Model" },
   { key: "gpsIdentifier", header: "gps_identifier", max: 100, label: "GPS identifier" },
 ];
-const LIMITS = Object.freeze({ maxRows: 500, maxBytes: 256 * 1024 });
+const LIMITS = Object.freeze({ maxRows: 500, maxBytes: 256 * 1024, maxXlsxBytes: formats.LIMITS.xlsxBytes });
 const TEMPLATE = `${COLUMNS.map(column => column.header).join(",")}\r\n`;
 const id = value => /^[1-9]\d{0,18}$/.test(String(value ?? "")) && BigInt(value) <= 9223372036854775807n ? String(value) : null;
 const fold = value => value.toLowerCase();
 
 // RFC 4180 CSV: quoted fields, doubled quotes, CRLF or LF. No formulas are evaluated; values are text.
-function parseCsv(text) {
+function csvRecords(text) {
   if (typeof text !== "string" || !text.trim()) fail(400, "Provide the CSV content.");
   if (Buffer.byteLength(text, "utf8") > LIMITS.maxBytes) fail(413, "The file is larger than 256 KB. Split it into smaller imports.");
   const source = text.replace(/^\uFEFF/, "");
@@ -55,6 +56,33 @@ function parseCsv(text) {
   }
   if (quoted) fail(400, "A quoted value is not closed.");
   if (field !== "" || record.length) { record.push(field); records.push(record); }
+  return records;
+}
+
+// WC-10: an Excel workbook (.xlsx, first worksheet, base64) read by the shared bounded C6 reader. Formulas
+// contribute only their cached value; macro-enabled, encrypted and oversized workbooks are refused.
+function xlsxRecords(base64) {
+  try {
+    return formats.parseXlsxRecords(base64, 10 * (LIMITS.maxRows + 1)).map(fields => fields.map(value => String(value ?? "")));
+  } catch (error) {
+    if (error instanceof formats.FormatError) fail(error.status, error.message);
+    throw error;
+  }
+}
+
+function parseCsv(text) {
+  return rowsFrom(csvRecords(text));
+}
+
+// One request carries exactly one file: csv (text) or xlsx (base64). Both produce the same rows, so the
+// preview fingerprint does not depend on the format.
+function parseInput(body) {
+  const given = ["csv", "xlsx"].filter(key => body[key] !== undefined);
+  if (given.length !== 1) fail(400, "Provide one CSV or Excel (.xlsx) file.");
+  return given[0] === "csv" ? parseCsv(body.csv) : rowsFrom(xlsxRecords(body.xlsx));
+}
+
+function rowsFrom(records) {
   // Row numbers are record positions with the header as row 1, as a spreadsheet shows them; blank rows are
   // skipped but keep their numbers.
   const lines = records.map((fields, index) => ({ fields, rowNumber: index + 1 })).filter(({ fields }) => fields.some(value => value.trim() !== ""));
@@ -136,11 +164,11 @@ const report = ({ rows, problems, capacity }) => ({
   capacity: { authorized: capacity.authorized, utilized: capacity.utilized, available: capacity.available },
 });
 
-async function preview(actor, tenantIdValue, csv) {
+async function preview(actor, tenantIdValue, input) {
   const tenantId = id(tenantIdValue);
   if (!tenantId) fail(400, "Choose a customer.");
   const tenant = await scope(pool, actor, tenantId);
-  const rows = parseCsv(csv);
+  const rows = typeof input === "object" && input !== null ? parseInput(input) : parseCsv(input);
   const result = report(await validate(pool, tenantId, rows));
   return { customer: { id: String(tenant.id), name: tenant.name }, fingerprint: fingerprint(tenantId, rows),
     canImport: !result.problems.length && result.summary.errors === 0, ...result };
@@ -158,13 +186,13 @@ async function storedReport(db, batch, replayed) {
 }
 
 async function execute(actor, body) {
-  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["tenantId", "csv", "idempotencyKey", "fingerprint"].includes(key))) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["tenantId", "csv", "xlsx", "idempotencyKey", "fingerprint"].includes(key))) {
     fail(400, "Invalid import request.");
   }
   const tenantId = id(body.tenantId);
   if (!tenantId) fail(400, "Choose a customer.");
   if (typeof body.idempotencyKey !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(body.idempotencyKey)) fail(400, "Invalid idempotency key.");
-  const rows = parseCsv(body.csv);
+  const rows = parseInput(body);
   const print = fingerprint(tenantId, rows);
   // The operator confirms the content they previewed; anything else is refused before any write.
   if (body.fingerprint !== undefined && body.fingerprint !== print) fail(409, "The file changed after the preview. Preview it again.");
@@ -260,4 +288,4 @@ async function list(actor, tenantIdValue) {
     createdAt: row.created_at, importedBy: row.by_platform ? "platform" : "reseller" }));
 }
 
-module.exports = { ImportError, COLUMNS, LIMITS, TEMPLATE, parseCsv, preview, execute, status, list };
+module.exports = { ImportError, COLUMNS, LIMITS, TEMPLATE, parseCsv, parseInput, preview, execute, status, list };

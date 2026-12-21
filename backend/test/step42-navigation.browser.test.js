@@ -487,6 +487,20 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       {key:"drivers",label:"Drivers",scope:"tenant",dependsOn:[],businessOnly:true,columns:[{name:"full_name",required:true}]}]},
     jobs:[{id:"91",entity:"sim_assignments",label:"SIM to GPS associations",customer:null,format:"xlsx",fileName:"pairs.xlsx",status:"completed_with_errors",
       total:2,succeeded:1,failed:1,runs:1,createdAt:"2026-12-20T10:00:00Z",importedBy:"platform"}]}));
+  // WC-10 (MIG-04): combined rollout view; vehicle imports are all-or-nothing, SIM pairs are partly imported.
+  app.get("/api/platform/imports/jobs/rollout",(req,res)=>{batchC.rolloutRequests=(batchC.rolloutRequests??[]).concat(req.query.tenantId??"all");res.json({
+    scope:{tenantId:req.query.tenantId??null,reseller:false},order:["customers","sims","gps_devices","sim_assignments","vehicles","drivers"],
+    summary:{stages:6,started:3,complete:2,partial:1,failedStages:0,rows:7,succeeded:6,failed:1,pending:0,retryableJobs:1,percentComplete:85},
+    stages:[
+      {entity:"customers",label:"Customers",order:1,dependsOn:[],scope:"platform",jobs:0,total:0,succeeded:0,failed:0,pending:0,retryable:0,state:"not_started",recentErrors:[]},
+      {entity:"sims",label:"SIM cards",order:2,dependsOn:[],scope:"platform",jobs:1,total:2,succeeded:2,failed:0,pending:0,retryable:0,state:"complete",recentErrors:[]},
+      {entity:"gps_devices",label:"GPS devices",order:3,dependsOn:[],scope:"platform",jobs:0,total:0,succeeded:0,failed:0,pending:0,retryable:0,state:"not_started",recentErrors:[]},
+      {entity:"sim_assignments",label:"SIM to GPS associations",order:4,dependsOn:["sims","gps_devices"],scope:"platform",jobs:1,total:2,succeeded:1,failed:1,pending:0,retryable:1,
+        state:"partial",recentErrors:[{jobId:"91",rowNumber:3,attempts:1,error:"The SIM lifecycle does not permit this assignment.",customer:null}]},
+      {entity:"vehicles",label:"Vehicles (with optional trackers)",order:5,dependsOn:["customers","gps_devices"],scope:"customer",jobs:1,total:3,succeeded:3,failed:0,pending:0,
+        retryable:0,trackersInstalled:2,connectivity:"Tracker connection and valid-fix states depend on the GPS provider; see each vehicle import's status.",state:"complete",recentErrors:[]},
+      {entity:"drivers",label:"Drivers",order:6,dependsOn:[],scope:"customer",jobs:0,total:0,succeeded:0,failed:0,pending:0,retryable:0,state:"not_started",recentErrors:[]}],
+    history:[{kind:"job",id:"91",entity:"sim_assignments",label:"SIM to GPS associations",action:"created",succeeded:1,failed:1,createdAt:"2026-12-20T10:00:00Z",by:"platform",customer:null}]});});
   app.get("/api/platform/imports/jobs/91",(_req,res)=>res.json(importReport("completed_with_errors",1)));
   app.post("/api/platform/imports/jobs/91/retry",(req,res)=>{batchC.importRetries.push(req.headers.authorization);res.json(importReport("completed",0));});
   if (process.env.SNA_BATCH_C) {
@@ -1628,14 +1642,22 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.equal(await ev(button("Edit Vehicle")+"!==undefined"),true);
 
       // C6: Data Import shows the dependency order, history and a report whose failed rows can be retried.
+      // WC-10 (MIG-04): the order is now the combined rollout view with per-stage states and failed rows.
       await go("/platform/imports");
-      await wait("data import page",has("Data Import")+" && "+has("Recommended order")+" && "+has("Vehicles (customer page)")+" && "+has("pairs.xlsx"));
+      await wait("data import page",has("Data Import")+" && "+has("Migration Rollout")+" && "+has("Vehicles (with optional trackers)")+" && "+has("pairs.xlsx"));
+      await wait("rollout stages",`document.querySelector('[data-rollout-stage="sim_assignments"]')?.dataset.rolloutState==="partial"`
+        +` && document.querySelector('[data-rollout-stage="vehicles"]')?.innerText.includes("depend on the GPS provider")`+" && "+has("85%"));
       await ev(`document.querySelector('button[aria-label="Open import report 91"]').click()`);
       await wait("import report",has("Import Report: SIM to GPS associations")+" && "+has("The SIM lifecycle does not permit this assignment."));
       await ev(button("Retry Failed Rows")+".click()");
       await wait("import retried",has("All rows are now imported.")+" && "+has("Record 302 after 2 attempts"));
       assert.equal(batchC.importRetries.length,1);
       assert.match(batchC.importRetries[0]??"",/^Bearer /);
+      // The rollout view links a failed row to its import report.
+      await go("/platform/imports");
+      await wait("rollout reloaded",`!!document.querySelector('button[aria-label="Open import report 91 for row 3"]')`);
+      await ev(`document.querySelector('button[aria-label="Open import report 91 for row 3"]').click()`);
+      await wait("rollout opens report",has("Import Report: SIM to GPS associations")+" && "+has("Retry Failed Rows"));
       for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
         await viewport(width,height); await setTheme(theme); await wait("data import fits "+width,fits(width)); await shot(`data-import-${theme}-${width}`);
       }
@@ -1658,6 +1680,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       // Batch C C1: the bulk transition starts from an explicit customer, date and reason; nothing is previewed or changed before that.
       await wait("transition panel",has("Transition Installed Trackers")+" && "+`!!document.querySelector('form[aria-label="Preview subscription transition"] input[name="startsOn"][min]')`);
       assert.equal(await ev(`[...document.querySelectorAll('form[aria-label="Preview subscription transition"] button')].find(b=>b.textContent.includes('Preview Transition')).disabled`),true);
+      // WC-10 (WC-D09): an existing prepaid period is recorded with its paid-through date and receipt reference.
+      assert.equal(await ev(`!!document.querySelector('form[aria-label="Preview subscription transition"] input[name="prepaidUntil"][type="date"][min]')`
+        +` && !!document.querySelector('form[aria-label="Preview subscription transition"] input[name="prepaidReference"][maxlength="200"]')`),true);
       for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
         await viewport(width,height); await setTheme(theme); await wait("tracking fits "+width,fits(width)); await shot(`billing-tracking-${theme}-${width}`);
       }

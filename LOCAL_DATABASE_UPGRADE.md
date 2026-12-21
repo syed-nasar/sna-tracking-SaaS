@@ -290,3 +290,29 @@ Evidence: `Development-Workspace\verification-evidence\office-rehearsal-039-2026
 The first rehearsal invocation did not write its backup file and stopped before restoring; nothing was applied. The backup was then taken directly and the rehearsal rerun against it.
 
 Rollback: restore the backup above. Never apply this procedure to AWS.
+
+## Migration 040 (WEB-CLOSURE-01, WC-10)
+
+`040_prepaid_entitlements.sql` is additive. It adds nullable `prepaid_until` and `prepaid_reference` columns to `tracking_subscriptions` and `tracking_subscription_transitions`, and `prepaid_until` to `tracking_subscription_events`. A CHECK constraint requires both values or neither, and coverage that ends on or after the service start. It creates no subscription, changes no invoice and leaves existing rows NULL. With NULL, billing is exactly as before.
+
+1. Verify the target as in step 1 above. On a consistent schema through 039, confirm that `tracking_subscriptions.prepaid_until` is absent.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above, and rehearse on a restored copy.
+3. Apply the file as written. It has its own `BEGIN` and `COMMIT`, so do not add `-1`.
+4. Run `npm run db:check`.
+
+Rollback: restore the backup. The columns can be dropped only if no prepaid entitlement has been recorded.
+
+## Office application of 040 on 21 December 2026
+
+Evidence: `Development-Workspace\verification-evidence\office-rehearsal-040-20261221-162335.txt` and `office-apply-040-20261221-162335.txt`.
+
+| Step | Result |
+|---|---|
+| Identity check | `sna_fleet:5433`, 82 tables, 039 present, prepaid column absent, 0 tracking subscriptions |
+| Backup | `sna_fleet_before_040_20261221-162335.backup`, 385,871 bytes, SHA-256 `F53E897A…1FE8C32D`, 764 entries, 82 table-data entries |
+| Restore verification | 82 tables, 0 count differences |
+| Rehearsal | 040 applied; pre-existing tables changed 0; billing 0/0/0; preflight passes; scratch cluster removed |
+| Application | Exit 0; 82 tables; 5 new columns; 0 subscriptions; 0 invoices; preflight passes |
+| Running backend | Health 200; `GET /api/platform/imports/jobs/rollout` returns 401 without a session |
+
+Never apply this procedure to AWS.

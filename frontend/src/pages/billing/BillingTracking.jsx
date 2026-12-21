@@ -36,7 +36,9 @@ function TrackingDetails({ id, onChanged }) {
         ["GPS device", `${sub.device_name || sub.device_identifier} (${title(sub.device_lifecycle)})`],
         ["Vehicle", sub.vehicle_name ? `${sub.vehicle_name}${sub.vehicle_archived ? " (archived, still billed until cancelled)" : ""}` : "—"],
         ["Service start (PKT)", sub.starts_on], ["Service end (PKT)", sub.ends_on],
-        ["Service term ends (PKT)", sub.term_ends_on ?? "Open-ended"]]} />
+        ["Service term ends (PKT)", sub.term_ends_on ?? "Open-ended"],
+        ["Prepaid service (PKT)", sub.prepaid_until ? `Covered to ${sub.prepaid_until}; billed only from the first period after it` : "None"],
+        ...(sub.prepaid_reference ? [["Prepaid reference", sub.prepaid_reference]] : [])]} />
       {actions.length > 0 && <div className="flex flex-wrap gap-2">{actions.map(([key, label]) =>
         <Button key={key} type="button" disabled={write.busy} onClick={() => setForm(key)}>{label}</Button>)}</div>}
       {form && <form className="space-y-3 border-t border-line pt-4" onSubmit={event => {
@@ -65,7 +67,7 @@ function TrackingDetails({ id, onChanged }) {
       <h3 className="font-semibold">Service history</h3>
       <ul className="divide-y divide-line text-sm">{(sub.events ?? []).map(event => <li key={event.id} className="break-words py-2">
         <span className="font-medium">{EVENT_LABEL[event.action] ?? title(event.action)}</span> · {event.effective_on}
-        {event.term_ends_on && <> · term to {event.term_ends_on}</>}{event.actor_kind === "reseller" && <> · by reseller</>}
+        {event.term_ends_on && <> · term to {event.term_ends_on}</>}{event.prepaid_until && <> · prepaid to {event.prepaid_until}</>}{event.actor_kind === "reseller" && <> · by reseller</>}
         <span className="block text-muted">{event.reason}</span></li>)}</ul>
       <History resource="tracking" id={sub.id} revision={revision} />
     </>}
@@ -102,6 +104,8 @@ export default function BillingTracking({ initialTenant }) {
           name="deviceId" label="Installed GPS device without a subscription" required />}
         <Input name="startsOn" label="Service start date (PKT)" type="date" value={businessDay()} max={businessDay()} required />
         <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" min={businessDay()} />
+        <Input name="prepaidUntil" label="Already paid through (PKT, optional)" type="date" min={businessDay()} />
+        <Input name="prepaidReference" label="Prepaid receipt or approval reference (with a paid-through date)" maxLength={200} />
         <Input name="reason" label="Reason or order reference" required minLength={3} maxLength={500} />
         <div className="flex flex-wrap gap-2"><Button primary disabled={write.busy || !tenant}>Activate</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>
@@ -111,7 +115,7 @@ export default function BillingTracking({ initialTenant }) {
         {result.data?.data?.map(row => <li key={row.id} className="py-2">
           <button type="button" className="w-full break-words text-left font-semibold hover:text-accent" onClick={() => { setSelected(row.id); setCreating(false); }}>
             {row.tenant_name} · {row.vehicle_name ?? "No vehicle"}</button>
-          <p className="text-sm text-muted">{row.device_name || row.device_identifier} · <StatusBadge tone={TONE[serviceStatus(row)]}>{title(serviceStatus(row))}</StatusBadge> · from {row.starts_on}{row.term_ends_on ? ` to ${row.term_ends_on}` : ""}</p>
+          <p className="text-sm text-muted">{row.device_name || row.device_identifier} · <StatusBadge tone={TONE[serviceStatus(row)]}>{title(serviceStatus(row))}</StatusBadge> · from {row.starts_on}{row.term_ends_on ? ` to ${row.term_ends_on}` : ""}{row.prepaid_until ? ` · prepaid to ${row.prepaid_until}` : ""}</p>
         </li>)}
       </ul>
       <Pagination result={result.data} offset={query.offset} onChange={offset => setQuery({ ...query, offset })}

@@ -21,16 +21,24 @@ function TransitionPreview({ preview, excluded, toggle }) {
     <DataList values={[
       ["Service start (PKT)", data.startsOn],
       ["Service term ends (PKT)", data.termEndsOn ?? "Open-ended"],
+      ["Prepaid service (PKT)", data.prepaidUntil ? `Paid through ${data.prepaidUntil} (${data.prepaidReference})` : "None"],
+      ...(data.prepaidUntil ? [["Next eligible billing date (PKT)", billing.nextEligibleBillingDate ?? "—"]] : []),
       ["Active subscriptions on the start date", `${data.impact.activeBefore} → ${data.impact.activeAfter}`],
       ...(billing.warning ? [] : [
         ["Billing plan", `${billing.planName} (${billing.includedDevices} device${billing.includedDevices === 1 ? "" : "s"} included)`],
         ["Additional devices billed", `${data.impact.excessBefore} → ${data.impact.excessAfter} at ${money(billing.excessPrice, billing.currency)} each`],
         ["Change per billing period", money(data.impact.perPeriodDelta, billing.currency)],
         ["First affected period", `${billing.firstAffectedPeriod.start} to ${billing.firstAffectedPeriod.end}`],
+        ...(data.prepaidUntil ? [
+          ["Change in the first affected period", money(data.impact.firstPeriodDelta, billing.currency)],
+          ["First billed period", `${billing.firstBillablePeriod.start} to ${billing.firstBillablePeriod.end}`],
+          ["Days after prepaid cover not charged", String(billing.uncoveredDaysNotCharged ?? 0)],
+        ] : []),
       ]),
     ]} />
     {billing.warning && <p role="note" className="text-sm text-caution">{billing.warning}</p>}
-    <p className="text-sm text-muted">Invoices already issued are not changed. Billing follows the plan configured for this customer.</p>
+    <p className="text-sm text-muted">Invoices already issued are not changed. Billing follows the plan configured for this customer.
+      {data.prepaidUntil ? " Prepaid service is never charged again: these subscriptions are billed only from the first billing period that starts after the paid-through date. Proration is not an approved policy, so a period that overlaps the prepaid cover is not charged." : ""}</p>
     {data.eligible.length === 0 ? <p className="text-sm">No installed trackers without a subscription were found.</p> :
       <fieldset className="space-y-2">
         <legend className="font-medium">Eligible trackers ({data.eligible.length - excluded.size} selected)</legend>
@@ -81,11 +89,14 @@ export default function BillingTrackingTransition({ onDone }) {
       event.preventDefault();
       const values = dataFrom(event);
       void runPreview({ tenantId: values.tenantId, startsOn: values.startsOn, reason: values.reason,
-        ...(values.termEndsOn ? { termEndsOn: values.termEndsOn } : {}) });
+        ...(values.termEndsOn ? { termEndsOn: values.termEndsOn } : {}),
+        ...(values.prepaidUntil || values.prepaidReference ? { prepaidUntil: values.prepaidUntil || undefined, prepaidReference: values.prepaidReference || undefined } : {}) });
     }}>
       <TenantLookup required activeOnly onChange={value => { setTenant(value); setPreview(null); setResult(null); }} />
       <Input name="startsOn" label="Service start date (PKT, today or later)" type="date" value={businessDay()} min={businessDay()} required />
       <Input name="termEndsOn" label="Service term ends (PKT, optional)" type="date" min={businessDay()} />
+      <Input name="prepaidUntil" label="Already paid through (PKT, optional)" type="date" min={businessDay()} />
+      <Input name="prepaidReference" label="Prepaid receipt or approval reference (with a paid-through date)" maxLength={200} />
       <Input name="reason" label="Reason or commercial approval reference" required minLength={3} maxLength={500} />
       <div className="md:col-span-2"><Button disabled={write.busy || !tenant}>Preview Transition</Button></div>
     </form>
@@ -102,7 +113,7 @@ export default function BillingTrackingTransition({ onDone }) {
       {excluded.size > 0 && <p className="text-sm text-muted">You changed the selection. Preview it again before confirming.</p>}
     </>}
     {result && <p role="status" className="text-sm">
-      Transition #{result.transitionId}: {result.created.length} tracking subscription{result.created.length === 1 ? "" : "s"} from {result.startsOn}.
+      Transition #{result.transitionId}: {result.created.length} tracking subscription{result.created.length === 1 ? "" : "s"} from {result.startsOn}{result.prepaidUntil ? `, prepaid through ${result.prepaidUntil}` : ""}.
     </p>}
   </Panel>;
 }

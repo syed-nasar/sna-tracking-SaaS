@@ -13,9 +13,18 @@ const STATES = {
 const newKey = () => `import-${crypto.randomUUID().replaceAll("-", "")}`;
 const message = (error, fallback) => error.response?.data?.message || fallback;
 const validPreview = data => data && Array.isArray(data.rows) && data.summary && typeof data.fingerprint === "string";
+const XLSX_LIMIT = 512 * 1024;
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
 
 export default function VehicleImport({ client, base, customerId, active = true, className = "" }) {
   const [csv, setCsv] = useState("");
+  // WC-10: an Excel workbook (.xlsx) is sent as base64 instead of CSV text; one file at a time.
+  const [xlsx, setXlsx] = useState(null);
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState(null);
   const [key, setKey] = useState(null);
@@ -47,13 +56,20 @@ export default function VehicleImport({ client, base, customerId, active = true,
   async function chooseFile(event) {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (file.size > 256 * 1024) { setNotice({ error: true, text: "The file is larger than 256 KB. Split it into smaller imports." }); return; }
-    setCsv(await file.text()); setFileName(file.name); setPreview(null); setResult(null);
+    const excel = /\.xlsx$/i.test(file.name);
+    if (!excel && !/\.csv$/i.test(file.name)) { setNotice({ error: true, text: "Choose a CSV file or an Excel workbook (.xlsx)." }); return; }
+    if (file.size > (excel ? XLSX_LIMIT : 256 * 1024)) {
+      setNotice({ error: true, text: `The file is larger than ${excel ? "512" : "256"} KB. Split it into smaller imports.` }); return;
+    }
+    setNotice(null);
+    if (excel) { setXlsx(toBase64(await file.arrayBuffer())); setCsv(""); }
+    else { setCsv(await file.text()); setXlsx(null); }
+    setFileName(file.name); setPreview(null); setResult(null);
   }
   async function runPreview() {
     setBusy(true); setNotice(null); setResult(null);
     try {
-      const { data } = await client.post(`${base}/vehicles/preview`, { tenantId: customerId, csv });
+      const { data } = await client.post(`${base}/vehicles/preview`, { tenantId: customerId, ...(xlsx ? { xlsx } : { csv }) });
       if (!validPreview(data)) throw new Error("shape");
       setPreview(data); setKey(newKey());
     } catch (error) { setPreview(null); setNotice({ error: true, text: message(error, "The file could not be checked.") }); }
@@ -62,8 +78,8 @@ export default function VehicleImport({ client, base, customerId, active = true,
   async function runImport() {
     setBusy(true); setNotice(null);
     try {
-      const { data } = await client.post(`${base}/vehicles`, { tenantId: customerId, csv, idempotencyKey: key, fingerprint: preview.fingerprint });
-      setResult(data); setPreview(null); setCsv(""); setFileName("");
+      const { data } = await client.post(`${base}/vehicles`, { tenantId: customerId, ...(xlsx ? { xlsx } : { csv }), idempotencyKey: key, fingerprint: preview.fingerprint });
+      setResult(data); setPreview(null); setCsv(""); setXlsx(null); setFileName("");
       setNotice({ text: `${formatCount(data.summary.created, "vehicle")} imported${data.summary.trackersInstalled ? `, ${data.summary.trackersInstalled} with trackers installed` : ""}.` });
       loadHistory();
     } catch (error) {
@@ -84,19 +100,22 @@ export default function VehicleImport({ client, base, customerId, active = true,
       <span className="grow" />
       <Button type="button" onClick={() => void template()}>Download Template</Button>
     </div>
-    <p className="text-sm text-muted">Import up to 500 vehicles from a CSV file. An optional GPS identifier installs a verified tracker already allocated to this customer. Preview first: nothing is saved until you import, and the import saves every row or none.</p>
+    <p className="text-sm text-muted">Import up to 500 vehicles from a CSV file or an Excel workbook (.xlsx, first worksheet). An optional GPS identifier installs a verified tracker already allocated to this customer. Preview first: nothing is saved until you import, and the import saves every row or none.</p>
     {!active && <StateNotice>Imports need an active customer.</StateNotice>}
     {active && <div className="grid min-w-0 grid-cols-1 gap-2">
-      <label className="grid gap-1 text-sm">CSV file
-        <input className="control w-full min-w-0" type="file" accept=".csv,text/csv" onChange={event => void chooseFile(event)} />
+      <label className="grid gap-1 text-sm">File (CSV or Excel .xlsx)
+        <input className="control w-full min-w-0" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={event => void chooseFile(event)} />
       </label>
       <label className="grid gap-1 text-sm">Or paste CSV
         <textarea className="control min-h-24 font-mono text-xs" value={csv} spellCheck={false}
+          disabled={Boolean(xlsx)} aria-describedby={xlsx ? "vehicle-import-xlsx-note" : undefined}
           onChange={event => { setCsv(event.target.value); setFileName(""); setPreview(null); }} />
       </label>
-      {fileName && <p className="text-xs text-muted">Loaded {fileName}</p>}
+      {fileName && <p className="text-xs text-muted" id={xlsx ? "vehicle-import-xlsx-note" : undefined}>Loaded {fileName}{xlsx ? " (Excel workbook; pasting is disabled until you clear it)" : ""}</p>}
+      {xlsx && <div><Button type="button" onClick={() => { setXlsx(null); setFileName(""); setPreview(null); }}>Clear Workbook</Button></div>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="primary" disabled={busy || !csv.trim()} onClick={() => void runPreview()}>Preview Import</Button>
+        <Button type="button" variant="primary" disabled={busy || (!xlsx && !csv.trim())} onClick={() => void runPreview()}>Preview Import</Button>
         {preview && <Button type="button" variant="primary" disabled={busy || !preview.canImport} onClick={() => void runImport()}>
           Import {preview.summary.total} {preview.summary.total === 1 ? "Vehicle" : "Vehicles"}</Button>}
       </div>

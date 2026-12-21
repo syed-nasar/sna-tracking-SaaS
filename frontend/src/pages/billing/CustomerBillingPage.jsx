@@ -55,6 +55,7 @@ export default function CustomerBillingPage() {
             {tracking.data?.data?.map(row => <li key={row.id} className="break-words py-2 text-sm">
               <span className="font-semibold">{row.vehicle_name ?? "No vehicle"}</span> · {row.device_name || row.device_identifier} · <StatusBadge tone={{ active:"positive",suspended:"caution",cancelled:"neutral" }[row.status]}>{title(row.status)}</StatusBadge>
               <span className="block text-muted">From {row.starts_on}{row.ends_on ? ` to ${row.ends_on}` : ""} (PKT)</span>
+              {row.prepaid_until && <span className="block text-muted">Already paid through {row.prepaid_until} (PKT): not billed again for that time</span>}
             </li>)}
           </ul>
           <Pagination result={tracking.data?.pagination ? tracking.data : null} offset={trackingOffset} onChange={setTrackingOffset} />

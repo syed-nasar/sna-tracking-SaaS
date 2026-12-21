@@ -30,10 +30,11 @@ function build(kind) {
   router.get("/vehicles", run(async (req, res) => res.json({ imports: await imports.list(actor(req), req.query.tenantId), limits: imports.LIMITS })));
   router.post("/vehicles/preview", limit(30), run(async (req, res) => {
     const body = req.body;
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(name => !["tenantId", "csv"].includes(name))) {
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(name => !["tenantId", "csv", "xlsx"].includes(name))) {
       return res.status(400).json({ message: "Invalid import request." });
     }
-    res.json(await imports.preview(actor(req), body.tenantId, body.csv));
+    // WC-10: CSV text or an Excel workbook (base64), exactly one.
+    res.json(await imports.preview(actor(req), body.tenantId, { csv: body.csv, xlsx: body.xlsx }));
   }));
   router.post("/vehicles", limit(10), run(async (req, res) => {
     const result = await imports.execute(actor(req), req.body);

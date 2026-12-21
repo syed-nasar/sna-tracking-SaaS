@@ -34,6 +34,8 @@ function build(kind) {
     res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="${entity}-import-template.csv"`);
     res.send(jobs.template(entity));
   }));
+  // MIG-04 (WC-10): combined rollout and status view across import types, in dependency order.
+  router.get("/rollout", run(async (req, res) => res.json(await jobs.rollout(actor(req), req.query))));
   router.post("/preview", limit(30), run(async (req, res) => res.json(await jobs.preview(actor(req), req.body))));
   // Dependency-ordered imports run several types in a row; executions are bounded at 20 per minute per operator.
   router.post("/", limit(20), run(async (req, res) => {

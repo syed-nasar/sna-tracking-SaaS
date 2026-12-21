@@ -877,4 +877,157 @@ test("Step 43 administration over HTTP and disposable PostgreSQL", {skip:process
     await request(root+"/preview","POST",{entity:"sims",format:"pdf",content:"x"},400);
     await request(root+"/preview","POST",{entity:"sims",format:"csv",content:"label\r\nX",extra:true},400);
   });
+
+  // WEB-CLOSURE-01 WC-10 (migration 040, decision WC-D09; MIG-01/MIG-04): prepaid entitlements in the conversion
+  // preview and billing, polygon geofence import, Excel vehicle import and the combined rollout view. Synthetic only.
+  await t.test("WC-10: prepaid protection, polygon import, Excel vehicle import and rollout view",async()=>{
+    const {workbook}=require("./fixtures/xlsx-fixture");
+    const service=require("../src/services/tracking-subscriptions.service");
+    const root="/platform/billing",tracking=root+"/tracking-subscriptions",transitions=tracking+"/transitions";
+    const dates=await one(`SELECT d::text AS day,(d+45)::text AS prepaid,(d+30)::text AS later,(d+2000)::text AS far,(d-1)::text AS yesterday
+      FROM (SELECT (now() AT TIME ZONE 'Asia/Karachi')::date AS d) x`);
+    const fleet=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Prepaid Fleet','prepaid-fleet','business') RETURNING id");
+    for(const n of [1,2,3]){
+      await one(`INSERT INTO gps_devices(traccar_device_id,unique_identifier,tenant_id,status,lifecycle_status) VALUES ($1,$2,$3,'assigned','installed') RETURNING id`,
+        [7600+n,"prepaid-"+n,fleet.id]);
+      await one("INSERT INTO vehicles(tenant_id,traccar_device_id,name,registration_number,gps_installed_at) VALUES ($1,$2,$3,$4,now()) RETURNING id",
+        [fleet.id,7600+n,"Prepaid "+n,"PRE-00"+n]);
+    }
+    const plan=await request(root+"/plans","POST",{code:"PREPAID-MONTHLY",name:"Prepaid Monthly",audience:"business"},201);
+    const version=await request(root+"/plans/"+plan.id+"/versions","POST",{
+      effectiveOn:dates.day,intervalMonths:1,currency:"PKR",basePrice:"0.00",excessPrice:"250.00",includedDevices:0},201);
+    const billingSub=await request(root+"/subscriptions","POST",{tenantId:fleet.id,startsOn:dates.day,planVersionId:version.id,renewalMode:"manual"},201);
+    await request(root+"/subscriptions/"+billingSub.id+"/status","PATCH",{action:"activate",reason:"Prepaid fixture"},200);
+    const base={tenantId:fleet.id,startsOn:dates.day,reason:"Owner approved conversion of prepaid customers"};
+    const prepaid={...base,prepaidUntil:dates.prepaid,prepaidReference:"Receipt PRE-2026-001"};
+    // Both or neither, never before the start, at most five years.
+    await request(transitions+"/preview","POST",{...base,prepaidUntil:dates.prepaid},400);
+    await request(transitions+"/preview","POST",{...base,prepaidReference:"Receipt only"},400);
+    await request(transitions+"/preview","POST",{...prepaid,prepaidReference:"ab"},400);
+    await request(transitions+"/preview","POST",{...prepaid,prepaidUntil:dates.yesterday},400);
+    await request(transitions+"/preview","POST",{...prepaid,prepaidUntil:dates.far},400);
+    await request(transitions+"/preview","POST",{...prepaid,termEndsOn:dates.later},400);
+    const plain=await request(transitions+"/preview","POST",base,200);
+    const preview=await request(transitions+"/preview","POST",prepaid,200);
+    assert.notEqual(preview.fingerprint,plain.fingerprint);
+    assert.deepEqual([preview.prepaidUntil,preview.prepaidReference,preview.eligible.length],[dates.prepaid,"Receipt PRE-2026-001",3]);
+    // Financial impact: the steady-state change is shown, the first affected period adds nothing, and billing
+    // starts with the first period that begins after the paid-through date.
+    assert.deepEqual([preview.impact.perPeriodDelta,preview.impact.firstPeriodDelta,plain.impact.firstPeriodDelta],["750.00","0.00",undefined]);
+    assert.equal(preview.billing.firstAffectedPeriod.start,dates.day);
+    assert.ok(preview.billing.firstBillablePeriod.start>dates.prepaid);
+    assert.equal(preview.billing.nextEligibleBillingDate,preview.billing.firstBillablePeriod.start);
+    const gap=Math.round((Date.parse(preview.billing.nextEligibleBillingDate)-Date.parse(dates.prepaid))/86400000)-1;
+    assert.equal(preview.billing.uncoveredDaysNotCharged,gap);
+    assert.equal((await one("SELECT count(*)::int AS n FROM tracking_subscriptions WHERE tenant_id=$1",[fleet.id])).n,0);
+    const key="wc10-prepaid-key-0001";
+    await request(transitions,"POST",{...prepaid,idempotencyKey:key,fingerprint:plain.fingerprint},409);
+    const done=await request(transitions,"POST",{...prepaid,idempotencyKey:key,fingerprint:preview.fingerprint},201);
+    assert.deepEqual([done.created.length,done.prepaidUntil],[3,dates.prepaid]);
+    // A retry returns the original; the same key with another entitlement is refused.
+    assert.equal((await request(transitions,"POST",{...prepaid,idempotencyKey:key,fingerprint:preview.fingerprint},200)).replayed,true);
+    await request(transitions,"POST",{...prepaid,prepaidReference:"Receipt PRE-2026-999",idempotencyKey:key,fingerprint:preview.fingerprint},409);
+    const stored=await one(`SELECT count(*) FILTER (WHERE prepaid_until=$2 AND prepaid_reference='Receipt PRE-2026-001')::int AS subs,
+      (SELECT count(*)::int FROM tracking_subscription_events WHERE tenant_id=$1 AND prepaid_until=$2) AS events,
+      (SELECT prepaid_until::text FROM tracking_subscription_transitions WHERE id=$3) AS transition
+      FROM tracking_subscriptions WHERE tenant_id=$1`,[fleet.id,dates.prepaid,done.transitionId]);
+    assert.deepEqual([stored.subs,stored.events,stored.transition],[3,3,dates.prepaid]);
+    const audited=await one("SELECT details FROM billing_events WHERE action='tracking_transition_executed' AND resource_id=$1",[done.transitionId]);
+    assert.equal(audited.details.prepaidUntil,dates.prepaid);
+    // Billing: nothing in the prepaid periods, every subscription from the first eligible period.
+    assert.equal((await service.billable(pool,fleet.id,dates.day,dates.later)).length,0);
+    assert.equal((await service.billable(pool,fleet.id,preview.billing.firstBillablePeriod.start,preview.billing.firstBillablePeriod.end)).length,3);
+    // Customers see their coverage; the internal reference stays with SNA.
+    const customerView=await service.list({},fleet.id);
+    assert.equal(customerView.data[0].prepaid_until,dates.prepaid);
+    assert.equal(Object.hasOwn(customerView.data[0],"prepaid_reference"),false);
+    assert.equal(Object.hasOwn(await service.detail(customerView.data[0].id,fleet.id),"prepaid_reference"),false);
+    assert.equal((await request(`${tracking}/${customerView.data[0].id}`,"GET",undefined,200)).prepaid_reference,"Receipt PRE-2026-001");
+    // Replacement keeps the entitlement on the same subscription; a reseller cannot record one.
+    await assert.rejects(service.activate({tenantId:fleet.id,deviceId:"1",startsOn:dates.day,reason:"Dealer",prepaidUntil:dates.prepaid,prepaidReference:"Dealer receipt"},
+      {id:resellerAdmin.id,resellerId:reseller.id,version:0}),{status:403});
+    await assert.rejects(pool.query("UPDATE tracking_subscriptions SET prepaid_reference=NULL WHERE tenant_id=$1",[fleet.id]),{code:"23514"});
+
+    // Polygon geofences alongside circles, validated per row.
+    const imports="/platform/imports/jobs";
+    const owner=await one("INSERT INTO tenants(name,slug,customer_type) VALUES ('Polygon Fleet','polygon-fleet','business') RETURNING id");
+    await one("INSERT INTO vehicles(tenant_id,name,registration_number) VALUES ($1,'Polygon van','POL-001') RETURNING id",[owner.id]);
+    const quote=value=>/[",]/.test(value)?`"${value.replaceAll('"','""')}"`:value;
+    const csv=rows=>rows.map(row=>row.map(quote).join(",")).join("\r\n");
+    const header=["name","shape","latitude","longitude","radius_m","polygon","vehicle_registrations"];
+    const fences=csv([header,
+      ["Yard","","","","","24.80,67.00; 24.80,67.10; 24.90,67.10; 24.80,67.00","POL-001"],
+      ["Line","polygon","","","","24.8,67.0;24.8,67.1;24.8,67.2",""],
+      ["Two","","","","","24.8,67.0;24.9,67.1",""],
+      ["Bad","","","","","24.8 north;24.9,67.1;25,67",""],
+      ["Bow","","","","","0,0;1,1;0,1;1,0",""],
+      ["Mixed","","24.8","67.0","300","24.8,67.0;24.9,67.1;25,67.2",""],
+      ["Empty","","","","","",""],
+      ["NoPolygon","polygon","","","","",""],
+      ["Circle","circle","24.86","67.01","250","",""]]);
+    const fencePreview=await request(imports+"/preview","POST",{entity:"geofences",tenantId:owner.id,format:"csv",content:fences},200);
+    const outcome=Object.fromEntries(fencePreview.rows.map(row=>[row.values.name,row.errors.join(" ")]));
+    assert.equal(outcome.Yard,"");
+    assert.equal(outcome.Circle,"");
+    assert.match(outcome.Line,/not a valid area/);
+    assert.match(outcome.Two,/at least 3 distinct points/);
+    assert.match(outcome.Bad,/invalid coordinate/);
+    assert.match(outcome.Bow,/not a valid area/);
+    assert.match(outcome.Mixed,/either a circle .* or a polygon, not both/);
+    assert.match(outcome.Empty,/Give a circle .* or a polygon/);
+    assert.match(outcome.NoPolygon,/polygon is required/);
+    const tooMany=Array.from({length:101},(_,i)=>`${(24+Math.sin(i/101*2*Math.PI)/10).toFixed(5)},${(67+Math.cos(i/101*2*Math.PI)/10).toFixed(5)}`).join(";");
+    assert.match((await request(imports+"/preview","POST",{entity:"geofences",tenantId:owner.id,format:"csv",content:csv([["name","polygon"],["Big",tooMany]])},200)).rows[0].errors[0],/more than 100 points/);
+    const goodFences=csv([header,["Yard","","","","","24.80,67.00; 24.80,67.10; 24.90,67.10; 24.80,67.00","POL-001"],["Circle","circle","24.86","67.01","250","",""]]);
+    const fenceJob=await request(imports,"POST",{entity:"geofences",tenantId:owner.id,format:"csv",content:goodFences,idempotencyKey:"wc10-fence-key-0001"},201);
+    assert.deepEqual([fenceJob.status,fenceJob.summary.succeeded],["completed",2]);
+    const yard=await one("SELECT geometry FROM alert_geofences WHERE tenant_id=$1 AND name='Yard'",[owner.id]);
+    assert.deepEqual(yard.geometry,{type:"polygon",vertices:[[24.8,67],[24.8,67.1],[24.9,67.1]]});
+    assert.equal((await one("SELECT count(*)::int AS n FROM alert_geofence_vehicles WHERE tenant_id=$1",[owner.id])).n,1);
+    // Duplicates against existing records and Excel input for polygons.
+    const book=workbook([["name","polygon"],["Yard","1,1;1,2;2,2"],["Excel area","24.7,67.0;24.7,67.2;24.75,67.1"]]);
+    const excel=await request(imports+"/preview","POST",{entity:"geofences",tenantId:owner.id,format:"xlsx",content:book},200);
+    assert.match(excel.rows[0].errors[0],/already exists/);
+    assert.deepEqual(excel.rows[1].errors,[]);
+    // Tenant ownership: another reseller's customer is not found.
+    assert.equal((await call("/reseller/imports/jobs/preview",resellerToken,"POST",{entity:"geofences",tenantId:owner.id,format:"csv",content:goodFences})).status,404);
+
+    // Vehicle import from Excel: same rows, same fingerprint, one file per request.
+    const vehicles="/platform/imports/vehicles";
+    const vehicleRows=[["name","registration_number","make"],["Excel Van","XL-001","Generic"],["Excel Truck","XL-002",""]];
+    const xlsxPreview=await request(vehicles+"/preview","POST",{tenantId:owner.id,xlsx:workbook(vehicleRows)},200);
+    const csvPreview=await request(vehicles+"/preview","POST",{tenantId:owner.id,csv:csv(vehicleRows)},200);
+    assert.equal(xlsxPreview.canImport,true);
+    assert.equal(xlsxPreview.fingerprint,csvPreview.fingerprint);
+    await request(vehicles+"/preview","POST",{tenantId:owner.id,csv:csv(vehicleRows),xlsx:workbook(vehicleRows)},400);
+    await request(vehicles+"/preview","POST",{tenantId:owner.id},400);
+    await request(vehicles+"/preview","POST",{tenantId:owner.id,xlsx:workbook([["name"],["X"]],{macro:true})},400);
+    const vehicleJob=await request(vehicles,"POST",{tenantId:owner.id,xlsx:workbook(vehicleRows),idempotencyKey:"wc10-vehicle-key-0001",fingerprint:xlsxPreview.fingerprint},201);
+    assert.equal(vehicleJob.summary.created,2);
+
+    // Combined rollout view: dependency order, states, partial completion, retry eligibility, errors, scope, history.
+    const gpsJob=await one(`INSERT INTO import_jobs(entity,source_format,idempotency_key,fingerprint,platform_admin_id,row_count,succeeded_count,failed_count,status)
+      VALUES ('gps_devices','csv','wc10-rollout-key-0001',$1,$2,2,0,1,'completed_with_errors') RETURNING id`,["a".repeat(64),admin.id]);
+    await pool.query(`INSERT INTO import_job_rows(job_id,row_number,row_values,status,attempts,error) VALUES ($1,2,'{}','failed',1,'Synthetic provider refusal'),($1,3,'{}','pending',0,NULL)`,[gpsJob.id]);
+    await request(imports+"/rollout?unknown=1","GET",undefined,400);
+    const all=await request(imports+"/rollout","GET",undefined,200);
+    assert.deepEqual(all.order,["customers","sims","gps_devices","sim_assignments","vehicles","drivers","geofences","alert_rules","users","tracking_subscriptions"]);
+    const stage=(view,entity)=>view.stages.find(item=>item.entity===entity);
+    assert.deepEqual([stage(all,"gps_devices").state,stage(all,"gps_devices").failed,stage(all,"gps_devices").pending,stage(all,"gps_devices").retryable],["partial",1,1,1]);
+    assert.equal(stage(all,"gps_devices").recentErrors[0].error,"Synthetic provider refusal");
+    assert.match(stage(all,"vehicles").dependencyWarning,/GPS devices/);
+    assert.match(stage(all,"vehicles").connectivity,/depend on the GPS provider/);
+    assert.ok(stage(all,"geofences").succeeded>=2);
+    assert.ok(all.history.some(item=>item.kind==="vehicle_import"&&item.id===vehicleJob.id));
+    assert.equal(all.summary.rows,all.stages.reduce((sum,item)=>sum+(item.total??0),0));
+    const scoped=await request(imports+"/rollout?tenantId="+owner.id,"GET",undefined,200);
+    assert.deepEqual([stage(scoped,"sims").state,stage(scoped,"geofences").state,stage(scoped,"vehicles").succeeded],["outside_customer_scope","complete",2]);
+    assert.ok(scoped.history.every(item=>item.customer?.id===String(owner.id)));
+    // Resellers: their own jobs and customer-scoped types only; another customer is not found.
+    const dealerView=await (await call("/reseller/imports/jobs/rollout",resellerToken)).json();
+    assert.equal(dealerView.order.includes("sims"),false);
+    assert.equal(dealerView.stages.some(item=>item.recentErrors?.some(error=>error.error==="Synthetic provider refusal")),false);
+    assert.equal((await call("/reseller/imports/jobs/rollout?tenantId="+owner.id,resellerToken)).status,404);
+    assert.equal((await call(imports+"/rollout",null)).status,401);
+  });
 });

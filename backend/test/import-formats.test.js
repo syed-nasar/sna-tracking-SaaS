@@ -39,7 +39,7 @@ test("Rows are typed, mapped and validated without touching the database", () =>
   const def = jobs.ENTITIES.geofences;
   const rows = jobs.rowsFrom(def, [["Site", "Lat", "Lng", "radius_m", "enabled"], ["Depot", "24.86", "67.01", "250", "yes"], ["Bad", "95", "x", "5", "maybe"]],
     { Site: "name", Lat: "latitude", Lng: "longitude" });
-  assert.deepEqual(rows[0].values, { name: "Depot", description: null, latitude: 24.86, longitude: 67.01, radius_m: 250, enabled: true, vehicle_registrations: null });
+  assert.deepEqual(rows[0].values, { name: "Depot", description: null, shape: null, latitude: 24.86, longitude: 67.01, radius_m: 250, polygon: null, enabled: true, vehicle_registrations: null });
   assert.equal(rows[0].errors.length, 0);
   assert.deepEqual(rows[1].errors, ["latitude must be a number from -90 to 90.", "longitude must be a number from -180 to 180.",
     "radius_m must be a whole number from 10 to 100000.", "enabled must be yes or no."]);
@@ -61,4 +61,29 @@ test("Every import type declares its dependency position and operator scope", ()
   assert.deepEqual(jobs.catalog({ actor: "reseller" }).entities.map(entity => entity.key).sort(),
     ["alert_rules", "customers", "drivers", "geofences", "tracking_subscriptions", "users"]);
   assert.equal(jobs.catalog({ actor: "platform" }).entities.length, 9);
+});
+
+// WC-10: polygon geofences in the import, and Excel input for the vehicle import.
+test("Polygon geofence rows are parsed and validated with the editor's geometry rules", () => {
+  const def = jobs.ENTITIES.geofences;
+  const rows = jobs.rowsFrom(def, [["name", "polygon"],
+    ["Yard", "24.8,67.0; 24.8,67.1 ; 24.9,67.1 | 24.8,67.0"], ["Space", "24.8 67.0;24.8 67.1;24.9 67.1"],
+    ["Short", "24.8,67.0;24.8,67.0;24.9,67.1"], ["Range", "95,67;24.8,67.1;24.9,67.1"], ["Text", "a,b;c,d;e,f"]]);
+  assert.deepEqual(rows[0].values.polygon, [[24.8, 67], [24.8, 67.1], [24.9, 67.1]]);
+  assert.deepEqual(rows[1].values.polygon, [[24.8, 67], [24.8, 67.1], [24.9, 67.1]]);
+  assert.match(rows[2].errors[0], /not a valid area/);
+  assert.match(rows[3].errors[0], /out of range/);
+  assert.match(rows[4].errors[0], /invalid coordinate/);
+  assert.ok(rows[0].errors.length === 0 && rows[1].errors.length === 0);
+});
+
+test("Vehicle import accepts exactly one CSV or Excel file with identical rows", () => {
+  const imports = require("../src/services/vehicle-import.service");
+  const records = [["name", "registration_number"], ["Van", "V-1"]];
+  const fromCsv = imports.parseInput({ csv: "name,registration_number\r\nVan,V-1" });
+  const fromXlsx = imports.parseInput({ xlsx: workbook(records) });
+  assert.deepEqual(fromXlsx, fromCsv);
+  assert.throws(() => imports.parseInput({}), /one CSV or Excel/);
+  assert.throws(() => imports.parseInput({ csv: "name\r\nA", xlsx: workbook(records) }), /one CSV or Excel/);
+  assert.throws(() => imports.parseInput({ xlsx: workbook(records, { macro: true }) }), error => error.status === 400);
 });

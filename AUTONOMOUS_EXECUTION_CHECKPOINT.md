@@ -9,8 +9,8 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 | Item | Value |
 |---|---|
 | Assignment | WEB-CLOSURE-01, workstreams WC-01 to WC-14 |
-| Current workstream | WC-01 to WC-09 and WC-12 implemented and verified locally; migration 039 applied to the office database |
-| Exact next task | WC-10: billing conversion preview with prepaid protection, import gap check, polygon geofence import, MIG-04 rollout view; then WC-11, WC-13, WC-14 |
+| Current workstream | WC-01 to WC-10 and WC-12 implemented and verified locally; migrations 039 and 040 applied to the office database |
+| Exact next task | WC-11 UI standardisation (systematic inventory; UI-IMP-02/03/06/07, UX01/04/06/16, UX02, UX15, UI-IMP-04/09 investigation); then WC-13 register and DEMO-READY-01 matrix, WC-14 consolidated regression, final report |
 
 ## Workstream plan
 
@@ -26,7 +26,7 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 | WC-07 | Email architecture and templates (simulated delivery only) | Implemented: EMAIL_DELIVERY_MODE disabled/simulated/smtp, validation, status, rate limit, redacted simulated outbox, responsive branded templates with plain text, Platform Email Delivery page with previews |
 | WC-08 | White labelling reconciliation and domain readiness | Implemented: brand contrast check (button text, light and dark themes) in the reseller brand preview; WHITE_LABEL_AND_EMAIL_READINESS.md (custom domain flow, mobile brand endpoints, SMTP-DEMO-01 checklist) |
 | WC-09 | Trip/stop summaries and retention groundwork (disabled) | Implemented: migration 039 (vehicle_history_summaries, history_retention_runs), idempotent tenant-scoped capture from verified reports, 12-month summary API and panel, retention runner (dry run unless HISTORY_RETENTION_ENFORCEMENT=enabled; advisory lock; batches; audit), Platform Health retention panel with preview. PG 5/5 |
-| WC-10 | Billing conversion preview and prepaid protection; import gaps; polygon geofences; MIG-04 rollout view | Pending |
+| WC-10 | Billing conversion preview and prepaid protection; import gaps; polygon geofences; MIG-04 rollout view | Implemented: migration 040 prepaid entitlements (paid-through date and reference; billed only from the first period after it; preview shows coverage, next eligible billing date and first-period impact; fingerprinted, idempotent, audited; policy gaps for proration, refunds, correction and cross-customer carry-over recorded); Excel vehicle import; polygon geofence import; Migration Rollout view. PG Step 43 21/21 |
 | WC-11 | UI standardization inventory and fixes | Pending |
 | WC-12 | Telemetry fields (GSM, battery, power, altitude) | Implemented: telemetry facts (connectivity, last valid position, speed, heading, ignition, GSM dBm, battery, external power, altitude, satellites) with Unknown/Unavailable/Last known; operator telemetry whitelisted server-side |
 | WC-13 | Register and roadmap reconciliation, PERF-AWS-01, DEMO-READY-01 matrix | Pending |
@@ -35,7 +35,7 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 ## Environment
 
 - Repository: `D:\Excluded\CRM\sna-fleet\snafleet`, branch `main`, remote `origin`.
-- Office database: PostgreSQL 16 at 127.0.0.1:5433, database `sna_fleet`; identity verified 21 December 2026 (82 tables, migration 039). Credentials load from `backend/.env` into the process only; never print them.
+- Office database: PostgreSQL 16 at 127.0.0.1:5433, database `sna_fleet`; identity verified 21 December 2026 (82 tables, migration 040). Credentials load from `backend/.env` into the process only; never print them.
 - C: had 1.2 GB free. Set TEMP, TMP and `npm_config_cache` to `D:\Excluded\CRM\sna-fleet\Development-Workspace` paths for every process.
 - Frontend test builds must use `VITE_API_BASE_URL=/api` (otherwise the bundle targets the office backend at port 3000).
 - WEB-CLOSURE browser evidence: `backend/test/web-closure.browser.test.js` with `WC_BROWSER_DIST`, `WC_EVIDENCE`, `WC_BROWSER_PROFILE` (`Development-Workspace/browser-cache/wc-profile`, caches map tiles) and `WC_SCENARIOS`. Evidence root `D:\Excluded\CRM\sna-fleet\web-closure-20261221\`.
@@ -46,8 +46,8 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 
 | Target | State |
 |---|---|
-| Office database | 001–039 (039 applied 21 December 2026 after verified backup, restore check and rehearsal; 82 tables) |
-| New in WEB-CLOSURE-01 | 039_history_summaries.sql (additive) |
+| Office database | 001–040 (039 and 040 applied 21 December 2026, each after a verified backup, restore check and rehearsal; 82 tables) |
+| New in WEB-CLOSURE-01 | 039_history_summaries.sql, 040_prepaid_entitlements.sql (both additive) |
 
 ## Git checkpoints
 
@@ -55,13 +55,13 @@ The previous assignment (Batches C → G) finished at `1a398a2`; its log is kept
 |---|---|
 | `1a398a2` | Starting point (Batch G) |
 | `e3abb40`, `cab028b`, `7aa2b43`, `e0f22cd`, `bbace6f`, `da7fec9` | WC-05, WC-07, WC-06/WC-12, WC-01 to WC-04, regression coverage, register and checkpoint (pushed) |
-| `0e739cb` | WC-08 brand contrast and readiness document |
-| next | WC-09 history summaries and retention |
+| `0e739cb`, `23bec37` | WC-08 brand contrast and readiness document; WC-09 history summaries and retention (pushed) |
+| next | WC-10 prepaid protection, imports and rollout view |
 
 ## Test results (WEB-CLOSURE-01)
 
-- Unit: backend 81/81, frontend 60/60. Lint clean (frontend and backend).
-- PG integration (disposable clusters): WC-09 history summaries (`wc-pg09.ps1`) 5/5; Step 42 16/16 (`wc-pg.ps1`, includes WC-03 and WC-04 blocks); Step 43 platform operations (`wc-pg43.ps1`) 20/20 after reverting an audit-filter change that broke its UTC date-only contract (the first run failed 2).
+- Unit: backend 83/83, frontend 60/60. Lint clean (frontend and backend).
+- PG integration (disposable clusters): WC-10 in Step 43 (`wc-pg43.ps1`) 21/21; WC-09 history summaries (`wc-pg09.ps1`) 5/5; Step 42 16/16 (`wc-pg.ps1`, includes WC-03 and WC-04 blocks); Step 43 platform operations (`wc-pg43.ps1`) 20/20 after reverting an audit-filter change that broke its UTC date-only contract (the first run failed 2).
 - Browser (WC runner): WC01_MAP (incl. marker popup and WC-12 telemetry dialog), WC02_PLAYBACK, WC03_WORKSPACE (incl. operator telemetry) pass.
 - After WC-08/WC-09: WC02_PLAYBACK (incl. 12-month summary panel), DEFAULT, SNA_UVW, SNA_BATCH_C, SNA_RESPONSIVE_A11Y pass.
 - Legacy browser: DEFAULT, SNA_BATCH_C (incl. WC-06 selector: keyboard, search, Escape, save), STEP435_TRACKING_VISUAL, STEP435_TRACKING_ONLY, STEP435_MAP_VISUAL, SNA_UVW, SNA_RESPONSIVE_A11Y pass. One SNA_BATCH_C run failed once at "guide closed" and passed on rerun (intermittent; recorded).
