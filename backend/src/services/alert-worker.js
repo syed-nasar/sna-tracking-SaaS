@@ -5,6 +5,7 @@ const { providerTime, validProviderFix } = require("./vehicle-telemetry");
 const { smtpEnabled } = require("./alert-email");
 const { nativeEnabled } = require("./alert-geofence-sync");
 const incidents = require("./alert-incidents");
+const precedence = require("./overspeed-precedence");
 const validId = n => Number.isSafeInteger(n) && n > 0;
 const finite = n => typeof n === "number" && Number.isFinite(n);
 const eventTypes = new Map([
@@ -144,10 +145,16 @@ async function processRow(db,row) {
         }
       }
     }
+    // D-04: one effective overspeed rule per vehicle (vehicle, then group, then tenant; the lower limit within a scope).
+    // Superseded rules keep their state current but neither alert nor open incidents; their open incidents close.
+    const speedRules=precedence.resolve(rules.filter(r=>r.type==="overspeed"));
+    if(speedRules.superseded.length) await incidents.supersede(db,vehicle,speedRules.superseded.map(s=>s.rule.id),observed);
     for(const rule of rules.filter(r=>r.type==="overspeed"&&data.speed!=null)){
       const above=data.speed>rule.threshold;
       const key=`speed:${rule.id}:${rule.threshold}`;
-      if(await transition(db,vehicle,key,observed,above) && above)
+      const changed=await transition(db,vehicle,key,observed,above);
+      if(rule!==speedRules.effective) continue;
+      if(changed && above)
         await publish(db,vehicle,rule,at,`${labels.overspeed} (${Math.round(data.speed)} km/h)`);
       // A confirmed overspeed incident needs a fresh fix breaching this rule on this installation.
       if(above&&incidents.freshFix(data))

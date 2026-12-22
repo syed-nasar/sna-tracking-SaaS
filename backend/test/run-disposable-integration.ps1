@@ -15,12 +15,13 @@
     gps     backend/test/gps-provisioning.integration.test.js    (the suite replays the 017 upgrade)
     mig     backend/test/step436-migration.integration.test.js   (MIG-03/05/06/07; the suite applies the migrations)
     billing backend/test/step436-billing-day.integration.test.js (D-24 Karachi billing day; the suite applies the migrations)
+    alerts  backend/test/step436-alerts.integration.test.js   (D-04 overspeed precedence through the alert worker)
 
 .EXAMPLE
   powershell -File backend/test/run-disposable-integration.ps1 -PgBin D:/Tools/PostgreSQL/16/bin -EvidenceRoot D:/evidence/pg
 #>
 param(
-  [ValidateSet('all', 'step42', 'step43', 'wc09', 'gps', 'mig', 'billing')]
+  [ValidateSet('all', 'step42', 'step43', 'wc09', 'gps', 'mig', 'billing', 'alerts')]
   [string[]]$Suite = @('all'),
   [string]$PgBin = $env:SNA_PG_BIN,
   [Parameter(Mandatory = $true)][string]$EvidenceRoot,
@@ -37,6 +38,7 @@ $suites = [ordered]@{
   gps    = @{ File = 'backend/test/gps-provisioning.integration.test.js'; Db = 'step425_test_runner'; Flag = 'STEP425_TEST_DB'; Migrate = $false }
   mig    = @{ File = 'backend/test/step436-migration.integration.test.js'; Db = 'step436_test_runner'; Flag = 'STEP436_TEST_DB'; Migrate = $false }
   billing = @{ File = 'backend/test/step436-billing-day.integration.test.js'; Db = 'step436_billing_runner'; Flag = 'STEP436_BILLING_DB'; Migrate = $false }
+  alerts = @{ File = 'backend/test/step436-alerts.integration.test.js'; Db = 'step436_alerts_runner'; Flag = 'STEP436_ALERTS_DB'; Migrate = $false }
 }
 $selected = if ($Suite -contains 'all') { @($suites.Keys) } else { $Suite }
 

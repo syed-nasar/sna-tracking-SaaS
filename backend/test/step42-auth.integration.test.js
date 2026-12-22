@@ -1900,18 +1900,20 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         await fix(-600,-300,40);
         assert.deepEqual(await open(),[]);
         assert.ok((await db("SELECT count(*)::integer AS count FROM alert_events WHERE rule_id=$1",[critical.id])).count>=1);
-        // A fresh breach of both overlapping rules opens one incident each, ordered by configured severity.
+        // D-04 (owner decision, 23 December 2026): of the overlapping rules only the vehicle rule applies, so a fresh
+        // breach of both opens one incident. Before D-04 each overlapping rule opened its own incident.
         await fix(-90,-89,40);
         let incidents=await open();
         assert.deepEqual(incidents.map(row=>[row.ruleId,row.severity,row.status,row.condition]),
-          [[critical.id,"critical","active","confirmed"],[warning.id,"warning","active","confirmed"]]);
+          [[critical.id,"critical","active","confirmed"]]);
+        assert.equal((await db("SELECT count(*)::integer AS count FROM alert_incidents WHERE rule_id=$1",[warning.id])).count,0,"the superseded tenant rule opens nothing");
         assert.match(incidents[0].detail,/^74 km\/h above the 50 km\/h limit$/);
         assert.deepEqual((await request("/alerts/incidents/attention",viewerAuth)).vehicles.map(row=>[row.vehicleId,row.severity,row.count]),
-          [[customerVehicle.id,"critical",2]]);
+          [[customerVehicle.id,"critical",1]]);
         // Duplicate and reordered observations neither duplicate nor clear an incident.
         await fix(-90,-89,40);
         await fix(-100,-80,0);
-        assert.equal((await open()).length,2);
+        assert.equal((await open()).length,1);
         // Acknowledgement is permissioned, revision-checked and leaves the condition open.
         const target=incidents[0];
         const acknowledge=(auth,revision,expected=200)=>request(`/alerts/incidents/${target.id}/acknowledge`,{...auth,body:{revision},expected});
@@ -1922,13 +1924,11 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         assert.equal((await acknowledge(managerAuth,target.revision)).status,"acknowledged");
         await acknowledge(managerAuth,target.revision+1,409);
         incidents=await open();
-        assert.deepEqual(incidents.map(row=>[row.status,row.condition]),[["acknowledged","confirmed"],["active","confirmed"]]);
+        assert.deepEqual(incidents.map(row=>[row.status,row.condition]),[["acknowledged","confirmed"]]);
         assert.equal(incidents[0].acknowledgedBy,"Disposable user");
-        // Fresh evidence below 50 km/h but above 30 km/h clears only the critical condition.
+        // Fresh evidence below 50 km/h clears the condition. The 30 km/h tenant rule stays superseded for this vehicle.
         await fix(-60,-59,20);
-        incidents=await open();
-        assert.deepEqual(incidents.map(row=>row.ruleId),[warning.id]);
-        assert.equal(Date.parse(incidents[0].evidenceAt),Date.parse(at(-60)));
+        assert.deepEqual(await open(),[]);
         const resolved=(await request("/alerts/incidents?state=resolved",viewerAuth)).items.find(row=>row.id===target.id);
         assert.deepEqual([resolved.status,resolved.resolution,Date.parse(resolved.resolvedAt)],["resolved","cleared",Date.parse(at(-60))]);
         const history=(await request(`/alerts/incidents/${target.id}/history`,viewerAuth)).rows;
@@ -1941,16 +1941,18 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         await request("/alerts/incidents",{expected:401});
         await request("/alerts/incidents?state=current",{...viewerAuth,expected:400});
         // Editing a rule makes its open condition uncertain until the worker retires it.
-        await request("/alerts/rules/"+warning.id,{...managerAuth,method:"PUT",
-          body:{...base,name:"Fleet speed",type:"overspeed",severity:"warning",threshold:40}});
+        await fix(-45,-44,40);
+        assert.deepEqual((await open()).map(row=>row.ruleId),[critical.id]);
+        await request("/alerts/rules/"+critical.id,{...managerAuth,method:"PUT",
+          body:{...base,name:"Critical speed",type:"overspeed",severity:"critical",threshold:60,vehicleId:customerVehicle.id}});
         assert.deepEqual((await open()).map(row=>[row.condition,row.uncertainReason]),[["uncertain","rule_changed"]]);
         assert.deepEqual((await request("/alerts/incidents/attention",viewerAuth)).vehicles,[]);
         await fix(-30,-29,0);
         assert.deepEqual(await open(),[]);
-        assert.equal((await db("SELECT resolution FROM alert_incidents WHERE rule_id=$1",[warning.id])).resolution,"rule_changed");
-        // Driver Activity counts overlapping rules opened by one fresh fix once; with no attributed trip it stays unattributed.
+        assert.equal((await db("SELECT resolution FROM alert_incidents WHERE rule_id=$1 ORDER BY id DESC LIMIT 1",[critical.id])).resolution,"rule_changed");
+        // Driver Activity counts each confirmed overspeed incident (two separate breaches); with no attributed trip they stay unattributed.
         const drivers=await request(`/reports/drivers?from=${encodeURIComponent(at(-3000))}&to=${encodeURIComponent(at(0))}&timezone=UTC&vehicleId=${customerVehicle.id}`,managerAuth);
-        assert.deepEqual([drivers.coverage.overspeedIncidents,drivers.coverage.unattributedOverspeed],[1,1]);
+        assert.deepEqual([drivers.coverage.overspeedIncidents,drivers.coverage.unattributedOverspeed],[2,2]);
         // A confirmed outage opens an offline incident; the corresponding online event clears it.
         await forward({event:{id:9100001,deviceId:Number(deviceId),type:"deviceOffline",eventTime:at(-20)},
           device:{id:Number(deviceId),lastUpdate:at(-200)}});

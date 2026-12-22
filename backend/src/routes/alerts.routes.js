@@ -8,6 +8,7 @@ const { ingest } = require("../services/alert-worker");
 const { smtpEnabled } = require("../services/alert-email");
 const { nativeEnabled } = require("../services/alert-geofence-sync");
 const incidents = require("../services/alert-incidents");
+const precedence = require("../services/overspeed-precedence");
 
 const tenant = express.Router();
 const platform = express.Router();
@@ -48,6 +49,32 @@ async function audit(db, auth, action, target) {
 }
 
 tenant.get("/settings", settings);
+
+// D-04: which overspeed rule applies to each vehicle, and which rules it supersedes there. Read-only; superseded
+// rules stay configured. Same access and tenant scope as the rule settings.
+async function overspeedPrecedence(req, res) {
+  const tenantId = req.auth.tenantId;
+  const [{ rows: rules }, { rows: vehicles }] = await Promise.all([
+    pool.query(`SELECT id,tenant_id,name,type,threshold,enabled,vehicle_id,group_id,severity FROM alert_rules
+      WHERE tenant_id=$1 AND type='overspeed' AND enabled ORDER BY id`, [tenantId]),
+    pool.query(`SELECT id,tenant_id,name,registration_number,group_id FROM vehicles
+      WHERE tenant_id=$1 AND archived_at IS NULL ORDER BY name,id LIMIT 2001`, [tenantId]),
+  ]);
+  const counts = new Map(rules.map(rule => [String(rule.id), { effectiveFor: 0, supersededFor: 0 }]));
+  const view = rule => ({ id: String(rule.id), name: rule.name, threshold: rule.threshold, scope: precedence.scopeOf(rule) });
+  const rows = [];
+  for (const vehicle of vehicles.slice(0, 2000)) {
+    const { effective, superseded } = precedence.resolve(precedence.applicable(rules, vehicle));
+    if (!effective) continue;
+    counts.get(String(effective.id)).effectiveFor += 1;
+    for (const entry of superseded) counts.get(String(entry.rule.id)).supersededFor += 1;
+    rows.push({ vehicle: { id: String(vehicle.id), name: vehicle.name, registration: vehicle.registration_number }, effective: view(effective),
+      superseded: superseded.map(entry => ({ ...view(entry.rule), reason: entry.reason, explanation: precedence.REASONS[entry.reason] })) });
+  }
+  res.set("Cache-Control", "private, no-store").json({ policy: "Vehicle rule, then group rule, then tenant rule; within the same scope the lower speed limit applies.",
+    rules: rules.map(rule => ({ ...view(rule), ...counts.get(String(rule.id)) })), vehicles: rows, truncated: vehicles.length > 2000 });
+}
+tenant.get("/overspeed-precedence", overspeedPrecedence);
 async function settings(req,res) {
   const {tenantId,userId} = req.auth;
   const [fences,rules,vehicles,groups,pref] = await Promise.all([
@@ -351,6 +378,7 @@ operator.use(async (req,res,next) => {
   next();
 });
 operator.get("/settings",settings);
+operator.get("/overspeed-precedence",overspeedPrecedence);
 operator.post("/geofences",saveFence);
 operator.put("/geofences/:id",saveFence);
 operator.post("/rules",saveRule);

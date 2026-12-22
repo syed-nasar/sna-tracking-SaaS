@@ -77,6 +77,18 @@ async function retire(db, vehicle, at) {
   return rows.length;
 }
 
+// D-04: an overspeed rule superseded for this vehicle no longer applies to it, so its open incident closes
+// as rule_changed (like a rule that stopped applying). The rule itself is unchanged.
+async function supersede(db, vehicle, ruleIds, at) {
+  if (!ruleIds.length) return 0;
+  const { rows } = await db.query(`UPDATE alert_incidents SET status='resolved',resolved_at=GREATEST(evidence_at,$3),
+      resolution='rule_changed',revision=revision+1
+    WHERE vehicle_id=$1 AND status<>'resolved' AND type='overspeed' AND rule_id=ANY($2::bigint[])
+    RETURNING id,tenant_id,resolution`, [vehicle.id, ruleIds, at]);
+  await audit(db, rows, "resolved", at);
+  return rows.length;
+}
+
 // How long position evidence keeps confirming a condition. Without verified cadence evidence
 // this is the Live Tracking freshness window. A tracker with recorded, audited cadence evidence
 // effective at the time of the evidence is expected to report again within its verified maximum
@@ -122,5 +134,5 @@ function attention(incidents) {
   return [...vehicles.values()];
 }
 
-module.exports = { FRESH_FIX_MS, SEVERITY_RANK, RESOLUTIONS, freshFix, open, refresh, resolve, retire,
+module.exports = { FRESH_FIX_MS, SEVERITY_RANK, RESOLUTIONS, freshFix, open, refresh, resolve, retire, supersede,
   evidenceWindowMs, currentCondition, compareIncidents, attention };

@@ -12,6 +12,7 @@ import { tenantApi } from "../services/api";
 import { INCIDENT_TYPES, RESOLUTIONS, incidentState } from "../components/alert-incidents";
 import DateInput from "../components/DateInput";
 import { useConfirm } from "../components/use-confirm";
+import OverspeedPrecedence from "../components/OverspeedPrecedence";
 
 const labels = { entry:"Geofence entry", exit:"Geofence exit", overspeed:"Overspeed", offline:"Offline",
   online:"Reconnected", ignition_on:"Ignition on", ignition_off:"Ignition off", low_battery:"Low battery",
@@ -323,7 +324,8 @@ function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/al
           canWrite={!operator&&canWrite} />
       : tab==="geofences"
         ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload} {...scope} canWrite={canWrite} initialSelectedId={requestedGeofence} />
-        : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy} {...scope} canWrite={canWrite} />)}
+        : <><Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy} {...scope} canWrite={canWrite} />
+          {tab==="rules"&&<OverspeedPrecedence key={`${accountKey}:precedence`} {...scope} revision={data} />}</>)}
   </main>;
   return operator ? content : <TenantLayout title={title}>{content}</TenantLayout>;
 }
