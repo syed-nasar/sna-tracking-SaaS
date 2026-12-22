@@ -54,6 +54,10 @@ export function telemetryFacts(vehicle, { now = Date.now(), formatTime = value =
   const charging = typeof attributes.charge === "boolean" ? (attributes.charge ? "charging" : "not charging") : null;
   const ignition = typeof attributes.ignition === "boolean" ? (attributes.ignition ? "On" : "Off") : null;
   const altitude = finite(position?.altitude) && Math.abs(position.altitude) < 10_000 ? `${Math.round(position.altitude)} m` : null;
+  // FLT-22: only the odometer the tracker itself reports (Traccar `odometer`, metres). Traccar's `totalDistance` is
+  // GPS distance accumulated since the device was registered, not the vehicle odometer, so it is never shown as one.
+  const odometer = finite(attributes.odometer) && attributes.odometer >= 0 && attributes.odometer < 1e10
+    ? `${Math.round(attributes.odometer / 1000).toLocaleString("en-US")} km` : null;
   const satellites = Number.isInteger(attributes.sat) && attributes.sat >= 0 && attributes.sat < 100 ? String(attributes.sat) : null;
 
   const facts = [
@@ -68,6 +72,7 @@ export function telemetryFacts(vehicle, { now = Date.now(), formatTime = value =
     { key: "power", label: "External Power", value: live(power ? `${power}${charging ? `, ${charging}` : ""}` : charging ? `Connected, ${charging}` : null) },
     { key: "altitude", label: "Altitude", value: live(altitude) },
     { key: "satellites", label: "Satellites", value: live(satellites) },
+    { key: "odometer", label: "Odometer", value: live(odometer, "Not reported"), title: odometer ? "Reported by the tracker" : undefined },
   ];
   return facts.map(fact => ({ ...fact, note: ["connectivity", "lastValid"].includes(fact.key) ? undefined : tag(fact.value) }));
 }

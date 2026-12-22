@@ -6,10 +6,24 @@ import { Button } from "./WorkspaceUi";
 import useViewportScrollLock from "./use-viewport-scroll-lock";
 import "./enterprise-map.css";
 
-const STREET_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const SATELLITE_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
-const STREET_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-const SATELLITE_ATTRIBUTION = "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community";
+// FLT-35: every layer comes from a provider the map already used (OpenStreetMap and Esri ArcGIS Online basemaps),
+// so no new vendor, key or paid service is introduced. Hybrid is the Esri imagery with the Esri reference labels
+// overlay; Terrain is the Esri World Topographic basemap. Esri basemap terms apply to the Esri layers.
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+const ESRI_IMAGERY_ATTRIBUTION = "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community";
+const MAP_LAYERS = [
+  { key: "street", label: "Street", tiles: [{ url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }] },
+  { key: "satellite", label: "Satellite", tiles: [{ url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+    attribution: ESRI_IMAGERY_ATTRIBUTION }] },
+  { key: "hybrid", label: "Hybrid", tiles: [{ url: `${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`,
+    attribution: ESRI_IMAGERY_ATTRIBUTION },
+  { url: `${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, overlay: true,
+    attribution: "Labels: Esri, HERE, Garmin, and the GIS User Community" }] },
+  { key: "terrain", label: "Terrain", tiles: [{ url: `${ESRI}/World_Topo_Map/MapServer/tile/{z}/{y}/{x}`,
+    attribution: "Source: Esri, HERE, Garmin, Intermap, USGS, FAO, NPS, NRCAN, &copy; OpenStreetMap contributors, and the GIS User Community" }] },
+];
+const LAYER_BY_KEY = new Map(MAP_LAYERS.map(entry => [entry.key, entry]));
 
 function fitMapToPoints(map, points, expanded = false) {
   const validPoints = points.filter(point =>
@@ -29,17 +43,19 @@ function boundsContainPoints(bounds, points) {
 
 export function MapLayerButtons({ layer, onChange, className = "" }) {
   return <div className={`enterprise-map-layers ${className}`} role="group" aria-label="Map layer">
-    <Button className="enterprise-map-layer-button" variant={layer === "street" ? "primary" : "secondary"}
-      aria-pressed={layer === "street"} onClick={() => onChange("street")}>Street</Button>
-    <Button className="enterprise-map-layer-button" variant={layer === "satellite" ? "primary" : "secondary"}
-      aria-pressed={layer === "satellite"} onClick={() => onChange("satellite")}>Satellite</Button>
+    {MAP_LAYERS.map(entry => <Button key={entry.key} className="enterprise-map-layer-button"
+      variant={layer === entry.key ? "primary" : "secondary"} aria-pressed={layer === entry.key}
+      onClick={() => onChange(entry.key)}>{entry.label}</Button>)}
   </div>;
 }
 
 export function EnterpriseTileLayer({ layer, revision = 0, onTileError }) {
-  return <TileLayer key={`${layer}:${revision}`} url={layer === "street" ? STREET_URL : SATELLITE_URL}
-    attribution={layer === "street" ? STREET_ATTRIBUTION : SATELLITE_ATTRIBUTION}
-    className={`enterprise-tiles enterprise-tiles-${layer}`} maxZoom={19} eventHandlers={onTileError ? { tileerror: onTileError } : undefined} />;
+  const entry = LAYER_BY_KEY.get(layer) ?? MAP_LAYERS[0];
+  const eventHandlers = onTileError ? { tileerror: onTileError } : undefined;
+  return <>{entry.tiles.map((tile, index) => <TileLayer key={`${entry.key}:${index}:${revision}`} url={tile.url}
+    attribution={tile.attribution} zIndex={tile.overlay ? 2 : 1} maxZoom={19}
+    className={tile.overlay ? "enterprise-tiles enterprise-tiles-labels" : `enterprise-tiles enterprise-tiles-${entry.key}`}
+    eventHandlers={eventHandlers} />)}</>;
 }
 
 function MapCommands({ fitPoints, initialBounds, fitRequest, fitKey, followPoint, follow, followCentered, onManualViewport, expanded }) {

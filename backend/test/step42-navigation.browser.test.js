@@ -3753,6 +3753,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait(type+" satellite tiles","document.querySelector('.geofence-map-panel .leaflet-tile')?.src.includes('/World_Imagery/MapServer/tile/')");
         assert.match(await ev("document.querySelector('.geofence-map-panel .leaflet-control-attribution').textContent"),
           /Esri, Vantor, Earthstar Geographics, and the GIS User Community/,"Satellite map displays service attribution");
+        // FLT-35: Hybrid is the same imagery plus the Esri reference labels overlay; Terrain is the Esri topographic basemap.
+        await ev(button("Hybrid")+".click()");
+        await wait(type+" hybrid tiles",`(()=>{const srcs=[...document.querySelectorAll('.geofence-map-panel .leaflet-tile')].map(t=>t.src);
+          return srcs.some(src=>src.includes('/World_Imagery/MapServer/tile/'))&&srcs.some(src=>src.includes('/Reference/World_Boundaries_and_Places/MapServer/tile/'));})()`);
+        assert.equal(await ev(`document.querySelector('.geofence-map-panel [aria-label="Map layer"] button[aria-pressed="true"]').textContent.trim()`),"Hybrid");
+        assert.match(await ev("document.querySelector('.geofence-map-panel .leaflet-control-attribution').textContent"),
+          /Labels: Esri/,"Hybrid map attributes the labels overlay");
+        await ev(button("Terrain")+".click()");
+        await wait(type+" terrain tiles",`[...document.querySelectorAll('.geofence-map-panel .leaflet-tile')].every(t=>t.src.includes('/World_Topo_Map/MapServer/tile/'))&&
+          !!document.querySelector('.geofence-map-panel .leaflet-tile')`);
+        assert.doesNotMatch(await ev("document.querySelector('.geofence-map-panel .leaflet-control-attribution').textContent"),
+          /Labels: Esri/,"Terrain removes the hybrid labels attribution");
         await ev(button("Street")+".click()");
         await wait(type+" street layer restored","document.querySelector('.geofence-map-panel .leaflet-tile')?.src.startsWith('https://tile.openstreetmap.org/')");
         await wait(type+" visible geofence tiles",`${visibleTileCount(".geofence-map-panel .leaflet-container")}>=3`);

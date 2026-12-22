@@ -74,7 +74,8 @@
 .tracking-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;padding:.22rem .38rem;border-bottom:1px solid var(--ui-line);}
 .tracking-toolbar .ds-button,.tracking-overlay-control summary {min-height:2rem;padding:.27rem .5rem;font-size:.75rem;}
 .tracking-fullscreen {margin-inline-start:auto;}
-.tracking-layer {display:flex;gap:.2rem;}
+.tracking-layer {display:flex;flex-wrap:wrap;gap:.2rem;}
+.tracking-layer-control>div {width:min(17rem,72vw);}
 .tracking-overlay-control {position:relative;}
 .tracking-overlay-control summary {display:flex;align-items:center;gap:.3rem;cursor:pointer;border:1px solid var(--ui-line);border-radius:.45rem;}
 .tracking-overlay-control>div {position:absolute;z-index:550;inset:calc(100% + .3rem) auto auto 0;width:min(15rem,64vw);display:grid;gap:.4rem;padding:.55rem;background:var(--ui-elevated);border:1px solid var(--ui-line);border-radius:.55rem;font-size:.78rem;box-shadow:var(--ui-shadow-panel);}

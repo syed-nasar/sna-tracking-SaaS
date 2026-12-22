@@ -40,7 +40,7 @@ function scopedLatestPositions(positions, vehicles, now = Date.now()) {
 }
 
 // WC-12: the telemetry fields operator views may show. Booleans and finite numbers only; anything else is dropped.
-const TELEMETRY_FIELDS = {rssi:"number",batteryLevel:"number",battery:"number",power:"number",charge:"boolean",ignition:"boolean",sat:"number",motion:"boolean"};
+const TELEMETRY_FIELDS = {rssi:"number",batteryLevel:"number",battery:"number",power:"number",charge:"boolean",ignition:"boolean",sat:"number",motion:"boolean",odometer:"number"};
 function telemetryAttributes(attributes) {
   const result = {};
   if (!attributes || typeof attributes !== "object") return result;

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useMapIcons, vehicleIconKey, vehicleIconSvg } from "../components/vehicle-icons";
 import VehicleIconBadge from "../components/VehicleIconBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Compass as CompassIcon, Crosshair, Layers, List, LocateFixed, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
+import { Activity, CarFront, ChevronDown, CircleHelp, Clock3, Compass as CompassIcon, Crosshair, Layers, List, LocateFixed, MapIcon, MapPin, Maximize, Minimize, Navigation, Pause, Play, Users, Wifi, WifiOff } from "lucide-react";
 import { useLeafletContext } from "@react-leaflet/core";
 import { divIcon } from "leaflet";
 import { Circle, MapContainer, Marker, Polygon, Polyline, Popup, Tooltip, useMap } from "react-leaflet";
@@ -402,6 +402,8 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   const [bearingSource,setBearingSource] = useState(null);
   const [leafletMap,setLeafletMap] = useState(null);
   const [layer,setLayer] = useState("street");
+  const layerMenu = useRef(null);
+  const layerName = layer.charAt(0).toUpperCase()+layer.slice(1);
   const [tileFailed,setTileFailed] = useState(false);
   const [tileRevision,setTileRevision] = useState(0);
   const [expanded,setExpanded] = useState(false);
@@ -671,7 +673,11 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
 
         <section className="tracking-surface" aria-label={personal?"My Vehicles on Map":"Fleet Tracking Map"}>
           <div className="tracking-toolbar fleet-map-toolbar">
-            <MapLayerButtons className="tracking-layer" layer={layer} onChange={changeLayer} />
+            {/* FLT-35: four base layers sit in a compact menu, like Map Options, so the toolbar stays on one line. */}
+            <details ref={layerMenu} className="tracking-overlay-control tracking-layer-control">
+              <summary aria-label={`Map layer: ${layerName}`}><MapIcon size={15} aria-hidden="true"/>{layerName}</summary>
+              <div><MapLayerButtons className="tracking-layer" layer={layer} onChange={value=>{changeLayer(value);if(layerMenu.current)layerMenu.current.open=false;}} /></div>
+            </details>
             <Button onClick={()=>{stopFollow();setPausedFollowId(null);setCommand({points:located.map(vehicle=>coords(vehicle.position)),zoom:15});}} disabled={!located.length} aria-describedby={!located.length?"tracking-fit-hint":undefined}><Users size={15} aria-hidden="true"/>Show All Vehicles</Button>
             <Button onClick={()=>setCommand({points:[coords(selectedInFilters.position)],zoom:16})} disabled={!selectedInFilters?.position} title="Recenter selected vehicle" aria-describedby={!selectedInFilters?.position?"tracking-recenter-hint":undefined}><Crosshair size={15} aria-hidden="true"/>Recenter</Button>
             {/* WC-01: orientation and grouping live in one compact menu so the toolbar stays on one line and the map keeps its height. */}

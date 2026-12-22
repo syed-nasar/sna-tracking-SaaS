@@ -35,8 +35,8 @@ test("WC-05: billing and SIM services no longer derive today from UTC", () => {
 test("WC-12: operator telemetry is limited to whitelisted, well-typed fields", () => {
   const { telemetryAttributes } = require("../src/services/vehicle-telemetry");
   assert.deepEqual(telemetryAttributes({ rssi: 20, batteryLevel: 80, battery: 4.1, power: 12.5, charge: true, ignition: false,
-    sat: 9, motion: true, raw: "7878...", ip: "10.0.0.1", rssiText: "x", alarm: "sos" }),
-  { rssi: 20, batteryLevel: 80, battery: 4.1, power: 12.5, charge: true, ignition: false, sat: 9, motion: true });
+    sat: 9, motion: true, odometer: 1500, totalDistance: 9, raw: "7878...", ip: "10.0.0.1", rssiText: "x", alarm: "sos" }),
+  { rssi: 20, batteryLevel: 80, battery: 4.1, power: 12.5, charge: true, ignition: false, sat: 9, motion: true, odometer: 1500 });
   assert.deepEqual(telemetryAttributes({ rssi: "20", ignition: "true", power: Infinity }), {});
   assert.deepEqual(telemetryAttributes(null), {});
 });
