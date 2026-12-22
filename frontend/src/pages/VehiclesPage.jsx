@@ -91,6 +91,20 @@ function FormField({
 
 const VehicleWorkspace = lazy(() => import("./VehicleWorkspace"));
 
+// AUTODEV-02: directory filtering and ordering over fields the vehicle list already returns. A vehicle without an
+// installed tracker is "Not installed"; otherwise its reported connectivity is used as-is (online, offline, unknown).
+const GPS_ORDER = { online: 0, offline: 1, unknown: 2, none: 3 };
+const gpsKey = vehicle => vehicle.traccarDeviceId == null ? "none" : (vehicle.gpsStatus in GPS_ORDER ? vehicle.gpsStatus : "unknown");
+const byName = (a, b) => (a.name ?? "").localeCompare(b.name ?? "") || String(a.id).localeCompare(String(b.id));
+const updatedAt = vehicle => { const at = Date.parse(vehicle.lastUpdate ?? ""); return Number.isFinite(at) ? at : -Infinity; };
+const VEHICLE_SORTS = {
+  name: byName,
+  status: (a, b) => GPS_ORDER[gpsKey(a)] - GPS_ORDER[gpsKey(b)] || byName(a, b),
+  updated: (a, b) => updatedAt(b) - updatedAt(a) || byName(a, b),
+  registration: (a, b) => (a.registrationNumber ? 0 : 1) - (b.registrationNumber ? 0 : 1)
+    || (a.registrationNumber ?? "").localeCompare(b.registrationNumber ?? "") || byName(a, b),
+};
+
 export default function VehiclesPage() {
   const [location, setLocation] = useSearchParams();
   const workspaceId = location.get("vehicle");
@@ -152,6 +166,7 @@ export default function VehiclesPage() {
 
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("default");
+  const [gpsFilter, setGpsFilter] = useState("");
   const [vehiclePage, setVehiclePage] = useState(0);
   const [groupFilter, setGroupFilter] = useState("");
   const [operationsId, setOperationsId] = useState(null);
@@ -227,6 +242,7 @@ export default function VehiclesPage() {
     const matches = vehicles.filter((vehicle) =>
       Boolean(vehicle.archivedAt) === archived &&
       (!activeGroup || (vehicle.groupId ?? "ungrouped") === activeGroup) &&
+      (!gpsFilter || archived || gpsKey(vehicle) === gpsFilter) &&
       (!query || [
         vehicle.name,
         vehicle.registrationNumber,
@@ -243,10 +259,9 @@ export default function VehiclesPage() {
           .includes(query)
       ))
     );
-    if (sort === "name") matches.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-    if (sort === "status") matches.sort((a, b) => (a.gpsStatus ?? "").localeCompare(b.gpsStatus ?? ""));
+    if (VEHICLE_SORTS[sort]) matches.sort(VEHICLE_SORTS[sort]);
     return matches;
-  }, [vehicles, search, activeGroup, sort, archived]);
+  }, [vehicles, search, activeGroup, sort, archived, gpsFilter]);
   const [pageSize, setPageSize] = useState(10);
   const currentPage = Math.min(vehiclePage, Math.max(0, Math.ceil(filteredVehicles.length / pageSize) - 1));
   const displayedVehicles = filteredVehicles.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
@@ -642,10 +657,18 @@ export default function VehiclesPage() {
               <span className="sr-only">Sort vehicles</span>
               <select className="field-control" value={sort} onChange={(event) => { setSort(event.target.value); setVehiclePage(0); }}>
                 <option value="default">Default Order</option><option value="name">Name A–Z</option><option value="status">GPS Status</option>
+                <option value="updated">Recently Updated</option><option value="registration">Registration A–Z</option>
               </select>
             </label>
-            {(search || activeGroup || sort !== "default") && <Button onClick={() => {
-              setSearch(""); setGroupFilter(""); setSort("default"); setVehiclePage(0);
+            {!archived && <label className="ds-field w-full sm:w-40">
+              <span className="sr-only">Filter by GPS status</span>
+              <select className="field-control" aria-label="Filter by GPS status" value={gpsFilter} onChange={(event) => { setGpsFilter(event.target.value); setVehiclePage(0); }}>
+                <option value="">All GPS Statuses</option><option value="online">Online</option><option value="offline">Offline</option>
+                <option value="unknown">Unknown</option><option value="none">Not Installed</option>
+              </select>
+            </label>}
+            {(search || activeGroup || sort !== "default" || gpsFilter) && <Button onClick={() => {
+              setSearch(""); setGroupFilter(""); setSort("default"); setGpsFilter(""); setVehiclePage(0);
             }}>Clear Filters</Button>}
             <div className="w-full sm:w-72">
               <SearchField label="Search vehicles" value={search} placeholder={labels.searchPlaceholder}
@@ -674,7 +697,7 @@ export default function VehiclesPage() {
               />
 
               <p className="text-sm text-muted">
-                {activeGroup
+                {activeGroup || (gpsFilter && !archived)
                   ? "No vehicles match your filters."
                   : search ? "No vehicles match your search." : labels.emptyMessage}
               </p>

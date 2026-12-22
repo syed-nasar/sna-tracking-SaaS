@@ -5515,6 +5515,15 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("vehicle search applies",has("Pool Vehicle")+" && !"+has("Courier Van"));
       await ev(button("Clear Filters")+".click()");
       await wait("vehicle filter reset",has("Courier Van")+" && "+has("Pool Vehicle"));
+      // AUTODEV-02: GPS status filter (a vehicle without a tracker is Not Installed) and its reset by Clear Filters.
+      await ev(`(()=>{const e=document.querySelector('select[aria-label="Filter by GPS status"]');e.value="none";e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("not installed filter",has("Pool Vehicle")+" && !"+has("Courier Van"));
+      await ev(`(()=>{const e=document.querySelector('select[aria-label="Filter by GPS status"]');e.value="online";e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("online filter",has("Courier Van")+" && !"+has("Pool Vehicle"));
+      await ev(`(()=>{const e=document.querySelector('select[aria-label="Filter by GPS status"]');e.value="offline";e.dispatchEvent(new Event("change",{bubbles:true}));})()`);
+      await wait("no offline vehicles",has("No vehicles match your filters."));
+      await ev(button("Clear Filters")+".click()");
+      await wait("gps filter reset",has("Courier Van")+" && "+has("Pool Vehicle")+" && document.querySelector('select[aria-label=\"Filter by GPS status\"]').value===''");
       if (!personal && role==="tenant_admin") {
         globalThis.formerDriverFixture=true;
         await go("/fleet");
