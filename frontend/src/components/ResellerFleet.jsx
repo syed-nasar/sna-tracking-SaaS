@@ -1,12 +1,22 @@
 import { useEffect, useState } from "react";
 import { resellerApi } from "../services/api";
 import { Button, ConfirmDialog, StateNotice, StatusBadge } from "./WorkspaceUi";
+import { formatCount } from "./design-system-format";
 
 // VEH-ON-BEHALF-01 (PO Decision 4): a Reseller administrator manages a Business customer's drivers and vehicle
 // groups, and a vehicle's group, fleet number and driver, under the reseller's own identity. The server checks
 // that the customer is assigned to the reseller and records every change.
 const message = (error, fallback) => error.response?.data?.message || fallback;
 const fleetBase = customerId => `/reseller/customers/${customerId}/fleet`;
+// AUTODEV-03: the same consequences the customer's own Fleet Operations page states (shared server routes).
+function groupDeletionText(group) {
+  const vehicles = Number.isInteger(group.vehicleCount)
+    ? `${group.vehicleCount === 0 ? "No current vehicles are" : `${formatCount(group.vehicleCount, "current vehicle")} will become`} ungrouped.`
+    : "Its vehicles become ungrouped.";
+  const rules = group.alertRuleCount > 0
+    ? ` ${formatCount(group.alertRuleCount, "alert rule")} scoped to this group will also be deleted; review them with the customer first if they should be kept.` : "";
+  return `Delete the group ${group.name}? ${vehicles}${rules} The change is recorded under your name.`;
+}
 
 function useFleetLists(customerId, version) {
   const [lists, setLists] = useState(null);
@@ -36,6 +46,7 @@ export function ResellerCustomerFleet({ customerId, active, className = "" }) {
   }
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const [deactivating, setDeactivating] = useState(null);
   async function rename(event) {
     event.preventDefault();
     const { kind, item, value } = editing;
@@ -61,9 +72,14 @@ export function ResellerCustomerFleet({ customerId, active, className = "" }) {
         {lists.drivers.length ? <ul className="grid gap-1 text-sm" aria-label="Customer drivers">{lists.drivers.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2">
           {nameCell("drivers", item, item.fullName + (item.phone ? ` · ${item.phone}` : ""))}
           <StatusBadge tone={item.isActive ? "positive" : "neutral"}>{item.isActive ? "Active" : "Inactive"}</StatusBadge>
+          {Array.isArray(item.currentVehicles) && <span className="basis-full text-muted">{item.currentVehicles.length
+            ? `Assigned to ${item.currentVehicles.map(vehicle => vehicle.vehicleName).join(", ")}` : "No current vehicle assignment"}</span>}
           {active && <Button type="button" disabled={busy} aria-label={`Rename ${item.fullName}`} onClick={() => setEditing({ kind: "drivers", item, value: item.fullName })}>Rename</Button>}
           {active && item.isActive && <Button type="button" disabled={busy} aria-label={`Deactivate ${item.fullName}`}
-            onClick={() => void run(() => resellerApi.patch(`${fleetBase(customerId)}/drivers/${item.id}/deactivate`, {}), `${item.fullName} deactivated.`)}>Deactivate</Button>}
+            onClick={() => setDeactivating(item)}>Deactivate</Button>}
+          {active && !item.isActive && <Button type="button" disabled={busy} aria-label={`Reactivate ${item.fullName}`}
+            onClick={() => void run(() => resellerApi.patch(`${fleetBase(customerId)}/drivers/${item.id}/reactivate`),
+              `${item.fullName} reactivated. Earlier vehicle assignments stay ended; assign a vehicle to attribute new trips.`)}>Reactivate</Button>}
         </li>)}</ul> : <p className="text-sm text-muted">No drivers.</p>}
         {active && <form className="ds-field-row" aria-label="Add driver" onSubmit={async event => {
           event.preventDefault();
@@ -92,9 +108,13 @@ export function ResellerCustomerFleet({ customerId, active, className = "" }) {
       </div>
     </div>}
     {deleting && <ConfirmDialog title="Delete Vehicle Group" destructive confirmLabel="Delete Group" busy={busy}
-      description={`Delete the group ${deleting.name}? Its vehicles become ungrouped. The change is recorded under your name.`}
+      description={groupDeletionText(deleting)}
       onClose={() => setDeleting(null)}
       onConfirm={async () => { if (await run(() => resellerApi.delete(`${fleetBase(customerId)}/groups/${deleting.id}`), `${deleting.name} deleted.`)) setDeleting(null); }} />}
+    {deactivating && <ConfirmDialog title="Deactivate Driver" destructive confirmLabel="Deactivate Driver" busy={busy}
+      description={`Deactivate ${deactivating.fullName}? Their current vehicle assignments will end. The change is recorded under your name.`}
+      onClose={() => setDeactivating(null)}
+      onConfirm={async () => { if (await run(() => resellerApi.patch(`${fleetBase(customerId)}/drivers/${deactivating.id}/deactivate`, {}), `${deactivating.fullName} deactivated.`)) setDeactivating(null); }} />}
   </section>;
 }
 

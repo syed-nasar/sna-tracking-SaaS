@@ -5,7 +5,7 @@ import { APPLICATION_TIME_LABEL, applicationDayBoundary } from "../services/appl
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import GeofenceWorkspace from "../components/GeofenceWorkspace";
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
@@ -250,7 +250,10 @@ export function CustomerAlertWorkspace({client,base,customerName,vehiclePath}) {
 
 function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/alerts",customerName,vehiclePath}) {
   const {session}=useAuth();
-  const [tab,setTab]=useState("history");
+  // AUTODEV-03: workspace search opens /alerts?tab=geofences&geofence=ID on that geofence.
+  const [params]=useSearchParams();
+  const [tab,setTab]=useState(()=>["history","incidents","rules","geofences",...(operator?[]:["preferences"])].includes(params.get("tab"))?params.get("tab"):"history");
+  const requestedGeofence=/^[1-9]\d*$/.test(params.get("geofence")??"")?params.get("geofence"):undefined;
   const [data,setData]=useState(null);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -316,7 +319,7 @@ function AlertWorkspace({notifications,operator=false,client=tenantApi,base="/al
         ? <Incidents key={`${accountKey}:incidents`} vehicles={data.vehicles} run={run} busy={busy} {...scope}
           canWrite={!operator&&canWrite} />
       : tab==="geofences"
-        ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload} {...scope} canWrite={canWrite} />
+        ? <GeofenceWorkspace key={`${accountKey}:geofences`} data={data} run={run} reload={reload} {...scope} canWrite={canWrite} initialSelectedId={requestedGeofence} />
         : <Settings key={`${accountKey}:${tab}`} data={data} tab={tab} run={run} reload={reload} busy={busy} {...scope} canWrite={canWrite} />)}
   </main>;
   return operator ? content : <TenantLayout title={title}>{content}</TenantLayout>;

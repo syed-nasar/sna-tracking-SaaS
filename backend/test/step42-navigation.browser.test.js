@@ -127,7 +127,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       {id:"1",name:"Courier Van"},{id:"2",name:"Support Truck"},
     ]:[],groups:[],rules:[],inApp:true,email:false,smtpEnabled:false,
     nativeGeofences:Boolean(process.env.STEP435_MAP_VISUAL&&mappingVisualActive),
-    fences:process.env.STEP435_MAP_VISUAL&&mappingVisualActive ? activeMapFences() : process.env.STEP435_TRACKING_VISUAL ? [
+    // AUTODEV-03: thirty geofences, so a search link to the 28th must open the second list page.
+    fences:globalThis.deepLinkFences ? Array.from({length:30},(_,index)=>({id:String(index+1),name:"Search Fence "+String(index+1).padStart(2,"0"),
+      enabled:index%2===0,vehicles:[],geometry:{type:"circle",center:[24.85,67.01],radius:50}})) :
+    process.env.STEP435_MAP_VISUAL&&mappingVisualActive ? activeMapFences() : process.env.STEP435_TRACKING_VISUAL ? [
       {id:"1",name:"Fixture Depot",enabled:true,vehicles:["100"],geometry:{type:"circle",center:[24.855,67.008],radius:100}},
       {id:"2",name:"Disabled Depot",enabled:false,vehicles:["100"],geometry:{type:"circle",center:[24.854,67.007],radius:100}}
     ].concat(cappedTrackingFences?Array.from({length:498},(_,index)=>({id:String(index+3),name:"Other Disabled Geofence",enabled:false,vehicles:[],geometry:{type:"circle",center:[24.85,67.01],radius:25}})):[]):[]}));
@@ -589,7 +592,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.get("/api/reseller/vehicles/:id",(_req,res)=>res.json({...operatorVehicle,fleet:{groupId:null,fleetNumber:null,driverId:null},
       customer:{id:"8",name:"Reseller customer fixture",customerType:"business"}}));
     // VEH-ON-BEHALF-01: drivers, groups, fleet details and archival for the reseller's Business customer.
-    batchC.fleet={drivers:[{id:"61",fullName:"Asif Driver",phone:null,licenseNumber:null,isActive:true}],groups:[{id:"71",name:"North Routes"}],writes:[]};
+    // AUTODEV-03: the shared fleet routes return assignments and group counts to the reseller view too.
+    batchC.fleet={drivers:[{id:"61",fullName:"Asif Driver",phone:null,licenseNumber:null,isActive:true,currentVehicles:[{vehicleId:"1",vehicleName:"Courier Van"}]},
+      {id:"60",fullName:"Rafiq Former",phone:null,licenseNumber:null,isActive:false,currentVehicles:[]}],
+      groups:[{id:"71",name:"North Routes",vehicleCount:2,alertRuleCount:1}],writes:[]};
     const fleetWrite=(req,res,status,body)=>{batchC.fleet.writes.push({method:req.method,path:req.path,body:req.body,auth:req.get("Authorization")??null});
       return body===undefined?res.sendStatus(status):res.status(status).json(body);};
     app.get("/api/reseller/customers/8/fleet/drivers",(_req,res)=>res.json(batchC.fleet.drivers));
@@ -598,13 +604,17 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       phone:req.body.phone??null,licenseNumber:null,isActive:true};batchC.fleet.drivers.push(driver);fleetWrite(req,res,201,driver);});
     app.patch("/api/reseller/customers/8/fleet/groups/:id",(req,res)=>{const group=batchC.fleet.groups.find(item=>item.id===req.params.id);
       group.name=req.body.name;fleetWrite(req,res,200,group);});
+    for (const action of ["deactivate","reactivate"]) app.patch(`/api/reseller/customers/8/fleet/drivers/:id/${action}`,(req,res)=>{
+      const driver=batchC.fleet.drivers.find(item=>item.id===req.params.id);
+      if(!driver) return res.status(404).json({message:"Driver not found."});
+      driver.isActive=action==="reactivate";driver.currentVehicles=[];fleetWrite(req,res,200,driver);});
     app.patch("/api/reseller/customers/8/fleet/vehicles/:id/details",(req,res)=>fleetWrite(req,res,204));
     app.put("/api/reseller/customers/8/fleet/vehicles/:id/driver",(req,res)=>fleetWrite(req,res,204));
     app.delete("/api/reseller/vehicles/:id",(req,res)=>fleetWrite(req,res,204));
     // Decision 7: role-scoped search results (the server decides the categories).
     batchC.searches=[];
     app.post("/api/search",(req,res)=>{batchC.searches.push({scope:"tenant",query:req.body?.query,auth:req.get("Authorization")??null});
-      res.json({data:[{kind:"driver",id:"4",title:"Fixture Driver",detail:"LIC-44"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Toyota Hiace"}]});});
+      res.json({data:[{kind:"driver",id:"1",title:"Fixture Driver",detail:"LIC-44"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Toyota Hiace"}]});});
     app.post("/api/reseller/search",(req,res)=>{batchC.searches.push({scope:"reseller",query:req.body?.query,auth:req.get("Authorization")??null});
       res.json({data:[{kind:"customer",id:"8",title:"Reseller customer fixture",detail:"Business"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Reseller customer fixture"}]});});
     batchC.resellerVehicleWrites=[];
@@ -755,6 +765,12 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   if(process.env.SNA_FUEL) {
     let purchases=[];
     app.get("/api/fuel/vehicles",(_req,res)=>res.json({vehicles:[{id:"1",name:"Courier Van",archived:false}]}));
+    // AUTODEV-03: the per-vehicle list is capped at 100 vehicle/currency groups; the currency totals stay complete.
+    const limitedGroups=Array.from({length:100},(_,i)=>({vehicleId:String(100+Math.floor(i/2)),vehicle:"Limit Vehicle "+String(Math.floor(i/2)).padStart(2,"0"),
+      currency:i%2?"USD":"PKR",purchases:1,litres:(500-i)+".000",cost:(i%2?"20.0000":"5000.0000"),lastFilledOn:"2025-01-01"}));
+    app.get("/api/fuel",(_req,res,next)=>globalThis.fuelLimitedFixture?res.json({rows:[],page:1,limit:50,totalRows:240,
+      totals:[{currency:"PKR",litres:"60000.000",cost:"600000.0000",purchases:140},{currency:"USD",litres:"40000.000",cost:"4000.0000",purchases:100}],
+      byVehicle:limitedGroups,byVehicleLimited:true}):next());
     app.get("/api/fuel",(_req,res)=>res.json({rows:purchases,page:1,limit:50,totalRows:purchases.length,
       totals:purchases.map(r=>({currency:r.currency,litres:r.litres,cost:r.cost,purchases:1})),
       byVehicle:purchases.length?[{vehicleId:"1",vehicle:"Courier Van",currency:"PKR",purchases:1,litres:purchases[0].litres,cost:purchases[0].cost,lastFilledOn:"2025-01-01"},
@@ -1284,6 +1300,20 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await seed("tenant");
       await go("/reports/fuel");
       await wait("viewer sees purchases without correction controls",has("Courier Van")+" && !"+has("Record Fuel Purchase")+" && !Boolean("+button("Correct")+")");
+      // AUTODEV-03: at the 100-group cap the notice precedes the rows, says the summary is complete, and currencies stay apart.
+      globalThis.fuelLimitedFixture=true;
+      await go("/reports/fuel");
+      const limited="document.querySelector('[aria-label=\"Purchases by vehicle\"]')";
+      await wait("limited vehicle totals",limited+"?.querySelectorAll('tbody tr').length===100");
+      assert.equal(await ev(limited+".querySelector('#fuel-by-vehicle-limit').textContent"),
+        "Only the 100 vehicle and currency groups with the most litres purchased are listed. The Purchase Summary above includes every matching purchase. Select a vehicle or narrow the dates to review the rest.");
+      assert.equal(await ev("Boolean("+limited+".querySelector('#fuel-by-vehicle-limit').compareDocumentPosition("+limited+".querySelector('table'))&Node.DOCUMENT_POSITION_FOLLOWING)"),true);
+      assert.equal(await ev(limited+".querySelector('table').getAttribute('aria-describedby')"),"fuel-by-vehicle-limit");
+      assert.deepEqual(await ev("[...document.querySelectorAll('[aria-label=\"Fuel purchase results\"] > p')].map(p=>p.textContent).filter(text=>text.includes(' L purchased'))"),
+        ["60000.000 L purchased · PKR 600000.0000 · 140 records","40000.000 L purchased · USD 4000.0000 · 100 records"]);
+      assert.deepEqual(await ev("[...new Set(["+"..."+limited+".querySelectorAll('tbody td:nth-child(4)')].map(td=>td.textContent.split(' ')[0]))]"),["PKR","USD"]);
+      assert.equal(await ev("document.documentElement.scrollWidth<=innerWidth"),true);
+      globalThis.fuelLimitedFixture=false;
       return;
     }
     if (process.env.SNA_INCIDENTS) {
@@ -1643,6 +1673,28 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       }
       await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].find(o=>o.textContent.includes('Courier Van')).click()`);
       await wait("search navigates to vehicle",`location.pathname==='/vehicles' && location.search==='?vehicle=1' && !document.querySelector('dialog[aria-label="Workspace Search"]')?.open`);
+      // AUTODEV-03: driver, group, user and geofence results open the record itself, not just its page.
+      await searchIn("Workspace Search","fixture");
+      await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].find(o=>o.textContent.includes('Fixture Driver')).click()`);
+      await wait("search opens the driver",`location.pathname==='/fleet' && location.search==='?driver=1' && document.getElementById('fleet-driver-1')?.getAttribute('aria-current')==='true'`);
+      await wait("requested driver focused",`document.activeElement===document.getElementById('fleet-driver-1')`);
+      assert.equal(await ev(`document.querySelectorAll('[aria-current="true"]').length`),1);
+      await go("/fleet?group=1");
+      await wait("search opens the group",`document.getElementById('fleet-group-1')?.getAttribute('aria-current')==='true' && document.activeElement===document.getElementById('fleet-group-1')`);
+      await go("/fleet?driver=999");
+      await wait("missing driver reported",has("The requested driver is no longer listed."));
+      assert.equal(await ev(`document.querySelector('[aria-current="true"]')`),null);
+      await go("/users?user=4");
+      await wait("search opens the user",`document.getElementById('company-user-4')?.getAttribute('aria-current')==='true' && document.activeElement===document.getElementById('company-user-4')`);
+      await go("/users?user=abc");
+      await wait("invalid user parameter ignored",`!!document.getElementById('company-user-4') && !document.querySelector('[aria-current="true"]') && !${has("The requested user is no longer listed.")}`);
+      globalThis.deepLinkFences=true;
+      await go("/alerts?tab=geofences&geofence=28");
+      await wait("search opens the geofence",has("Selected: Search Fence 28")+` && [...document.querySelectorAll('.geofence-list-select[aria-pressed="true"]')].map(b=>b.textContent).join().includes('Search Fence 28')`);
+      assert.equal(await ev("[...document.querySelectorAll('.geofence-list-select')].some(b=>b.textContent.includes('Search Fence 01'))"),false,"the geofence list opens on the page that holds the requested geofence");
+      await go("/alerts?tab=unknown");
+      await wait("unknown tab falls back to history",`[...document.querySelectorAll('button[aria-pressed="true"]')].some(b=>b.textContent==='Alert History')`);
+      globalThis.deepLinkFences=false;
       // FLT-24: Live Tracking offers a sharing entry point for the selected vehicle.
       await go("/tracking");
       await wait("tracking roster","!!document.querySelector('.tracking-row[data-vehicle-id=\"1\"] .tracking-row-select')");
@@ -1880,6 +1932,44 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("operator position",has("Current Location")+" && "+has("Speed: 42 km/h")+" && "+has("recorded under your identity")
         +" && document.querySelector('section[aria-label=\"Current vehicle location\"] .leaflet-marker-icon')!==null");
       assert.ok(batchC.positionViews.some(view=>view.scope==="platform"&&view.id==="1"&&/^Bearer /.test(view.auth??"")));
+      // AUTODEV-03: operator vehicle-position map layers. Same providers as every other map; no new provider.
+      {
+        const scope='section[aria-label="Current vehicle location"]';
+        const tiles=`[...document.querySelectorAll('${scope} .leaflet-tile')].map(t=>t.src)`;
+        const attribution=`document.querySelector('${scope} .leaflet-control-attribution').textContent`;
+        const pressed=`[...document.querySelectorAll('${scope} [aria-label="Map layer"] button[aria-pressed="true"]')].map(b=>b.textContent.trim())`;
+        const pick=label=>ev(`[...document.querySelectorAll('${scope} [aria-label="Map layer"] button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+        // The layer menu must sit inside the map and clear of the zoom buttons and the attribution.
+        const layout=`(()=>{const r=e=>e.getBoundingClientRect();const map=r(document.querySelector('${scope} .leaflet-container'));
+          const menu=r(document.querySelector('${scope} [aria-label="Map layer"]'));
+          const apart=(a,b)=>a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top;
+          return menu.left>=map.left&&menu.right<=map.right&&menu.top>=map.top&&menu.bottom<=map.bottom
+            &&apart(menu,r(document.querySelector('${scope} .leaflet-control-zoom')))&&apart(menu,r(document.querySelector('${scope} .leaflet-control-attribution')));})()`;
+        assert.deepEqual(await ev(`[...document.querySelectorAll('${scope} [aria-label="Map layer"] button')].map(b=>b.textContent.trim())`),["Street","Satellite","Hybrid","Terrain"]);
+        assert.deepEqual(await ev(pressed),["Street"]);
+        await wait("operator street tiles",`${tiles}.length>0 && ${tiles}.every(src=>src.startsWith('https://tile.openstreetmap.org/'))`);
+        assert.match(await ev(attribution),/OpenStreetMap/);
+        assert.equal(await ev(layout),true,"layer menu inside the map and clear of map controls at 1440 px");
+        await pick("Satellite");
+        await wait("operator satellite tiles",`${tiles}.length>0 && ${tiles}.every(src=>src.includes('/World_Imagery/MapServer/tile/'))`);
+        assert.match(await ev(attribution),/Esri, Vantor, Earthstar Geographics/);
+        assert.doesNotMatch(await ev(attribution),/OpenStreetMap/);
+        await pick("Hybrid");
+        await wait("operator hybrid tiles",`${tiles}.some(src=>src.includes('/World_Imagery/MapServer/tile/')) && ${tiles}.some(src=>src.includes('/Reference/World_Boundaries_and_Places/MapServer/tile/'))`);
+        assert.match(await ev(attribution),/Labels: Esri/);
+        assert.deepEqual(await ev(pressed),["Hybrid"]);
+        await pick("Terrain");
+        await wait("operator terrain tiles",`${tiles}.length>0 && ${tiles}.every(src=>src.includes('/World_Topo_Map/MapServer/tile/'))`);
+        assert.doesNotMatch(await ev(attribution),/Labels: Esri/);
+        assert.equal(await ev(`document.querySelector('${scope} .leaflet-marker-icon')!==null`),true,"the vehicle marker survives layer changes");
+        await viewport(390,844);
+        await wait("operator map fits 390",fits(390));
+        assert.equal(await ev(layout),true,"layer menu inside the map and clear of map controls at 390 px");
+        await pick("Street");
+        await wait("operator street restored",`${tiles}.length>0 && ${tiles}.every(src=>src.startsWith('https://tile.openstreetmap.org/'))`);
+        assert.deepEqual(await ev(pressed),["Street"]);
+        await viewport(1440,900);
+      }
       for (const [width,height,theme] of [[1440,900,"dark"],[768,1024,"light"],[390,844,"light"]]) {
         await viewport(width,height); await setTheme(theme); await wait("operator actions fit "+width,fits(width)); await shot(`operator-actions-${theme}-${width}`);
       }
@@ -2061,6 +2151,30 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         {method:"POST",path:"/api/reseller/customers/8/fleet/drivers",body:{fullName:"Bilal Driver"}},
         {method:"PATCH",path:"/api/reseller/customers/8/fleet/groups/71",body:{name:"North and Coastal Routes"}}]);
       assert.ok(batchC.fleet.writes.every(write=>/^Bearer /.test(write.auth??"")));
+      // AUTODEV-03: the reseller view states assignments, confirms deactivation, offers reactivation and states what group deletion removes.
+      await wait("reseller driver assignments",fleetPanel+".innerText.includes('Assigned to Courier Van') && "+fleetPanel+".innerText.includes('No current vehicle assignment')");
+      await ev(`document.querySelector('button[aria-label="Deactivate Asif Driver"]').click()`);
+      await wait("reseller deactivation confirmation",`document.querySelector('dialog[open] [data-variant="danger"]')?.textContent==='Deactivate Driver'`);
+      assert.match(await ev("document.querySelector('dialog[open]').innerText"),/Their current vehicle assignments will end\. The change is recorded under your name\./);
+      assert.equal(batchC.fleet.writes.length,2,"opening the confirmation writes nothing");
+      await ev(`document.querySelector('dialog[open] [data-variant="danger"]').click()`);
+      await wait("reseller driver deactivated",has("Asif Driver deactivated.")+" && !document.querySelector('dialog[open]') && !!document.querySelector('button[aria-label=\"Reactivate Asif Driver\"]')");
+      await ev(`document.querySelector('button[aria-label="Reactivate Rafiq Former"]').click()`);
+      await wait("reseller driver reactivated",has("Rafiq Former reactivated. Earlier vehicle assignments stay ended")+" && !!document.querySelector('button[aria-label=\"Deactivate Rafiq Former\"]')");
+      assert.deepEqual(batchC.fleet.writes.slice(2).map(({method,path})=>({method,path})),[
+        {method:"PATCH",path:"/api/reseller/customers/8/fleet/drivers/61/deactivate"},
+        {method:"PATCH",path:"/api/reseller/customers/8/fleet/drivers/60/reactivate"}]);
+      await ev(`document.querySelector('button[aria-label="Delete North and Coastal Routes"]').click()`);
+      await wait("reseller group deletion confirmation",`document.querySelector('dialog[open] [data-variant="danger"]')?.textContent==='Delete Group'`);
+      assert.equal(await ev("document.querySelector('dialog[open] p').textContent"),
+        "Delete the group North and Coastal Routes? 2 current vehicles will become ungrouped. 1 alert rule scoped to this group will also be deleted; review them with the customer first if they should be kept. The change is recorded under your name.");
+      await keyPress("Escape",27);
+      await wait("reseller group confirmation closed","!document.querySelector('dialog[open]')");
+      assert.equal(batchC.fleet.writes.length,4,"cancelling group deletion writes nothing");
+      // Restore Asif, so the vehicle driver assignment below can choose an active driver.
+      await ev(`document.querySelector('button[aria-label="Reactivate Asif Driver"]').click()`);
+      await wait("reseller driver restored","!!document.querySelector('button[aria-label=\"Deactivate Asif Driver\"]')");
+      assert.equal(batchC.fleet.writes.length,5);
 
       // Decision 4: from the customer, the Reseller opens that customer's vehicles, sees the location and installs a tracker.
       await ev(`[...document.querySelectorAll('main a')].find(a=>a.textContent.trim()==="Customer Vehicles").click()`);
@@ -3037,6 +3151,17 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         assert.equal(await ev("document.querySelector('#tenantSlug').value"),"alpha");
       }
     }
+    // AUTODEV-03 root cause of the intermittent "authenticated shell" failure above: the stored-session cleanup re-ran on
+    // every in-app navigation and could delete a session stored just after sign-out. An in-app navigation from the
+    // signed-out login page must leave stored data alone; this reproduces that deterministically.
+    await go("/login");await loginPage();
+    await seed("tenant");
+    const seeded=await ev(`sessionStorage.getItem('${storageKey}')`);
+    await ev(`[...document.querySelectorAll('a')].find(a=>a.textContent.trim()==='Platform Administrator Login').click()`);
+    await wait("in-app navigation to platform login",at("/platform/login"));
+    await ev("new Promise(resolve=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)),50))");
+    assert.equal(await ev(`sessionStorage.getItem('${storageKey}')`),seeded,"an in-app navigation deleted the stored session");
+    await ev(`sessionStorage.removeItem('${storageKey}')`);
     Object.assign(profiles.tenant,{resellerSlug:"alpha",customerType:"business"});
     await go("/login");await loginPage();
     await ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Business').click()`);
@@ -5655,13 +5780,21 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     }
     await keyPress("k",75,2);
     await wait("shortcut opens search",searchDialog+".open");
+    // AUTODEV-03 root cause of the "slow search in flight" flake: a dialog's close event is dispatched as a later task.
+    // Closing and reopening within one task delivers that stale event after the reopen; it must not mark the open
+    // search closed (aria-expanded false, no requests sent). This reproduces the race deterministically.
+    await ev(`${searchDialog}.close(); ${searchTrigger}.click();`);
+    await ev("new Promise(resolve=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)),50))");
+    assert.equal(await ev(`${searchDialog}.open && ${searchField}.getAttribute('aria-expanded')`),"true","a stale close event left the reopened search marked closed");
     const before=searchRequests.length;
     await typeSearch("slow");
     await wait("waiting for slow search",has("Searching records"));
     // WC-15: deterministic. The slow request must have reached the server (debounce elapsed) before the next query
     // is typed, and the stale answer must have been sent before checking that it was ignored.
     const until=async (label,test,limit=10000)=>{ const end=Date.now()+limit;
-      while(!test()){ if(Date.now()>end) throw new Error("Timed out: "+label); await new Promise(resolve=>setTimeout(resolve,25)); } };
+      while(!test()){ if(Date.now()>end) throw new Error("Timed out: "+label+" "+JSON.stringify({requests:searchRequests.slice(before),answered:searchAnswered,
+        page:await ev(`JSON.stringify({open:${searchDialog}?.open,value:${searchField}?.value,active:document.activeElement?.outerHTML.slice(0,120),focus:document.hasFocus(),path:location.pathname,status:${searchDialog}?.querySelector('[role=status],[role=alert]')?.textContent})`)}));
+        await new Promise(resolve=>setTimeout(resolve,25)); } };
     await until("slow search in flight",()=>searchRequests.slice(before).includes("slow"));
     const answeredBefore=searchAnswered.length;
     await typeSearch("fi");

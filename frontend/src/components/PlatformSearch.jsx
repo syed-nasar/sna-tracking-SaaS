@@ -20,12 +20,12 @@ const tenantResources = {
   vehicle: { label: "Vehicles", icon: Truck, path: id => `/vehicles?vehicle=${id}` },
   archived: { label: "Archived Vehicles", icon: Archive, path: id => `/vehicles?archive=1&vehicle=${id}` },
   subscription: { label: "Tracking Subscriptions", icon: Receipt, path: () => "/billing" },
-  driver: { label: "Drivers", icon: UserRound, path: () => "/fleet" },
-  group: { label: "Vehicle Groups", icon: UsersRound, path: () => "/fleet" },
-  geofence: { label: "Geofences", icon: MapPinned, path: () => "/alerts" },
+  driver: { label: "Drivers", icon: UserRound, path: id => `/fleet?driver=${id}` },
+  group: { label: "Vehicle Groups", icon: UsersRound, path: id => `/fleet?group=${id}` },
+  geofence: { label: "Geofences", icon: MapPinned, path: id => `/alerts?tab=geofences&geofence=${id}` },
   gps: { label: "GPS Devices", icon: Cpu, path: () => "/devices" },
   sim: { label: "SIM Cards", icon: Smartphone, path: () => "/devices" },
-  user: { label: "Users", icon: Users, path: () => "/users" },
+  user: { label: "Users", icon: Users, path: id => `/users?user=${id}` },
 };
 
 export function TenantSearch({ groups }) {

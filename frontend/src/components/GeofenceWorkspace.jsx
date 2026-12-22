@@ -296,12 +296,14 @@ function assignmentNames(fence, vehicles) {
   return names.length ? names.join(", ") : "No assigned vehicles";
 }
 
-export default function GeofenceWorkspace({ data, reload, run, canWrite, client = tenantApi, base = "/alerts" }) {
+export default function GeofenceWorkspace({ data, reload, run, canWrite, client = tenantApi, base = "/alerts", initialSelectedId }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  // AUTODEV-03: a requested geofence (from search) starts selected, on its own list page, and visible even if disabled.
+  const requestedIndex = initialSelectedId ? (data.fences ?? EMPTY_FENCES).findIndex(fence => String(fence.id) === initialSelectedId) : -1;
   const [showDisabled, setShowDisabled] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [selectedId, setSelectedId] = useState("");
+  const [offset, setOffset] = useState(() => requestedIndex > 0 ? Math.floor(requestedIndex / PAGE_SIZE) * PAGE_SIZE : 0);
+  const [selectedId, setSelectedId] = useState(() => requestedIndex >= 0 ? initialSelectedId : "");
   const [draft, setDraft] = useState(null);
   const fences = data.fences ?? EMPTY_FENCES;
   const filtered = useMemo(() => fences.filter(fence =>

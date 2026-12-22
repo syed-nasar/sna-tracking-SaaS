@@ -2,6 +2,7 @@ import { DataTable } from "../components/EnterpriseUi";
 import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { requestedRecordClass as requestedClass, useRequestedRecord } from "../components/use-requested-record";
 import TenantLayout from "../components/TenantLayout";
 import { Button, Modal, PanelHeader, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatCount, formatTimestamp } from "../components/design-system-format";
@@ -54,8 +55,10 @@ function useFleetDirectory(resource) {
   return { items, error, notice, saving: saving || reading, mutate, refresh: () => setRevision(value => value + 1) };
 }
 
+// AUTODEV-03: workspace search opens /fleet?driver=ID or /fleet?group=ID on that record.
 function Groups({ canManage }) {
   const { items, error, notice, saving, mutate, refresh } = useFleetDirectory("groups");
+  const target = useRequestedRecord("group", items, "fleet-group");
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState("");
@@ -111,9 +114,11 @@ function Groups({ canManage }) {
       {items?.length === 0 && <p className="text-sm text-muted">No vehicle groups yet.</p>}
       {items?.length > 0 && <SearchField label="Search vehicle groups" value={search} onChange={setSearch} />}
       {items?.length > 0 && groups.length === 0 && <p className="text-sm text-muted">No groups match your search.</p>}
+      {target.missing && <p role="status" className="text-sm text-muted">The requested vehicle group is no longer listed. It may have been deleted.</p>}
       <ul className="divide-y divide-line">
         {groups?.map((group) => (
-          <li key={group.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+          <li key={group.id} id={`fleet-group-${group.id}`} tabIndex={-1} aria-current={String(group.id) === target.requested ? "true" : undefined}
+            className={"flex flex-wrap items-center justify-between gap-3 py-3" + requestedClass(String(group.id) === target.requested)}>
             <span className="min-w-0 break-words"><span className="font-medium">{group.name}</span>
               {Number.isInteger(group.vehicleCount) && <span className="block text-sm text-muted">
                 {formatCount(group.vehicleCount, "vehicle")}{group.alertRuleCount > 0 ? ` · ${formatCount(group.alertRuleCount, "alert rule")}` : ""}
@@ -253,6 +258,7 @@ function AssignmentHistory({ driver, onClose }) {
 
 function Drivers({ canManage }) {
   const { items, error, notice, saving, mutate, refresh } = useFleetDirectory("drivers");
+  const target = useRequestedRecord("driver", items, "fleet-driver");
   const [editing, setEditing] = useState(null);
   const [historyId, setHistoryId] = useState(null);
   const [deactivating, setDeactivating] = useState(null);
@@ -322,9 +328,11 @@ function Drivers({ canManage }) {
         </select>
       </div>}
       {items?.length > 0 && visibleDrivers.length === 0 && <p className="text-sm text-muted">No drivers match your filters.</p>}
+      {target.missing && <p role="status" className="text-sm text-muted">The requested driver is no longer listed.</p>}
       <ul className="divide-y divide-line">
         {visibleDrivers?.map((driver) => (
-          <li key={driver.id} className="space-y-2 py-3">
+          <li key={driver.id} id={`fleet-driver-${driver.id}`} tabIndex={-1} aria-current={String(driver.id) === target.requested ? "true" : undefined}
+            className={"space-y-2 py-3" + requestedClass(String(driver.id) === target.requested)}>
             <div className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 break-words font-medium">{driver.fullName}</span>
               <StatusBadge domain="lifecycle" status={driver.isActive ? "active" : "inactive"} />

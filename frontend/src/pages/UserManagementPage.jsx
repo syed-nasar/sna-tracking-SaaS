@@ -6,6 +6,7 @@ import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { TenantPageNotice } from "../components/PageNotice";
+import { requestedRecordClass, useRequestedRecord } from "../components/use-requested-record";
 
 const roles = [
   ["viewer", "Viewer"],
@@ -28,6 +29,7 @@ function UserManagement({ profile }) {
   const reading = revision !== completed;
   const refresh = () => setRevision(value => value + 1);
   const [users, setUsers] = useState(null);
+  const target = useRequestedRecord("user", users, "company-user");
   const [loadError, setLoadError] = useState("");
   const [formError, setFormError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -150,11 +152,13 @@ function UserManagement({ profile }) {
             <section className={panelClass}>
               <h2 className="mb-4 text-lg font-semibold">Company Users</h2>
               {updateError && <StateNotice error>{updateError}</StateNotice>}
+              {target.missing && <p role="status" className="text-sm text-muted">The requested user is no longer listed.</p>}
               <ul className="divide-y divide-line">
                 {users.map((user) => {
                   const isSelf = String(user.id) === String(profile.id);
                   return (
-                    <li key={user.id} className="grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_13rem_7rem_7rem] md:items-center">
+                    <li key={user.id} id={`company-user-${user.id}`} tabIndex={-1} aria-current={String(user.id) === target.requested ? "true" : undefined}
+                      className={"grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_13rem_7rem_7rem] md:items-center" + requestedRecordClass(String(user.id) === target.requested)}>
                       <div className="min-w-0">
                         <p className="break-words font-medium">{user.fullName}{isSelf && " (you)"}</p>
                         <p className="break-all text-sm text-muted">{user.email}</p>
