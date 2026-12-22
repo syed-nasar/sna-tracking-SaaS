@@ -429,7 +429,10 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const summary=await request(daily,viewerAuth);
       assert.equal(summary.total,2);
       assert.deepEqual(summary.items.map(row=>row.message),["last","start"]);
-      assert.deepEqual(await request(daily,personalAuth),{day:"2026-12-18",total:0,items:[]});
+      // AUTODEV-02: each item carries its vehicle id, and the day's alerts are counted by severity.
+      assert.ok(summary.items.every(row=>String(row.vehicle_id)===String(customerVehicle.id)));
+      assert.deepEqual(summary.bySeverity,[{severity:"warning",count:2}]);
+      assert.deepEqual(await request(daily,personalAuth),{day:"2026-12-18",total:0,bySeverity:[],items:[]});
       await request(daily,{expected:401});
       await request("/alerts/daily-summary?day=2026-02-30",{...viewerAuth,expected:400});
       await db(`INSERT INTO alert_events(tenant_id,rule_id,vehicle_id,vehicle_name,type,severity,message,occurred_at)

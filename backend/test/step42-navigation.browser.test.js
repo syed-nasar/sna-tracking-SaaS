@@ -150,7 +150,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     if(index<0)return res.sendStatus(404);
     fences.splice(index,1);res.sendStatus(204);
   });
-  app.get("/api/alerts/daily-summary",(req,res)=>res.json({day:req.query.day,total:2,items:[{id:"1",severity:"warning",vehicle_name:"Courier Van",message:"Daily alert fixture",occurred_at:"2026-12-18T19:00:00.000Z"}]}));
+  app.get("/api/alerts/daily-summary",(req,res)=>res.json({day:req.query.day,total:2,bySeverity:[{severity:"critical",count:1},{severity:"warning",count:1}],items:[{id:"1",severity:"warning",vehicle_id:"1",vehicle_name:"Courier Van",message:"Daily alert fixture",occurred_at:"2026-12-18T19:00:00.000Z"}]}));
   let attentionOverflow=false;
   app.get("/api/alerts/history",(req,res)=>{
     if (!process.env.SNA_BATCH_B || !req.query.until) return res.json({items:[]});
@@ -1557,6 +1557,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         if(role==="business")await wait("one vehicle capacity percentage",`(()=>{const panels=document.querySelectorAll('[aria-label="Vehicle capacity"]');return panels.length===1&&panels[0].innerText.includes("40%");})()`);
         else await wait("no capacity panel for personal",`!!document.querySelector('.wc15-spotlight') && document.querySelectorAll('[aria-label="Vehicle capacity"]').length===0`);
         await wait("daily alert",panel+"?.innerText.includes('Recorded Alerts (2)')");
+        // AUTODEV-02: severity counts for the day and a working vehicle link on each listed alert.
+        assert.deepEqual(await ev("[...document.querySelectorAll('[aria-label=\"Recorded alerts by severity\"] li')].map(li=>li.innerText.replace(/\\s+/g,' ').trim())"),["Critical 1","Warning 1"]);
+        assert.equal(await ev("[...document.querySelectorAll('[aria-label=\"Daily alert activity\"] a')].some(a=>a.textContent==='Courier Van'&&new URL(a.href).search==='?vehicle=1')"),true);
         await wait("trip snapshot ready",`!!(${load})`);
         // The earlier business snapshot click requested trips and then operational utilization.
         assert.equal(reportRequests.length,initialReports+(role==="personal"?2:0),"dashboard makes no automatic provider report request");

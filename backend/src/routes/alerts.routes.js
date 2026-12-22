@@ -192,15 +192,19 @@ tenant.get("/daily-summary",async(req,res)=>{
     return invalid(res,"Provide a valid calendar date.");
   }
   res.set("Cache-Control","private, no-store");
-  const {rows}=await pool.query(
-    `SELECT id,severity,vehicle_name,message,occurred_at,count(*) OVER()::integer AS total
-     FROM alert_events
-     WHERE tenant_id=$1
+  const dayWindow=`tenant_id=$1
        AND occurred_at>=($2::date::timestamp AT TIME ZONE 'Asia/Karachi')
-       AND occurred_at<(($2::date+1)::timestamp AT TIME ZONE 'Asia/Karachi')
-     ORDER BY occurred_at DESC,id DESC LIMIT 5`,[req.auth.tenantId,day]
-  );
-  res.json({day,total:rows[0]?.total ?? 0,items:rows.map(({total: _total,...event})=>event)});
+       AND occurred_at<(($2::date+1)::timestamp AT TIME ZONE 'Asia/Karachi')`;
+  // AUTODEV-02: vehicle_id lets the dashboard link each alert's vehicle (the client already expected it), and the
+  // same day's recorded alerts are counted by severity. Both read only existing recorded alert events.
+  const [{rows},{rows:severities}]=await Promise.all([
+    pool.query(`SELECT id,severity,vehicle_id,vehicle_name,message,occurred_at,count(*) OVER()::integer AS total
+     FROM alert_events WHERE ${dayWindow}
+     ORDER BY occurred_at DESC,id DESC LIMIT 5`,[req.auth.tenantId,day]),
+    pool.query(`SELECT severity,count(*)::integer AS count FROM alert_events WHERE ${dayWindow}
+     GROUP BY severity ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,severity`,[req.auth.tenantId,day]),
+  ]);
+  res.json({day,total:rows[0]?.total ?? 0,bySeverity:severities,items:rows.map(({total: _total,...event})=>event)});
 });
 // FLT-13/26/28 active incidents. Recorded alert history above is unchanged.
 const OPEN_INCIDENT_LIMIT = 200;

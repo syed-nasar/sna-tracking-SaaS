@@ -107,6 +107,12 @@ export default function DailyOperations({vehicles,vehicleListReady,personal}) {
           <h3 className="font-semibold">Recorded Alerts{typeof alerts?.total==="number" ? ` (${alerts.total})` : ""}</h3>
           <Link className="text-sm text-accent" to="/alerts">Open Alerts</Link>
         </div>
+        {/* AUTODEV-02: the day's recorded alerts by severity (all of them, not only the five listed). */}
+        {alerts?.bySeverity?.length>0 && <ul className="flex flex-wrap gap-2" aria-label="Recorded alerts by severity">
+          {alerts.bySeverity.map(entry=><li key={entry.severity} className="flex items-center gap-1 text-sm">
+            <StatusBadge domain="alertSeverity" status={entry.severity} /><span>{entry.count}</span>
+          </li>)}
+        </ul>}
         {!alerts ? <StateNotice loading>Loading alert activity</StateNotice> : alerts.error ?
           <StateNotice error>Alert activity is temporarily unavailable.</StateNotice> : alerts.items.length===0 ?
           <p className="text-sm text-muted">No alerts were recorded for this day.</p> :
