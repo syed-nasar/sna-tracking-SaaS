@@ -2,6 +2,11 @@ const labels = {
   // Step 43.6 MIG-03/05/06/07.
   "gps_device.decommissioned": "GPS Device Decommissioned",
   "gps_device.redirection_checked": "GPS Redirection Checked",
+  "gps_device.redirection_started": "GPS Redirection Started",
+  "gps_device.redirection_attempted": "GPS Redirection Change Applied",
+  "gps_device.redirection_confirmed": "GPS Redirection Confirmed",
+  "gps_device.redirection_failed": "GPS Redirection Failed",
+  "gps_device.redirection_cancelled": "GPS Redirection Cancelled",
   "migration.outbound_previewed": "Outbound Export Previewed",
   "migration.outbound_exported": "Outbound Export Downloaded",
   "vehicle.history_exported": "Position History Exported",

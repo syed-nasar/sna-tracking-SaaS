@@ -41,7 +41,10 @@ async function gather(db, deviceId, lock) {
     db.query(`SELECT e.id,e.created_at,e.details,p.full_name FROM gps_device_events e LEFT JOIN platform_admins p ON p.id=e.platform_admin_id
       WHERE e.device_id=$1 AND e.action='lifecycle_changed' AND e.details->>'decommissioned'='true' ORDER BY e.id DESC LIMIT 1`, [device.id]),
   ]);
-  return { device, vehicle: vehicle.rows[0] ?? null, completedInstallations: history.rows[0].count, sim: sim.rows[0] ?? null,
+  // D-22: an open tracked redirection blocks retirement. Migration 041 may not be applied yet.
+  const { rows: [schema] } = await db.query("SELECT to_regclass('public.gps_redirection_operations') IS NOT NULL AS present");
+  const redirectionOpen = schema.present && (await db.query("SELECT 1 FROM gps_redirection_operations WHERE device_id=$1 AND status IN ('pending','attempted')", [device.id])).rowCount > 0;
+  return { device, redirectionOpen, vehicle: vehicle.rows[0] ?? null, completedInstallations: history.rows[0].count, sim: sim.rows[0] ?? null,
     subscription: subscription.rows[0] ?? null, provisioningActive: provisioning.rows[0].count > 0, events: events.rows[0].count,
     decommission: decommission.rows[0] ?? null };
 }
@@ -59,12 +62,13 @@ function blockersFor(state) {
   if (state.sim) blockers.push({ code: "sim_assigned", message: "End the SIM assignment in SIM Connectivity first. The SIM keeps its own lifecycle." });
   if (state.subscription) blockers.push({ code: "subscription", message: `Cancel or move the ${state.subscription.status} tracking subscription first.` });
   if (state.provisioningActive) blockers.push({ code: "provisioning", message: "Wait for the provisioning request to finish." });
+  if (state.redirectionOpen) blockers.push({ code: "redirection", message: "Finish, fail or cancel the open redirection operation first." });
   return blockers;
 }
 
 // The whole device row is fingerprinted, so any change after the preview is detected.
 const fingerprintOf = state => createHash("sha256").update(JSON.stringify([Object.entries(state.device).sort(([a], [b]) => a.localeCompare(b)), state.sim?.id ?? null,
-  state.subscription ? [String(state.subscription.id), state.subscription.status] : null, state.provisioningActive])).digest("hex");
+  state.subscription ? [String(state.subscription.id), state.subscription.status] : null, state.provisioningActive, Boolean(state.redirectionOpen)])).digest("hex");
 
 function record(row) {
   return row ? { at: row.created_at, by: row.full_name ?? "SNA Platform", reason: row.details?.reason ?? null,

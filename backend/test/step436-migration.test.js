@@ -139,3 +139,23 @@ test("MIG-07 history exports CSV and GPX 1.1 per installation window", () => {
   assert.equal(historyExport.render(windows, "kml"), null);
   assert.equal(historyExport.render([], "gpx").count, 0);
 });
+
+test("D-22 tracked redirection reports 503 without migration 041 and never touches other tables", async t => {
+  const pool = require("../src/config/db");
+  const operations = require("../src/services/gps-redirection-operations.service");
+  const seen = [];
+  t.mock.method(pool, "query", async sql => { seen.push(sql); return { rows: [{ ok: false }] }; });
+  for (const action of [() => operations.list({ adminId: "1" }, "5"), () => operations.start({ adminId: "1" }, "5", {}),
+    () => operations.check({ adminId: "1" }, "5", { revision: 1 })]) {
+    await assert.rejects(action(), error => error.status === 503 && /migration 041/.test(error.message));
+  }
+  assert.ok(seen.every(sql => /to_regclass/.test(sql)), "only the schema probe runs");
+});
+
+test("D-22 an open redirection blocks decommissioning and changes the fingerprint", () => {
+  const state = { device: { id: 5, lifecycle_status: "available", tenant_id: null }, sim: null, subscription: null, provisioningActive: false };
+  assert.deepEqual(decommission.blockersFor(state), []);
+  assert.deepEqual(decommission.blockersFor({ ...state, redirectionOpen: true }).map(row => row.code), ["redirection"]);
+  assert.notEqual(decommission.fingerprintOf(state), decommission.fingerprintOf({ ...state, redirectionOpen: true }));
+  assert.deepEqual(decommission.blockersFor({ ...state, redirectionOpen: true, device: { ...state.device, lifecycle_status: "retired" } }), []);
+});

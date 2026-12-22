@@ -6,6 +6,7 @@ const { requirePlatformAuth } = require("../middleware/platform-auth.middleware"
 const R = require("../services/resellers");
 const redirection = require("../services/gps-redirection.service");
 const outbound = require("../services/outbound-transfer.service");
+const operations = require("../services/gps-redirection-operations.service");
 const pool = require("../config/db");
 
 function build(kind) {
@@ -42,6 +43,16 @@ function build(kind) {
     }
     res.json(result);
   }));
+
+  // MIG-03 / D-22: tracked redirection operations (migration 041). Manual only; each action needs the current revision.
+  router.get("/devices/:id/redirection/operations", run(async (req, res) => res.json(await operations.list(scope(req), req.params.id))));
+  router.post("/devices/:id/redirection/operations", run(async (req, res) => {
+    const result = await operations.start(scope(req), req.params.id, req.body);
+    res.status(result.replayed ? 200 : 201).json(result);
+  }));
+  for (const [path, action] of [["attempted", "attempted"], ["check", "check"], ["cancel", "cancel"], ["fail", "fail"]]) {
+    router.post(`/redirection/operations/:operationId/${path}`, run(async (req, res) => res.json(await operations[action](scope(req), req.params.operationId, req.body))));
+  }
 
   // MIG-05: preview, then download each file with the preview's fingerprint.
   router.get("/outbound/preview", run(async (req, res) => res.json(await outbound.preview(scope(req), req.query))));

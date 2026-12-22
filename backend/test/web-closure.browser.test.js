@@ -222,7 +222,30 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
     if (req.body?.fingerprint !== migrationFingerprint || req.body?.confirm !== true) return res.status(400).json({ message: "Preview the decommissioning first." });
     decommissioned = true; res.status(201).json({ replayed: false, deviceId: "31", lifecycleStatus: "retired" });
   });
+  // D-22 tracked redirection operations (stateful mock of the revisioned lifecycle).
+  const redirectOps = [];
+  const opEvent = (action, status, detail) => ({ action, status, detail, at: new Date().toISOString(), by: "Fixture Dealer" });
   for (const kind of ["platform", "reseller"]) {
+    app.get(`/api/${kind}/migration/devices/:id/redirection/operations`, (req, res) => res.json({ deviceId: req.params.id,
+      operations: redirectOps.filter(row => row.deviceId === req.params.id).slice().reverse() }));
+    app.post(`/api/${kind}/migration/devices/:id/redirection/operations`, (req, res) => {
+      if (!/^[0-9a-f-]{36}$/.test(req.body?.idempotencyKey ?? "")) return res.status(400).json({ message: "A request key (UUID) is required." });
+      const row = { id: String(redirectOps.length + 1), deviceId: req.params.id, direction: "inbound", method: "manual", destination: { host: "gps.example.test", port: 5023 },
+        status: "pending", revision: 1, evidence: null, createdAt: new Date().toISOString(), completedAt: null, requestedBy: "Fixture Dealer", hardwareVerification: "pending",
+        events: [opEvent("started", "pending", "Inbound to SNA at gps.example.test:5023")] };
+      redirectOps.push(row); res.status(201).json({ replayed: false, operation: row });
+    });
+    app.post(`/api/${kind}/migration/redirection/operations/:op/:action`, (req, res) => {
+      const row = redirectOps.find(item => item.id === req.params.op);
+      if (!row) return res.status(404).json({ message: "Redirection operation not found." });
+      if (req.body?.revision !== row.revision) return res.status(409).json({ message: "This operation changed. Reload it and try again." });
+      if (req.params.action === "attempted" && row.status === "pending") { row.status = "attempted"; row.attemptedAt = req.body.attemptedAt; row.events.push(opEvent("attempted", "attempted", null)); }
+      else if (req.params.action === "check" && row.status === "attempted") {
+        row.status = "confirmed"; row.completedAt = new Date().toISOString(); row.evidence = { outcome: "confirmed_by_telemetry", checkedAt: row.completedAt };
+        row.events.push(opEvent("checked", "confirmed", "confirmed_by_telemetry"), opEvent("confirmed", "confirmed", "Valid GPS telemetry received after the change."));
+      } else return res.status(409).json({ message: "Not allowed in this state." });
+      row.revision += 1; res.json(row);
+    });
     app.get(`/api/${kind}/migration/devices/:id/redirection`, (req, res) => res.json(plan(kind, req.params.id)));
     app.get(`/api/${kind}/migration/devices/:id/redirection/evidence`, (req, res) => res.json({ deviceId: req.params.id, direction: "inbound", since: req.query.since,
       outcome: "confirmed_by_telemetry", stages: { commandAccepted: { state: "not_applicable" }, deviceAcknowledged: { state: "not_applicable" },
@@ -692,6 +715,22 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       assert.ok(await ev("document.documentElement.scrollWidth<=innerWidth+1"), "outbound export fits 390 px");
       await shot("wc05-outbound-reseller-mobile-390", { captureBeyondViewport: true });
       await viewport(1440, 900);
+      // D-22: a tracked operation on the reseller's tracker: start, record the applied change, check. Mocked telemetry only.
+      await wait("tracked redirection", "document.querySelector('[aria-label=\"Tracked redirection\"]')?.innerText.includes('Start Tracked Redirection')");
+      await click(button("Start Tracked Redirection"));
+      await wait("operation pending", "document.querySelector('[aria-label=\"Open redirection operation\"]')?.innerText.includes('Awaiting the change')");
+      const startPost = migrationRequests.find(r => r.method === "POST" && r.path === "/api/reseller/migration/devices/41/redirection/operations");
+      assert.match(startPost.body.idempotencyKey, /^[0-9a-f-]{36}$/);
+      assert.equal(startPost.body.destination, "sna");
+      await click(button("Record Change Applied"));
+      await wait("operation attempted", "document.querySelector('[aria-label=\"Open redirection operation\"]')?.innerText.includes('Change applied, awaiting evidence')");
+      await ev("document.querySelector('[aria-label=\"Tracked redirection\"]').scrollIntoView({block:'center'}); true"); await sleep(300);
+      await shot("wc05-tracked-redirection-attempted-light-1440");
+      await click(button("Check and Update"));
+      await wait("operation confirmed", "document.querySelector('[aria-label=\"Previous redirection operations\"]')?.innerText.includes('Confirmed')");
+      assert.deepEqual(migrationRequests.filter(r => r.method === "POST" && r.path.startsWith("/api/reseller/migration/redirection/operations/1/"))
+        .map(r => [r.path.split("/").pop(), r.body.revision]), [["attempted", 1], ["check", 2]], "each action sends the current revision");
+      assert.ok(await ev("document.querySelector('[aria-label=\"Tracked redirection\"]').innerText.includes('Physical verification on this tracker model is pending')"));
       assert.ok(migrationRequests.every(r => /^Bearer /.test(r.auth ?? "")), "every migration request is authenticated");
       assert.ok(!migrationRequests.some(r => r.path.includes("/outbound/export/sim")), "a reseller never requests SIM files");
       assert.deepEqual(pageErrors, [], "no page exceptions");

@@ -317,6 +317,54 @@ Evidence: `Development-Workspace\verification-evidence\office-rehearsal-040-2026
 
 Never apply this procedure to AWS.
 
+## Migration 041 (Step 43.6 D-22, MIG-03 tracked redirection)
+
+**Status: prepared and tested on disposable PostgreSQL only.** It is not applied to the office database or to any other environment. Applying it to the office database needs separate owner authorization.
+
+`041_gps_redirection_operations.sql` is additive. It adds:
+
+| Object | Purpose |
+|---|---|
+| `gps_redirection_operations` | One row for each manual redirection of a tracker: direction, destination host and port, status, revision, request key, requester, baseline provider contact, when the change was applied, the receiving provider's confirmation (outbound) and the last evidence |
+| `gps_redirection_events` | The history of each operation: started, change applied, checked, confirmed, failed, cancelled, with the actor |
+| `gps_redirection_open_idx` | A unique partial index: at most one open (`pending` or `attempted`) operation per device |
+| `gps_redirection_guard()` and two triggers | Rows cannot be deleted, events cannot change, and a finished operation is frozen. Updates must advance `revision` by one and cannot change the device, destination, requester or request key |
+
+The only method is `manual`: SNA sends no command or SMS. An inbound operation is confirmed only by a valid GPS fix received after the change. An outbound operation is confirmed only when SNA stopped receiving the tracker *and* the receiving provider's confirmation is recorded. A table CHECK enforces the outbound rule as well.
+
+It changes no existing table, and there is no backfill.
+
+**Consequence of not applying it.** The application keeps working:
+- the tracked-operation endpoints return 503, naming migration 041;
+- the Redirection Assistance panel shows that notice;
+- plans and connection checks work as before;
+- decommissioning skips the open-redirection blocker;
+- `npm run db:check` prints a non-fatal advisory.
+
+This is deliberate: the office backend must keep starting until the owner authorizes 041.
+
+**Procedure, once authorized.**
+1. Verify the target as in step 1 above. On a consistent schema through 040, confirm that `gps_redirection_operations` and `gps_redirection_events` are absent.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above, and rehearse on a restored copy (WC-D06).
+3. Apply the file as written. It has its own `BEGIN` and `COMMIT`, so do not add `-1`.
+4. Run `npm run db:check`. The 041 advisory must be gone.
+5. A running backend detects the tables on the next request. A restart is not required.
+
+**Rollback.**
+- **Before any operation is recorded:** `DROP TABLE gps_redirection_events, gps_redirection_operations; DROP FUNCTION gps_redirection_guard();`. The application returns to the 503 behaviour.
+- **After operations are recorded:** the rows are audit records. Export them first, for example with `\copy (SELECT ...) TO ...` for both tables, or keep the tables. Dropping them loses the redirection history, while the `platform_audit_logs` and `reseller_audit` entries remain.
+- **Restoring the backup** also discards later writes in other tables, so it needs a separate recovery decision.
+
+**Disposable evidence.** The `mig` suite in `backend/test/run-disposable-integration.ps1` (subtest "D-22 tracked redirection"). It covers:
+- lifecycle, stale revisions, the request key, including a concurrent retry;
+- one open operation per device, and concurrent checks;
+- unknown, awaiting and confirmed evidence;
+- the outbound provider-confirmation rule;
+- cross-reseller isolation and customer refusal;
+- cancel and fail;
+- the decommissioning blocker;
+- audit records and the immutability triggers.
+
 ## Migration 042 (Step 43.6 D-24, DEF-436-01)
 
 **Status: prepared and tested on disposable PostgreSQL only.** It is not applied to the office database or to any other environment. Applying it to the office database needs separate owner authorization.

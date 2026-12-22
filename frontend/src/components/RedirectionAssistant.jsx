@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
+import RedirectionOperations from "./RedirectionOperations";
 
 // Step 43.6 MIG-03: manual redirection plan and stage-by-stage connection evidence for one tracker.
 // Nothing here sends anything to a tracker. The server never reports a later stage than it observed.
@@ -24,6 +25,7 @@ export default function RedirectionAssistant({ client, base, deviceId }) {
   const [port, setPort] = useState("");
   const [since, setSince] = useState(() => localInput(Date.now() - 3600000));
   const [plan, setPlan] = useState(null);
+  const [planQuery, setPlanQuery] = useState(null);
   const [evidence, setEvidence] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,8 +38,8 @@ export default function RedirectionAssistant({ client, base, deviceId }) {
       const params = destination === "sna" ? { destination } : { destination, host: host.trim(), port: port.trim() };
       const { data } = await client.get(url, { params });
       if (!validPlan(data)) throw new Error("The redirection plan is unavailable.");
-      setPlan(data);
-    } catch (failure) { setPlan(null); setError(message(failure, failure.message || "The redirection plan is unavailable.")); }
+      setPlan(data); setPlanQuery(params);
+    } catch (failure) { setPlan(null); setPlanQuery(null); setError(message(failure, failure.message || "The redirection plan is unavailable.")); }
     finally { setBusy(false); }
   }
   async function check() {
@@ -57,7 +59,7 @@ export default function RedirectionAssistant({ client, base, deviceId }) {
     <p className="text-sm text-muted">Manual configuration only. SNA sends no command or SMS to the tracker. Physical verification on this model is pending.</p>
     <form className="grid gap-2 md:grid-cols-4" onSubmit={event => void loadPlan(event)}>
       <label className="ds-field">Destination
-        <select className="field-control" value={destination} onChange={event => { setDestination(event.target.value); setPlan(null); setEvidence(null); }}>
+        <select className="field-control" value={destination} onChange={event => { setDestination(event.target.value); setPlan(null); setPlanQuery(null); setEvidence(null); }}>
           <option value="sna">SNA Fleet (inbound)</option>
           <option value="other">Another provider (outbound)</option>
         </select>
@@ -92,6 +94,7 @@ export default function RedirectionAssistant({ client, base, deviceId }) {
         <Button disabled={busy} onClick={() => void check()}>Check Connection</Button>
       </div> : <p className="text-muted">The connection can be checked once the tracker is linked to the SNA provider.</p>}
     </div>}
+    <RedirectionOperations client={client} base={base} deviceId={deviceId} plan={plan} planQuery={planQuery} />
     {evidence && <div className="grid gap-2 text-sm" aria-label="Redirection evidence">
       <p><StatusBadge tone={OUTCOMES[evidence.outcome]?.[1] ?? "neutral"}>{OUTCOMES[evidence.outcome]?.[0] ?? evidence.outcome}</StatusBadge></p>
       <ul className="grid gap-1 sm:grid-cols-2">{STAGES.map(([key, text]) => {

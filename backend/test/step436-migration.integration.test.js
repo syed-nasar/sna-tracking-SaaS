@@ -1,4 +1,4 @@
-// Step 43.6 MIG-03, MIG-05, MIG-06 and MIG-07 over HTTP and disposable PostgreSQL.
+// Step 43.6 MIG-03 (with the D-22 tracked lifecycle), MIG-05, MIG-06 and MIG-07 over HTTP and disposable PostgreSQL.
 // Synthetic fixtures and a mocked provider only: nothing here verifies physical trackers.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
@@ -231,6 +231,103 @@ test("Step 43.6 migration and device lifecycle over HTTP and disposable PostgreS
     assert.ok(await one("SELECT id FROM gps_devices WHERE id=$1", [spare.id]), "the device record is never deleted");
     // A retired tracker cannot be allocated or receive a SIM.
     assert.equal((await call(`/platform/devices/inventory/${spare.id}/allocation`, platform, "PATCH", { action: "allocate", tenantId: String(tenantA.id) })).status, 409);
+  });
+
+  await t.test("D-22 tracked redirection: lifecycle, evidence, idempotency, concurrency, scope and retained history", async () => {
+    const key = () => require("node:crypto").randomUUID();
+    const base = id => `/platform/migration/devices/${id}/redirection/operations`;
+    const op = (id, action) => `/platform/migration/redirection/operations/${id}/${action}`;
+    const rbase = id => `/reseller/migration/devices/${id}/redirection/operations`;
+    const rop = (id, action) => `/reseller/migration/redirection/operations/${id}/${action}`;
+    const ago = ms => new Date(Date.now() - ms).toISOString();
+    latest.set("9001", [{ deviceId: 9001, protocol: "gt06", valid: true, latitude: 24.8, longitude: 67, serverTime: installedAt, fixTime: installedAt }]);
+    providerDevices.set("9001", { id: 9001, lastUpdate: ago(7200000) });
+
+    // Refusals before anything is recorded.
+    assert.equal((await call(base(installedA.id), platform, "POST", { destination: "sna" })).status, 400, "a request key is required");
+    assert.equal((await call(base(spare.id), platform, "POST", { destination: "sna", idempotencyKey: key() })).status, 409, "retired");
+    const unlinked = await one("SELECT id FROM gps_devices WHERE unique_identifier='356938035640009'");
+    assert.equal((await call(base(unlinked.id), platform, "POST", { destination: "sna", idempotencyKey: key() })).status, 409, "not provider-linked");
+
+    // Inbound, with a concurrent retry of the same request: one operation.
+    const k1 = key();
+    const starts = await Promise.all([1, 2].map(() => call(base(installedA.id), platform, "POST", { destination: "sna", idempotencyKey: k1 })));
+    assert.deepEqual(starts.map(r => r.status).sort(), [200, 201]);
+    const started = starts.find(r => r.status === 201).body.operation;
+    assert.deepEqual([started.status, started.method, started.direction, started.destination.host, started.destination.port, started.revision, started.hardwareVerification],
+      ["pending", "manual", "inbound", "gps.example.test", 5023, 1, "pending"]);
+    assert.ok(started.baselineContactAt);
+    assert.equal((await call(base(installedA.id), platform, "POST", { destination: "other", host: "x.example.org", port: 7000, idempotencyKey: k1 })).status, 409, "key reuse");
+    assert.equal((await call(base(installedA.id), platform, "POST", { destination: "sna", idempotencyKey: key() })).status, 409, "one open operation per device");
+
+    assert.equal((await call(op(started.id, "check"), platform, "POST", { revision: 1 })).status, 409, "nothing to check before the change");
+    assert.equal((await call(op(started.id, "attempted"), platform, "POST", { revision: 9, attemptedAt: ago(60000) })).status, 409, "stale revision");
+    assert.equal((await call(op(started.id, "attempted"), platform, "POST", { revision: 1, attemptedAt: new Date(Date.now() + 3600000).toISOString() })).status, 400);
+    let current = (await call(op(started.id, "attempted"), platform, "POST", { revision: 1, attemptedAt: ago(60000) })).body;
+    assert.deepEqual([current.status, current.revision], ["attempted", 2]);
+    assert.equal((await call(op(started.id, "cancel"), platform, "POST", { revision: 2, reason: "Changed my mind" })).status, 409, "applied changes are failed, not cancelled");
+
+    current = (await call(op(started.id, "check"), platform, "POST", { revision: 2 })).body;
+    assert.deepEqual([current.status, current.evidence.outcome, current.revision], ["attempted", "awaiting_connection", 3]);
+    providerDown = true;
+    current = (await call(op(started.id, "check"), platform, "POST", { revision: 3 })).body;
+    providerDown = false;
+    assert.deepEqual([current.status, current.evidence.outcome], ["attempted", "unknown"], "an unavailable provider never confirms");
+    assert.equal((await call(op(started.id, "check"), platform, "POST", { revision: 4, providerConfirmation: "Ref 12345" })).status, 400);
+    const fix = ago(10000);
+    providerDevices.set("9001", { id: 9001, lastUpdate: fix });
+    latest.set("9001", [{ deviceId: 9001, protocol: "gt06", valid: true, latitude: 24.8, longitude: 67, serverTime: fix, fixTime: fix }]);
+    current = (await call(op(started.id, "check"), platform, "POST", { revision: 4 })).body;
+    assert.deepEqual([current.status, current.evidence.outcome, current.hardwareVerification], ["confirmed", "confirmed_by_telemetry", "pending"]);
+    assert.ok(current.completedAt);
+    assert.equal(JSON.stringify(current).includes("24.8"), false, "evidence never discloses coordinates");
+    assert.deepEqual(current.events.map(e => e.action), ["started", "attempted", "checked", "checked", "checked", "confirmed"]);
+
+    // A finished operation and every event are retained unchanged.
+    assert.equal((await call(op(started.id, "fail"), platform, "POST", { revision: 5, reason: "Too late now" })).status, 409);
+    await assert.rejects(pool.query("UPDATE gps_redirection_operations SET status='failed', revision=revision+1 WHERE id=$1", [started.id]), e => e.code === "23514");
+    await assert.rejects(pool.query("UPDATE gps_redirection_events SET detail='x' WHERE operation_id=$1", [started.id]), e => e.code === "23514");
+    await assert.rejects(pool.query("DELETE FROM gps_redirection_events WHERE operation_id=$1", [started.id]), e => e.code === "23514");
+    await assert.rejects(pool.query("DELETE FROM gps_redirection_operations WHERE id=$1", [started.id]), e => e.code === "23514");
+
+    // Reseller outbound on its own stock; other resellers and customers are refused.
+    providerDevices.set("9005", { id: 9005, lastUpdate: ago(600000) });
+    latest.set("9005", []);
+    assert.equal((await call(rbase(installedB.id), dealerA.token, "POST", { destination: "sna", idempotencyKey: key() })).status, 404);
+    const outbound = { destination: "other", host: "tracking.example.org", port: 6100 };
+    const inboundUnknownPort = await call(rbase(stockA.id), dealerA.token, "POST", { destination: "sna", idempotencyKey: key() });
+    assert.equal(inboundUnknownPort.status, 409, "no port without a known protocol");
+    const out = await call(rbase(stockA.id), dealerA.token, "POST", { ...outbound, idempotencyKey: key() });
+    assert.equal(out.status, 201);
+    let o = out.body.operation;
+    const blocked = await call(`/platform/devices/inventory/${stockA.id}/decommission`, platform);
+    assert.deepEqual(blocked.body.blockers.map(b => b.code), ["redirection"], "an open redirection blocks decommissioning");
+    assert.equal((await call(rop(o.id, "cancel"), dealerB.token, "POST", { revision: 1, reason: "Not mine at all" })).status, 404);
+    assert.equal((await call(rbase(stockA.id), dealerB.token)).status, 404);
+    for (const token of [adminA, viewerA, null]) assert.equal((await call(rbase(stockA.id), token)).status, 401);
+    o = (await call(rop(o.id, "attempted"), dealerA.token, "POST", { revision: 1, attemptedAt: ago(120000) })).body;
+    o = (await call(rop(o.id, "check"), dealerA.token, "POST", { revision: 2 })).body;
+    assert.deepEqual([o.status, o.evidence.outcome], ["attempted", "stopped_reporting_to_sna"], "silence alone does not confirm leaving SNA");
+    const checks = await Promise.all([1, 2].map(() => call(rop(o.id, "check"), dealerA.token, "POST", { revision: 3, providerConfirmation: "Ticket TR-2026-881" })));
+    assert.deepEqual(checks.map(r => r.status).sort(), [200, 409], "concurrent checks: one applies, the other is stale");
+    o = checks.find(r => r.status === 200).body;
+    assert.deepEqual([o.status, o.providerConfirmation], ["confirmed", "Ticket TR-2026-881"]);
+    assert.equal((await call(`/platform/devices/inventory/${stockA.id}/decommission`, platform)).body.blockers.length, 0);
+
+    const second = (await call(rbase(stockA.id), dealerA.token, "POST", { ...outbound, idempotencyKey: key() })).body.operation;
+    assert.equal((await call(rop(second.id, "cancel"), dealerA.token, "POST", { revision: 1, reason: "no" })).status, 400);
+    const cancelled = (await call(rop(second.id, "cancel"), dealerA.token, "POST", { revision: 1, reason: "Customer stayed with SNA" })).body;
+    assert.deepEqual([cancelled.status, cancelled.events.at(-1).detail], ["cancelled", "Customer stayed with SNA"]);
+    const third = (await call(base(stockA.id), platform, "POST", { ...outbound, idempotencyKey: key() })).body.operation;
+    assert.equal((await call(op(third.id, "fail"), platform, "POST", { revision: 1, reason: "Tracker unreachable on site" })).body.status, "failed");
+    assert.deepEqual((await call(rbase(stockA.id), dealerA.token)).body.operations.map(row => row.status), ["failed", "cancelled", "confirmed"]);
+
+    assert.equal(await audits("gps_device.redirection_started"), 2);
+    assert.equal(await resellerAudits("gps_device.redirection_started"), 2);
+    assert.equal(await audits("gps_device.redirection_confirmed"), 1);
+    assert.equal(await resellerAudits("gps_device.redirection_confirmed"), 1);
+    assert.equal(await resellerAudits("gps_device.redirection_cancelled"), 1);
+    assert.equal(await audits("gps_device.redirection_failed"), 1);
   });
 
   await t.test("MIG-07 position history exports stay inside installation windows and scopes", async () => {
