@@ -594,12 +594,12 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
   return <Layout {...(!vehicleId && {title:personal?"My Tracking":title})}>
     <Container className="tracking-workspace">
       <CustomerPageHeader title={title} description={personal?"Locate your vehicles and review their latest reported GPS information.":"Locate fleet vehicles and review their latest reported GPS information."}>
-        <div className="tracking-refresh customer-dashboard-actions">
+        <div className="tracking-refresh customer-dashboard-actions ds-toolbar">
           <div className="analysis-freshness" aria-live="polite"><Clock3 size={16} aria-hidden="true"/><div>
             <span>Last Successful Refresh</span><time dateTime={lastSuccess ?? undefined}>{lastSuccess?formatTimestamp(lastSuccess):"Awaiting Data"}</time>
           </div></div>
           <label className="tracking-auto"><input type="checkbox" role="switch" checked={automatic} onChange={event=>setAutomatic(event.target.checked)}/>Auto Refresh <small>{automatic?"15 seconds":"Paused"}</small></label>
-          <RefreshButton compact busy={busy} onRefresh={() => void refresh()} />
+          <RefreshButton busy={busy} onRefresh={() => void refresh()} />
         </div>
       </CustomerPageHeader>
 
@@ -624,13 +624,13 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
               <select className="field-control" aria-label="Position availability" value={availability} disabled={positionUnavailable} onChange={event=>filter(setAvailability)(event.target.value)}>
                 <option value="">All Positions</option><option value="located">With GPS Position</option><option value="missing">Without GPS Position</option>
               </select>
-              {["minimum","maximum"].map(bound=><label key={bound}>{bound==="minimum"?"Minimum speed (km/h)":"Maximum speed (km/h)"}
+              {["minimum","maximum"].map(bound=><label key={bound} className="ds-field">{bound==="minimum"?"Minimum speed (km/h)":"Maximum speed (km/h)"}
                 <input className="field-control" type="number" min="0" step="any" value={speedFilters[bound]}
                   disabled={positionUnavailable} aria-invalid={invalidRange || undefined}
                   onChange={event=>filter(setSpeedFilters)({...speedFilters,[bound]:event.target.value})} />
               </label>)}
               {invalidRange&&<p role="status">Enter a non-negative speed range with the minimum at or below the maximum.</p>}
-              <label>Roster order<select className="field-control" value={attentionFirst ? "alerts" : fastestFirst ? "speed" : "default"} onChange={event=>{
+              <label className="ds-field">Roster order<select className="field-control" value={attentionFirst ? "alerts" : fastestFirst ? "speed" : "default"} onChange={event=>{
                 const order=event.target.value;
                 setAttention(null);
                 setAttentionFirst(order==="alerts");
@@ -690,7 +690,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
             </details>
             <details className="tracking-overlay-control tracking-geofence-control">
               <summary><Layers size={15} aria-hidden="true"/>Geofences ({overlays.length})</summary>
-              <div><label className="grid gap-1">Visibility<select className="field-control" value={fenceMode} onChange={event=>setFenceMode(event.target.value)}>
+              <div><label className="ds-field">Visibility<select className="field-control" value={fenceMode} onChange={event=>setFenceMode(event.target.value)}>
                 <option value="hidden">Hide Geofences</option><option value="selected">Selected Vehicle's Geofences</option>{!vehicleId && <option value="all">All Loaded Geofences</option>}
               </select></label><label><input type="checkbox" checked={showDisabled} onChange={event=>setShowDisabled(event.target.checked)}/> Show Disabled Geofences</label>
               {fencesRequested && (!fenceState || shouldLoadFences) && <span role="status">Loading geofences…</span>}

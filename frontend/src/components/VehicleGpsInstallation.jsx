@@ -55,8 +55,8 @@ export default function VehicleGpsInstallation({ vehicle, onClose, onSaved }) {
       {options?.length === 0 && <p className="text-sm text-muted">There are no other linked devices available on this account.</p>}
       {options?.length > 0 && (
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <label className="block space-y-1">Choose GPS device
-            <select className="w-full rounded-lg border border-line-strong bg-canvas px-3 py-2" disabled={busy}
+          <label className="ds-field">Choose GPS device
+            <select className="field-control" disabled={busy}
               value={selected} onChange={(event) => setSelected(event.target.value)} required>
               <option value="">Select device</option>
               {options.map((device) => (

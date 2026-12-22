@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshButton } from "../../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton } from "../../../components/WorkspaceUi";
 import { ActionFeedback } from "../../../components/EnterpriseUi";
 import { platformApi } from "../../../services/api";
 import {
@@ -50,16 +50,13 @@ export default function ConnectivityCatalog({ type, onChanged }) {
 
   return (
     <section className={panelClass}>
-      <header className="flex flex-wrap justify-between gap-3">
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <div className="flex flex-wrap items-center gap-2">
+      <PanelHeader title={title}>
         <RefreshButton busy={busy || (!data && !listError)} onRefresh={refresh} />
         <button type="button" className={primaryClass} onClick={() => setEditing(null)}>
           {operators ? "New operator" : "New plan"}
         </button>
-        </div>
-      </header>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+      </PanelHeader>
+      <form className="ds-field-row" onSubmit={(event) => {
         event.preventDefault();
         setFilter({ q: new FormData(event.currentTarget).get("q"), offset: 0 });
       }}>

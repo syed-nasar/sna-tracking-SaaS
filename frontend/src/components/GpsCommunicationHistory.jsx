@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, StateNotice, StatusBadge } from "./WorkspaceUi";
+import { Button, PanelHeader, RefreshButton, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
 import { APPLICATION_TIME_LABEL } from "../services/application-time";
 
@@ -65,22 +65,20 @@ export default function GpsCommunicationHistory({ client, path }) {
   const rows = current?.rows ?? [];
   const availability = data?.availability;
   return <section className="grid min-w-0 gap-3" aria-label="Communication history">
-    <div className="flex flex-wrap items-center gap-2">
-      <h3 className="text-base font-semibold">Communication History</h3>
+    <PanelHeader as="h3" title="Communication History"
+      description={`Retained communication of the installed tracker, newest first, shown without starting a capture. Times are ${APPLICATION_TIME_LABEL}.`}>
       {data?.simulated && <StatusBadge tone="caution">Synthetic history</StatusBadge>}
-      <span className="grow" />
-      <Button onClick={() => { setAnchor(Date.now()); setRevision(value => value + 1); }}>Refresh</Button>
-    </div>
-    <p className="text-sm text-muted">Retained communication of the installed tracker, newest first, shown without starting a capture. Times are {APPLICATION_TIME_LABEL}.</p>
-    <div className="flex flex-wrap items-end gap-2">
-      <label className="grid gap-1 text-sm">Period
-        <select className="control" value={period} onChange={event => change(setPeriod)(event.target.value)}>
+      <RefreshButton busy={!current} onRefresh={() => { setAnchor(Date.now()); setRevision(value => value + 1); }} />
+    </PanelHeader>
+    <div className="ds-field-row">
+      <label className="ds-field">Period
+        <select className="field-control" value={period} onChange={event => change(setPeriod)(event.target.value)}>
           {PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="grid gap-1 text-sm">Records
-        <select className="control" value={kind} onChange={event => change(setKind)(event.target.value)}>
+      <label className="ds-field">Records
+        <select className="field-control" value={kind} onChange={event => change(setKind)(event.target.value)}>
           {KINDS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="grid gap-1 text-sm">Direction
-        <select className="control" value={direction} onChange={event => change(setDirection)(event.target.value)}>
+      <label className="ds-field">Direction
+        <select className="field-control" value={direction} onChange={event => change(setDirection)(event.target.value)}>
           {DIRECTIONS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <div role="radiogroup" aria-label="History view" className="flex flex-wrap gap-1">
         {Object.entries(VIEWS).map(([key, label]) => <Button key={key} role="radio" aria-checked={view === key}

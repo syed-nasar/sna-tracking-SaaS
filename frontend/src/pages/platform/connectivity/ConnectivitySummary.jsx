@@ -25,7 +25,7 @@ export default function ConnectivitySummary({ data, error, onSave, busy, compact
             ))}
           </dl>
           {!compact && (
-            <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            <form className="ds-field-row" onSubmit={(event) => {
               event.preventDefault();
               onSave(new FormData(event.currentTarget).get("warningDays"));
             }}>

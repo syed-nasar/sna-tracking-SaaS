@@ -1,5 +1,5 @@
 import { ActionFeedback } from "../components/EnterpriseUi";
-import { Button, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { Button, PanelHeader, RefreshButton, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatTimestamp, statusPresentation } from "../components/design-system-format";
 import { APPLICATION_TIME_LABEL, applicationDayBoundary } from "../services/application-time";
 import CustomerPageHeader from "../components/CustomerPageHeader";
@@ -22,7 +22,7 @@ const blankRule = () => ({name:"",description:"",type:"entry",severity:"warning"
 const message = error => error.response?.data?.message || "Could not complete this request. Try again.";
 
 function Field({title,children}) {
-  return <label className="grid min-w-0 gap-1 text-sm">{title}{children}</label>;
+  return <label className="ds-field">{title}{children}</label>;
 }
 function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/alerts"}) {
   const [draft,setDraft] = useState(null);
@@ -48,7 +48,7 @@ function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/ale
   };
   return <div className="grid gap-4">
     <section className={panel} aria-label={tab}>
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="ds-field-row">
         <Field title="Search"><input className={control} value={query} onChange={e=>setQuery(e.target.value)} /></Field>
         <Field title="Status"><select className={control} value={status} onChange={e=>setStatus(e.target.value)}><option value="">All</option><option value="true">Active</option><option value="false">Disabled</option></select></Field>
         {canWrite&&<Button variant="primary" disabled={busy} onClick={()=>setDraft(blankRule())}>Add Rule</Button>}
@@ -106,10 +106,9 @@ export function Timeline({notifications,vehicles,run,busy,vehicleId,client=tenan
     setVersion(v=>v+1);
   },!id ? "All notifications marked as read." : read ? "Notification marked as read." : "Notification marked as unread.");
   return <section className={panel}>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">{notifications?"Notification History":"Alert History"}</h2>
+    <div className="mb-3"><PanelHeader title={notifications?"Notification History":"Alert History"}>
       <RefreshButton busy={!current} onRefresh={refresh} />
-    </div>
+    </PanelHeader></div>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       {Object.entries({type:Object.entries(labels),severity:severities.map(v=>[v,statusPresentation("alertSeverity",v).label]),...(!vehicleId && {vehicle:vehicles.map(v=>[v.id,v.name])}),...(notifications?{unread:[["true","Unread"],["false","Read"]]}:{})}).map(([key,options])=><Field key={key} title={{type:"Alert Type",severity:"Severity",vehicle:"Vehicle",unread:"Read Status"}[key]}><select className={control} onChange={e=>filter(key,e.target.value)}><option value="">All</option>{options.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>)}
       <Field title={`From date (${APPLICATION_TIME_LABEL})`}><DateInput className={control} data-range-name="from" rangeRole="start" rangePartner="until" onChange={e=>filter("from",applicationDayBoundary(e.target.value)??"")} /></Field>
@@ -161,10 +160,9 @@ function Incidents({vehicles,run,busy,canWrite,client=tenantApi,base="/alerts"})
       .catch(e=>setHistory(value=>value?.id===row.id?{id:row.id,error:message(e)}:value));
   };
   return <section className={panel} aria-label="Incidents">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">{state==="open"?"Open Incidents":"Resolved Incidents"}</h2>
+    <div className="mb-3"><PanelHeader title={state==="open"?"Open Incidents":"Resolved Incidents"}>
       <RefreshButton busy={!current} onRefresh={refresh} />
-    </div>
+    </PanelHeader></div>
     <p className="mb-3 text-sm text-muted">An incident is a current condition confirmed by fresh telemetry on the vehicle's current GPS installation. Acknowledging records awareness and does not close it; later telemetry clears it. Recorded alerts remain in Alert History.</p>
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       <Field title="Incident State"><select className={control} value={state} onChange={e=>{setCursor(null);setHistory(null);setState(e.target.value);}}>

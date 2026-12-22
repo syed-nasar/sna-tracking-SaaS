@@ -48,12 +48,12 @@ export default function PlatformOperations() {
         <Link className="control aria-current:bg-selected" to="/platform/operations" aria-current={!mail?"page":undefined}>GPS Provisioning</Link>
         <Link className="control aria-current:bg-selected" to="?queue=invitations" aria-current={mail?"page":undefined}>Invitation Delivery</Link>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="ds-field-row">
         <Filter title="Status" value={params.get("status")} onChange={e=>set("status",e.target.value)}
           values={mail?["pending","retry","sending","failed","uncertain"]:["pending","processing","retry","failed","conflict","legacy","provisioned"]}
           blank={mail?"All open deliveries":"All provisioning work"} />
         {mail?<Filter title="Invitation Type" value={params.get("kind")} onChange={e=>set("kind",e.target.value)} values={["customer","reseller"]} />:
-          <><label className="grid gap-1 text-sm">Tracker Search<input className={field} maxLength={150}
+          <><label className="ds-field">Tracker Search<input className={field} maxLength={150}
             value={params.get("q")??""} onChange={e=>set("q",e.target.value)} /></label>
           <label className="text-sm"><input type="checkbox" checked={params.get("stale")==="yes"}
             onChange={e=>set("stale",e.target.checked?"yes":"")} /> Expired Claims Only</label></>}

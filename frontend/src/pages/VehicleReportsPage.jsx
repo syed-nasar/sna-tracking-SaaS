@@ -27,7 +27,7 @@ const TYPES={trips:"Trip history",mileage:"Mileage",stops:"Stops",activity:"Flee
 const CATEGORY={unclassified:"Unclassified",business:"Business",personal:"Personal"};
 const CATEGORIZED=new Set(["trips","mileage","activity"]);
 const panel="min-w-0 rounded-panel border border-line bg-panel p-4";
-const field="grid min-w-0 gap-1 text-sm";
+const field="ds-field";
 const control="field-control";
 const decimal=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const km=n=>n==null?"Unavailable":decimal.format(n)+" km";
@@ -336,7 +336,7 @@ export function TripRoute({trip,route,iconKey:fixedIcon}) {
           <Button type="button" disabled={points.length<2} onClick={()=>setFollowPlayback(true)} aria-label="Recenter on playback vehicle">
             <LocateFixed size={15} aria-hidden="true"/>Recenter</Button>
           <label className="trip-playback-speed">Speed
-            <select className="control" aria-label="Playback speed" value={playbackSpeed} disabled={points.length<2}
+            <select className="field-control" aria-label="Playback speed" value={playbackSpeed} disabled={points.length<2}
               onChange={event=>setPlaybackSpeed(Number(event.target.value))}>
               {PLAYBACK_SPEEDS.map(value=><option key={value} value={value}>{value}×</option>)}
             </select>
@@ -513,7 +513,10 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
   const pageCount=result&&result.type!=="utilization"?Math.max(1,Math.ceil(result.totalRows/result.limit)):1;
   const Container = vehicleId ? "section" : "main";
   return <Container className="mx-auto grid max-w-screen-2xl gap-4 p-4 sm:p-6">
-    <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history." />
+    <CustomerPageHeader title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history.">
+      <RefreshButton busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
+        onRefresh={()=>setRevision(v=>v+1)} />
+    </CustomerPageHeader>
     {!vehicleId && <Link className="control justify-self-start" to="/reports/fuel">Fuel Purchases</Link>}
     <form className={`${panel} grid gap-3`} onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -547,9 +550,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       {!vehicles&&!vehicleError&&<StateNotice loading>Loading vehicles…</StateNotice>}
       </>}
       {vehicleId && <p className="text-sm text-muted">Dates use PKT.</p>}
-      <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button>
-        <RefreshButton variant="secondary" busy={(!vehicleId && vehicleRevision!==revision) || Boolean(filters && (reportRevision!==revision || (!result && !error)))}
-          onRefresh={()=>setRevision(v=>v+1)} /></div>
+      <div className="flex flex-wrap gap-2"><Button variant="primary" type="submit">Apply Filters</Button></div>
     </form>
     <nav aria-label="Report type" className="flex flex-wrap gap-2">
       {Object.entries(TYPES).filter(([id])=>id!=="drivers"||business).map(([id,label])=><button key={id} className="control aria-pressed:bg-accent-soft aria-pressed:text-accent"

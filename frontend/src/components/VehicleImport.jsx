@@ -106,7 +106,7 @@ export default function VehicleImport({ client, base, customerId, active = true,
     {active && <div className="grid min-w-0 grid-cols-1 gap-2">
       <FileInput label="Import File" hint="CSV file or Excel workbook (.xlsx, first worksheet)" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         onChange={event => void chooseFile(event)} />
-      <label className="grid gap-1 text-sm">Or paste CSV
+      <label className="ds-field">Or paste CSV
         <textarea className="control min-h-24 font-mono text-xs" value={csv} spellCheck={false}
           disabled={Boolean(xlsx)} aria-describedby={xlsx ? "vehicle-import-xlsx-note" : undefined}
           onChange={event => { setCsv(event.target.value); setFileName(""); setPreview(null); }} />

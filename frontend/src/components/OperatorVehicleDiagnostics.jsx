@@ -149,16 +149,16 @@ export default function OperatorVehicleDiagnostics({ client, base, vehicleId }) 
       <h3 className="border-t border-line pt-3 text-base font-semibold">Live Capture</h3>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={feedback.tone === "error" ? "text-negative" : "text-positive"}>{feedback.text}</p>}
       {data.device && data.provider.available && !running && <form className="grid gap-2 sm:grid-cols-[auto_auto_minmax(0,1fr)_auto] sm:items-end" aria-label="Start diagnostic capture" onSubmit={start}>
-        <label className="grid gap-1 text-sm">Duration
-          <select className="control" name="durationMinutes" defaultValue="5" disabled={busy}>
+        <label className="ds-field">Duration
+          <select className="field-control" name="durationMinutes" defaultValue="5" disabled={busy}>
             {[1, 5, 15, 30].filter(value => value <= data.limits.maxDurationMinutes).map(value => <option key={value} value={value}>{value} min</option>)}
           </select></label>
-        <label className="grid gap-1 text-sm">Record limit
-          <select className="control" name="maxRecords" defaultValue="100" disabled={busy}>
+        <label className="ds-field">Record limit
+          <select className="field-control" name="maxRecords" defaultValue="100" disabled={busy}>
             {[50, 100, 250, 500].filter(value => value <= data.limits.maxRecords).map(value => <option key={value} value={value}>{value}</option>)}
           </select></label>
-        <label className="grid min-w-0 gap-1 text-sm">Reason
-          <input className="control w-full min-w-0" name="reason" required minLength={5} maxLength={500} disabled={busy} placeholder="Why is this capture needed?" /></label>
+        <label className="ds-field">Reason
+          <input className="field-control" name="reason" required minLength={5} maxLength={500} disabled={busy} placeholder="Why is this capture needed?" /></label>
         <Button type="submit" variant="primary" disabled={busy}>Start Capture</Button>
       </form>}
       {data.captures.length > 0 && <ul className="grid gap-1 text-sm" aria-label="Diagnostic captures">

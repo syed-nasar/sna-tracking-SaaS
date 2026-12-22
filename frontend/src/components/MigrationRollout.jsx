@@ -31,8 +31,8 @@ export default function MigrationRollout({ client, base, customers = [], version
         <h2 id="migration-rollout-title" className="text-lg font-semibold">Migration Rollout</h2>
         <p className="text-sm text-muted">Every import type in dependency order: import records that others depend on first. Rows whose dependency was missing stay failed so you can retry them after importing it.</p>
       </div>
-      <label className="grid min-w-0 gap-1 text-sm font-medium">Customer
-        <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={customerId}
+      <label className="ds-field">Customer
+        <select className="field-control" value={customerId}
           onChange={event => { setCustomerId(event.target.value); setState({ loading: true }); }}>
           <option value="">All customers</option>
           {customers.map(row => <option key={row.id} value={String(row.id)}>{row.name}</option>)}

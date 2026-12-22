@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { tenantApi } from "../services/api";
 
-const field = "w-full rounded-lg border border-line-strong bg-canvas px-3 py-2";
+const field = "field-control";
 const button = "rounded-lg bg-action px-4 py-2 text-sm font-semibold disabled:opacity-50";
 
 export default function VehicleOperations({ vehicle, canManage, onClose, onSaved }) {
@@ -73,22 +73,22 @@ export default function VehicleOperations({ vehicle, canManage, onClose, onSaved
       {canManage && groups && drivers && (
         <>
           <form onSubmit={(event) => save(event, false)} className="space-y-3 border-t border-line pt-4">
-            <label className="block space-y-1">Group
+            <label className="ds-field">Group
               <select className={field} name="groupId" defaultValue={vehicle.groupId ?? ""}>
                 <option value="">Ungrouped</option>
                 {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
               </select>
             </label>
-            <label className="block space-y-1">Fleet number
+            <label className="ds-field">Fleet number
               <input className={field} name="fleetNumber" maxLength={50} defaultValue={vehicle.fleetNumber ?? ""} />
             </label>
-            <label className="block space-y-1">Operational notes
+            <label className="ds-field">Operational notes
               <textarea className={field} name="operationalNotes" maxLength={2000} rows={3} defaultValue={vehicle.operationalNotes ?? ""} />
             </label>
             <button className={button} disabled={saving}>Save details</button>
           </form>
           <form onSubmit={(event) => save(event, true)} className="space-y-3 border-t border-line pt-4">
-            <label className="block space-y-1">Driver
+            <label className="ds-field">Driver
               <select className={field} name="driverId" defaultValue={vehicle.driverId ?? ""}>
                 <option value="">Unassigned</option>
                 {drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.fullName}</option>)}

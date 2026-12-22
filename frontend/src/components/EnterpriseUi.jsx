@@ -14,8 +14,8 @@ export function SectionHeading({ children, id }) {
 export function FormField({ label, hint, error, children }) {
   const id = useId();
   const describedBy = [hint && id + "-hint", error && id + "-error"].filter(Boolean).join(" ");
-  return <div className="grid min-w-0 gap-1 text-sm">
-    <label htmlFor={id} className="text-(length:--ui-text-label) font-medium">{label}</label>
+  return <div className="ds-field">
+    <label htmlFor={id}>{label}</label>
     {children({ id, "aria-describedby": describedBy || undefined, "aria-invalid": error ? true : undefined })}
     {hint && <p id={id + "-hint"} className="text-muted">{hint}</p>}
     {error && <p id={id + "-error"} className="text-negative">{error}</p>}
@@ -23,7 +23,7 @@ export function FormField({ label, hint, error, children }) {
 }
 
 export function FilterBar({ as: Element = "div", children, className = "", ...props }) {
-  return <Element {...props} className={`ds-filter-bar flex flex-wrap items-end gap-3 ${className}`}>{children}</Element>;
+  return <Element {...props} className={`ds-filter-bar ds-field-row ${className}`}>{children}</Element>;
 }
 
 export function DataTable({ columns, rows, empty = "No records found.", rowKey = row => row.id,
@@ -68,7 +68,7 @@ export function Pagination({ pageData, onOffsetChange, onPageSizeChange, sizes =
         {counted && ` · ${formatCount(total,"Matching Record")}`}
       </>}
     </p>
-    {onPageSizeChange && <label className="flex items-center gap-2 text-sm">Page Size
+    {onPageSizeChange && <label className="ds-field-inline">Page Size
       <select className="field-control w-auto" value={limit} disabled={busy}
         onChange={e=>onPageSizeChange(Number(e.target.value),0)}>
         {[...new Set([...sizes,limit])].sort((a,b)=>a-b).map(size=><option key={size}>{size}</option>)}

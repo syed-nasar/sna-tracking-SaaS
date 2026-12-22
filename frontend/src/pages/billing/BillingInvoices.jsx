@@ -1,4 +1,4 @@
-import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { useRef,useState } from "react";
 import { Link,useParams } from "react-router-dom";
 import { useBrand } from "../../context/brand";
@@ -22,7 +22,7 @@ function LineEditor({ formValues = [], children, onSave, busy, label, allowEmpty
   }}>
     {children}
     <p className="text-sm text-muted">Enter discounts and tax as explicit positive amounts. Discounts are subtracted.</p>
-    {rows.map((row,index) => <fieldset className="grid items-end gap-3 rounded-lg border border-line p-3 sm:grid-cols-2" key={row.key}>
+    {rows.map((row,index) => <fieldset className="ds-field-grid rounded-lg border border-line p-3" key={row.key}>
       <legend className="px-1 text-sm text-muted">Line {index+1}</legend>
       <Select name={`${row.key}-kind`} label="Line Type" choices={lineKinds.map((kind) => [kind,title(kind)])} value={row.kind ?? lineKinds[0]} />
       <Input name={`${row.key}-description`} label="Line Description" value={row.description} required maxLength={250} />
@@ -122,7 +122,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
           {editing && <LineEditor formValues={invoice.lines.filter((line) => lineKinds.includes(line.kind))}
             allowEmpty={Boolean(invoice.subscription_id)} busy={write.busy} label="Save manual lines"
             onSave={(_values,lines) => write.submit("patch",path+"/lines",{ lines },() => setEditing(false))} />}
-          <form className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
+          <form className="ds-field-grid border-t border-line pt-4" onSubmit={(event) => {
             event.preventDefault(); void write.submit("post",path+"/finalize",dataFrom(event));
           }}>
             <Input name="issuedOn" label="Issue Date (PKT)" type="date" value={businessDay()} required rangeRole="start" rangePartner="dueOn" />
@@ -132,7 +132,7 @@ export function InvoiceDetails({ id,onChanged,platform = true }) {
         </>}
         {["issued","partially_paid","overdue"].includes(invoice.status) && <>
           <Button primary onClick={() => setPaying((value) => !value)}>Record manual payment</Button>
-          {paying && <form className="grid items-end gap-3 sm:grid-cols-2" onSubmit={(event) => {
+          {paying && <form className="ds-field-grid" onSubmit={(event) => {
             event.preventDefault();
             void write.submit("post",path+"/payments",paymentKey.prepare({ ...dataFrom(event),currency:invoice.currency }),() => {
               paymentKey.reset();setPaying(false);
@@ -182,13 +182,12 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
   const result = useBillingGet("/invoices",query,revision);
   const write = useBillingWrite(refresh);
   const invoiceKey = useRequestKey();
-  return <div className="grid items-start gap-5 xl:grid-cols-2">
+  return <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-2" : ""}`}>
     <Panel>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Invoices</h2>
+      <PanelHeader title="Invoices">
         <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
         <Button primary onClick={() => setCreating((value) => !value)}>New One-Time Invoice</Button>
-      </div>
+      </PanelHeader>
       <Feedback {...write} />
       {creating && <LineEditor busy={write.busy} label="Save One-Time Draft" onSave={(values,lines) => {
         const payload = invoiceKey.prepare({ tenantId:values.tenantId,currency:values.currency,correctsInvoiceId:values.correctsInvoiceId,lines });
@@ -198,7 +197,7 @@ export default function BillingInvoices({ initialInvoice,initialTenant }) {
         <Input name="currency" label="Currency code" maxLength={3} value="PKR" required />
         <Input name="correctsInvoiceId" label="Voided invoice ID to correct (optional)" inputMode="numeric" />
       </LineEditor>}
-      <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
+      <form className="ds-field-row" aria-label="Filter invoices" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
         <TenantLookup value={initialTenant?.id} currentLabel={initialTenant?.name} blank="All customers" />
         <Select name="status" label="Invoice Status" choices={statusChoices} blank="All statuses" />
         <Button>Filter Invoices</Button>

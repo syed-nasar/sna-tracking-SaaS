@@ -3,7 +3,7 @@ import CustomerPageHeader from "../components/CustomerPageHeader";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
-import { Button, Modal, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
+import { Button, Modal, PanelHeader, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
@@ -86,15 +86,15 @@ function Groups({ canManage }) {
 
   return (
     <section className={panel}>
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Vehicle Groups</h2>
+      <PanelHeader title="Vehicle Groups">
         <RefreshButton busy={saving} onRefresh={refresh}>Refresh Groups</RefreshButton>
         {canManage && items && <Button variant="primary" onClick={() => setEditing({})}>Create Group</Button>}
-      </div>
+      </PanelHeader>
       {canManage && editing && (
         <Modal labelId="group-editor" busy={saving} onClose={() => setEditing(null)}>
         <form key={editing.id ?? "new"} onSubmit={save} className="space-y-3 p-5">
           <h3 id="group-editor" className="font-semibold">{editing.id ? "Edit Group" : "Create Group"}</h3>
-          <label className="block space-y-1">Group Name
+          <label className="ds-field">Group Name
             <input className={field} name="name" maxLength={100} required defaultValue={editing?.name ?? ""} />
           </label>
           <div className="flex flex-wrap gap-2">
@@ -145,14 +145,14 @@ function Groups({ canManage }) {
 function DriverForm({ driver, saving, onSave, onCancel }) {
   return (
     <form className="space-y-3" onSubmit={onSave}>
-      <label className="block space-y-1">Full Name
+      <label className="ds-field">Full Name
         <input className={field} name="fullName" required maxLength={150} defaultValue={driver?.fullName ?? ""} />
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block space-y-1">Phone
+        <label className="ds-field">Phone
           <input className={field} name="phone" type="tel" maxLength={30} defaultValue={driver?.phone ?? ""} />
         </label>
-        <label className="block space-y-1">License Number
+        <label className="ds-field">License Number
           <input className={field} name="licenseNumber" maxLength={50} defaultValue={driver?.licenseNumber ?? ""} />
         </label>
       </div>
@@ -230,7 +230,7 @@ function AssignmentHistory({ driver, onClose }) {
           <h3 id={labelId} className="break-words font-semibold">{driver.fullName} assignment history</h3>
           <Button autoFocus onClick={onClose}>Close History</Button>
         </div>
-        <label className="block text-sm">
+        <label className="ds-field">
           Assignment status
           <select className={field} value={status} onChange={event=>setStatus(event.target.value)}>
             <option value="all">All assignments</option>
@@ -281,10 +281,10 @@ function Drivers({ canManage }) {
 
   return (
     <section className={panel}>
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold">Drivers</h2>
+      <PanelHeader title="Drivers">
         <RefreshButton busy={saving} onRefresh={refresh}>Refresh Drivers</RefreshButton>
         {canManage && items && <Button variant="primary" onClick={() => setEditing({})}>Add Driver</Button>}
-      </div>
+      </PanelHeader>
       {canManage && editing && (
         <Modal labelId="driver-editor" busy={saving} onClose={() => setEditing(null)}>
           <div className="space-y-3 p-5">

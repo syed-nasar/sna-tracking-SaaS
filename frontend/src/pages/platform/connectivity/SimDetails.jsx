@@ -1,5 +1,5 @@
 import { applicationDay } from "../../../services/application-time";
-import { Button, StatusBadge } from "../../../components/WorkspaceUi";
+import { Button, PanelHeader, RefreshButton, StatusBadge } from "../../../components/WorkspaceUi";
 import { date } from "../platform-operations-data";
 import { auditActionLabel } from "../audit-action-label";
 import { formatCount } from "../../../components/design-system-format";
@@ -186,17 +186,14 @@ export default function SimDetails({ id, onClose, onChanged }) {
 
   return (
     <article className={panelClass}>
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="break-words text-lg font-semibold">{sim?.label || "SIM details"}</h2>
-        <div className="flex flex-wrap gap-2">
-          <button className={buttonClass} disabled={busy || Boolean(pending)} onClick={() => {
-            setError("");
-            setNotice("");
-            setRevision((version) => version + 1);
-          }}>Reload Details</button>
-          <button className={buttonClass} onClick={onClose}>Close Details</button>
-        </div>
-      </header>
+      <PanelHeader title={sim?.label || "SIM details"}>
+        <RefreshButton busy={busy || Boolean(pending)} onRefresh={() => {
+          setError("");
+          setNotice("");
+          setRevision((version) => version + 1);
+        }}>Refresh Details</RefreshButton>
+        <button className={buttonClass} onClick={onClose}>Close Details</button>
+      </PanelHeader>
       <ActionFeedback messages={notice?[{id:"sim-detail",tone:"success",text:notice}]:[]} onDismiss={()=>setNotice("")}/>
       {error && <p role="alert" className="break-words text-negative">{error}</p>}
       {pending && <ConfirmDialog title="Confirm SIM Change" description={pending.confirmation}

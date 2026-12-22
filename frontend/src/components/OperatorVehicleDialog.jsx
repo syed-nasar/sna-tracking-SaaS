@@ -7,7 +7,7 @@ import { VEHICLE_ICONS } from "./vehicle-icon-catalog";
 // UVW-13: when adding, the same dialog sets up the tracker in one submission: none yet, a verified tracker
 // (allocated to the customer or from the reseller's own verified stock) or a new tracker that is installed
 // after provider verification. The map category and the SIM's descriptive details are optional.
-const field = "control w-full min-w-0";
+const field = "field-control";
 const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
 
 function OnboardingFields({ options }) {
@@ -29,29 +29,29 @@ function OnboardingFields({ options }) {
         <span><span className="font-medium">{title}</span><span className="block text-xs text-muted">{hint}</span></span>
       </label>)}
     </fieldset>
-    {mode === "existing" && <label className="grid gap-1 text-sm">Verified tracker
+    {mode === "existing" && <label className="ds-field">Verified tracker
       <select name="traccarDeviceId" className={field} required value={tracker} onChange={event => setTracker(event.target.value)}>
         <option value="" disabled>Choose a tracker</option>
         {trackers.map(row => <option key={row.traccarDeviceId} value={row.traccarDeviceId}>
           {row.name} — {row.identifier}{row.source === "reseller_stock" ? " (your stock)" : ""}{row.hasSim ? " · SIM fitted" : ""}</option>)}
       </select></label>}
     {mode === "register" && <div className="grid gap-3 sm:grid-cols-2">
-      <label className="grid gap-1 text-sm">Tracker IMEI or identifier
+      <label className="ds-field">Tracker IMEI or identifier
         <input name="uniqueId" className={field} required maxLength={100} pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" /></label>
-      <label className="grid gap-1 text-sm">Tracker name
+      <label className="ds-field">Tracker name
         <input name="gpsName" className={field} required maxLength={150} /></label>
-      <label className="grid gap-1 text-sm">Manufacturer
+      <label className="ds-field">Manufacturer
         <input name="manufacturer" className={field} maxLength={100} /></label>
-      <label className="grid gap-1 text-sm">Tracker model
+      <label className="ds-field">Tracker model
         <input name="gpsModel" className={field} maxLength={100} /></label>
     </div>}
     {mode === "existing" && selected?.hasSim && <div className="grid gap-3 sm:grid-cols-2" data-onboarding="sim">
-      <label className="grid gap-1 text-sm">SIM label (optional)
+      <label className="ds-field">SIM label (optional)
         <input name="simLabel" className={field} maxLength={150} /></label>
-      <label className="grid gap-1 text-sm">SIM notes (optional)
+      <label className="ds-field">SIM notes (optional)
         <input name="simNotes" className={field} maxLength={1000} /></label>
     </div>}
-    {options.iconCatalog?.length > 0 && <label className="grid gap-1 text-sm">Vehicle category (optional)
+    {options.iconCatalog?.length > 0 && <label className="ds-field">Vehicle category (optional)
       <select name="iconCategory" className={field} defaultValue="">
         <option value="">Suggest from make and model</option>
         {options.iconCatalog.map(icon => <option key={icon} value={icon}>{VEHICLE_ICONS[icon]?.label ?? titleCase(icon)}</option>)}
@@ -91,15 +91,15 @@ export default function OperatorVehicleDialog({ vehicle, customerName, busy, err
           : `The vehicle is added to ${customerName} under your name.`}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">Vehicle name
+        <label className="ds-field">Vehicle name
           <input name="name" className={field} required maxLength={150} defaultValue={vehicle?.name ?? ""} autoFocus /></label>
-        <label className="grid gap-1 text-sm">Registration number
+        <label className="ds-field">Registration number
           <input name="registrationNumber" className={field} maxLength={50} defaultValue={vehicle?.registrationNumber ?? ""} /></label>
-        <label className="grid gap-1 text-sm">Make
+        <label className="ds-field">Make
           <input name="make" className={field} maxLength={100} defaultValue={vehicle?.make ?? ""} /></label>
-        <label className="grid gap-1 text-sm">Model
+        <label className="ds-field">Model
           <input name="model" className={field} maxLength={100} defaultValue={vehicle?.model ?? ""} /></label>
-        {vehicle && <label className="grid gap-1 text-sm">Status
+        {vehicle && <label className="ds-field">Status
           <select name="status" className={field} defaultValue={vehicle.status ?? "active"}>
             <option value="active">Active</option><option value="inactive">Inactive</option>
           </select></label>}

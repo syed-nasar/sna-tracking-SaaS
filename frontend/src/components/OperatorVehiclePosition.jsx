@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MapContainer, Marker } from "react-leaflet";
 import L from "leaflet";
 import { EnterpriseTileLayer } from "./EnterpriseMap";
-import { RefreshButton, StateNotice, StatusBadge } from "./WorkspaceUi";
+import { PanelHeader, RefreshButton, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
 import VehicleTelemetryFacts from "./VehicleTelemetryFacts";
 
@@ -31,10 +31,9 @@ export default function OperatorVehiclePosition({ client, base, vehicleId }) {
     html: `<span aria-hidden="true" style="display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;border:2px solid #fff;background:var(--ui-accent,#2563eb);color:#fff;font-size:13px;box-shadow:0 1px 4px rgb(0 0 0/.4);transform:rotate(${position?.course ?? 0}deg)">${position?.course != null ? "▲" : "●"}</span>` }), [position?.course]);
   const live = position && current.receivedAt - Date.parse(position.fixTime) <= LIVE_MS;
   return <section className="grid gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Current vehicle location">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">Current Location</h2>
-      <RefreshButton variant="secondary" busy={!current} onRefresh={() => setRevision(value => value + 1)} />
-    </div>
+    <PanelHeader title="Current Location">
+      <RefreshButton busy={!current} onRefresh={() => setRevision(value => value + 1)} />
+    </PanelHeader>
     <p className="text-sm text-muted">Viewing a customer's location is recorded under your identity.</p>
     {!current && <StateNotice loading>Loading position</StateNotice>}
     {current?.error && <StateNotice error>{current.error}</StateNotice>}

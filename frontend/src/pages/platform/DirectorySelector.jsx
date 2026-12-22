@@ -21,7 +21,7 @@ export default function DirectorySelector({ kind, id, onChange, disabled, allowE
     });
     return (reseller ? data.items : data.data).map(row => ({ id: String(row.id), label: reseller ? row.display_name : row.name }));
   }, [allowExactId, label, reseller, root]);
-  return <div className="flex min-w-0 items-end gap-2">
+  return <div className="ds-field-group ds-lookup-row">
     <AsyncCombobox label={label} value={id ? { id, label: selected?.display_name ?? selected?.name ??
       (lookup.loading ? "Loading selection…" : `${label} ID #${id}`) } : null} onChange={row => onChange(row.id)}
       search={search} disabled={disabled} />

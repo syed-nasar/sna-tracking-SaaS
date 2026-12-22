@@ -22,7 +22,7 @@ import { platformApi } from "../../services/api";
 import VehicleImport from "../../components/VehicleImport";
 
 const inputClass =
-  "w-full rounded-xl border border-line bg-field px-4 py-3 text-sm text-ink outline-none transition focus:border-accent-line";
+  "field-control";
 
 
 function CustomerTypeBadge({ type }) {
@@ -391,11 +391,8 @@ function CustomerDetails({ id, origin }) {
                   onSubmit={handleSave}
                   className="space-y-5"
                 >
-                  <div>
-                    <label
-                      htmlFor="customer-name"
-                      className="mb-2 block text-sm text-secondary"
-                    >
+                  <div className="ds-field">
+                    <label htmlFor="customer-name">
                       {form.customer_type === "personal"
                         ? "Full Name"
                         : "Company Name"}
@@ -412,11 +409,8 @@ function CustomerDetails({ id, origin }) {
                     />
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="customer-email"
-                      className="mb-2 block text-sm text-secondary"
-                    >
+                  <div className="ds-field">
+                    <label htmlFor="customer-email">
                       Contact Email
                     </label>
 
@@ -432,11 +426,8 @@ function CustomerDetails({ id, origin }) {
                     />
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="customer-phone"
-                      className="mb-2 block text-sm text-secondary"
-                    >
+                  <div className="ds-field">
+                    <label htmlFor="customer-phone">
                       Phone Number
                     </label>
 

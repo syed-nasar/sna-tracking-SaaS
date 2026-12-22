@@ -38,10 +38,10 @@ function Preview({ workflows }) {
   return <section className={panel} aria-labelledby="email-preview-title">
     <h2 id="email-preview-title" className="text-lg font-semibold">Template Previews</h2>
     <p className="text-sm text-muted">Synthetic examples with Pakistan times. No real customer, address or activation link is used.</p>
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm">Email<select className="field-control" value={kind} onChange={event => setKind(event.target.value)}>
+    <div className="ds-field-row">
+      <label className="ds-field">Email<select className="field-control" value={kind} onChange={event => setKind(event.target.value)}>
         {workflows.map(workflow => <option key={workflow.key} value={workflow.key}>{workflow.label}</option>)}</select></label>
-      <label className="grid gap-1 text-sm">Brand<select className="field-control" value={resellerId} onChange={event => setResellerId(event.target.value)}>
+      <label className="ds-field">Brand<select className="field-control" value={resellerId} onChange={event => setResellerId(event.target.value)}>
         <option value="">SNA Fleet Management</option>
         {resellers.filter(row => row && row.id != null).map(row => <option key={row.id} value={String(row.id)}>{row.display_name ?? `Reseller ${row.id}`}</option>)}</select></label>
       <div className="flex gap-1" role="radiogroup" aria-label="Preview format">

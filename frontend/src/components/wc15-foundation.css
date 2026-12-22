@@ -102,8 +102,7 @@ html:not(:has(.reseller-branded)) .workspace-shell[data-workspace] .workspace-si
 .workspace-drawer .sna-brand-logo { width: 7.5rem; }
 
 
-/* Page actions: Refresh is a secondary icon action (WC-15 representative screens). */
-.wc15-refresh.ds-button { min-width: 2.5rem; padding-inline: .6rem; }
+/* Page actions group (Refresh styling lives in ui-patterns.css). */
 .wc15-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; }
 
 /* Brand metric tiles: one calm tint from the logo palette instead of four competing colours. */
@@ -149,9 +148,6 @@ html[data-theme="dark"] .workspace-shell[data-workspace="platform"] {
   --analysis-frame: #283749; --analysis-grid: #22303f;
 }
 html[data-theme="dark"] .workspace-shell[data-workspace="platform"] :is(.analysis-panel,.dashboard-sim-panel,.dashboard-billing-panel) { background: var(--ui-panel); }
-html .platform-dashboard-hero .wc15-refresh.ds-button,
-html[data-theme="dark"] .platform-dashboard-hero .wc15-refresh.ds-button { background: var(--ui-panel); color: var(--ui-ink); border-color: var(--ui-line); }
-html .platform-dashboard-hero .wc15-refresh.ds-button:hover { background: var(--ui-hover); }
 
 /* Entity workspace header (vehicle workspace): identity first, context links, one primary action. */
 .wc15-entity-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; padding-block: .25rem .5rem; }
@@ -191,7 +187,7 @@ html .platform-dashboard-hero .wc15-refresh.ds-button:hover { background: var(--
 
 /* Audit Logs: primary filters, More Filters, readable rows; a labelled card list on small screens. */
 .wc15-filter-form { display: grid; gap: .75rem; margin-bottom: 1rem; }
-.wc15-filter-primary { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); align-items: end; }
+.wc15-filter-primary { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); align-items: start; }
 .wc15-more-filters { border-top: 1px solid var(--ui-line); padding-top: .6rem; }
 .wc15-more-filters > summary { display: inline-flex; align-items: center; gap: .4rem; cursor: pointer; font-size: .875rem; font-weight: 600; color: var(--ui-accent); }
 .wc15-more-filters[open] > summary { margin-bottom: .75rem; }
@@ -298,8 +294,10 @@ html .platform-dashboard-hero .wc15-refresh.ds-button:hover { background: var(--
   .ds-readonly-badge { padding: .3rem; }
   .ds-readonly-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-.wc15-report-filters { display: grid; gap: .75rem; align-items: end; }
-@media (min-width: 64rem) { .wc15-report-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) auto; } }
+/* WC-15 consistency: top-aligned (a Customer hint no longer lifts its field); the actions sit level with the controls. */
+.wc15-report-filters { display: grid; gap: .75rem; align-items: start; }
+@media (min-width: 64rem) { .wc15-report-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr) auto; }
+  .wc15-report-filters > .wc15-report-actions { margin-block-start: calc(var(--ui-label-line) + var(--ui-field-gap)); } }
 .wc15-report-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .wc15-billing-metrics { max-inline-size: 40rem; }
 

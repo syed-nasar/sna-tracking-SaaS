@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { platformApi } from "../../services/api";
-import { Button, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
+import { Button, PanelHeader, RefreshButton, StateNotice, StatusBadge } from "../../components/WorkspaceUi";
 import { formatTimestamp } from "../../components/design-system-format";
 
 // GPS-TRACE-01: connections from identifiers the provider could not match to a registered device.
@@ -14,13 +14,13 @@ export default function UnknownDeviceConnections() {
   }
   const data = state?.data;
   return <section className="ds-panel grid min-w-0 gap-3 p-4" aria-label="Unrecognized device connections">
-    <div className="flex flex-wrap items-center gap-2">
-      <h2 className="text-lg font-semibold">Unrecognized Device Connections</h2>
+    <PanelHeader title="Unrecognized Device Connections"
+      description="Trackers that reached the provider with an identifier that is not registered. Identifiers are masked and each view is audited.">
       {data?.provider.simulated && <StatusBadge tone="caution">Simulated — synthetic data</StatusBadge>}
-      <span className="grow" />
-      <Button type="button" disabled={state?.loading} onClick={() => void load()}>{data ? "Refresh" : "Show Connections"}</Button>
-    </div>
-    <p className="text-sm text-muted">Trackers that reached the provider with an identifier that is not registered. Identifiers are masked and each view is audited.</p>
+      {/* WC-15: the first, audited view is an explicit action; once shown, the standard Refresh reloads it. */}
+      {data ? <RefreshButton busy={state?.loading} onRefresh={() => void load()} />
+        : <Button type="button" disabled={state?.loading} onClick={() => void load()}>Show Connections</Button>}
+    </PanelHeader>
     {state?.loading && <StateNotice loading>Loading unrecognized connections</StateNotice>}
     {state?.error && <StateNotice error>{state.error}</StateNotice>}
     {data && !data.provider.available && <StateNotice>{data.provider.label}.</StateNotice>}

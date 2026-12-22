@@ -42,7 +42,7 @@ export default function PlatformAudit() {
   const here={ to: location.pathname + location.search, label: "Audit Logs" };
   return <main className="mx-auto max-w-screen-2xl space-y-4 p-4 sm:p-6">
     <PageHeader title="Audit Logs" description={`Administrative activity across the platform. Times are ${APPLICATION_TIME_LABEL}.`}>
-      <RefreshButton compact busy={result.loading} onRefresh={result.refresh} />
+      <RefreshButton busy={result.loading} onRefresh={result.refresh} />
     </PageHeader>
     <section className={`${panel} wc15-audit`}>
       <form key={formRevision} className="wc15-filter-form" onSubmit={event=>{
@@ -51,10 +51,10 @@ export default function PlatformAudit() {
         setCursors([null]);
       }} onReset={()=>{setInitial({}, {replace:true});setFilters("");setCursors([null]);setCustomer("");setReseller("");resetForm(value=>value+1);}}>
         <div className="wc15-filter-primary">
-          {[["from","From"],["to","Through"]].map(([name,title])=><label key={name} className="grid gap-1 text-sm">
+          {[["from","From"],["to","Through"]].map(([name,title])=><label key={name} className="ds-field">
             {title}<DateInput name={name} rangeRole={name==="from"?"start":"end"} rangePartner={name==="from"?"to":"from"} defaultValue={initial.get(name)??""} className={field}/></label>)}
           <Filter name="domain" title="Domain" value={initial.get("domain")} values={["platform","customers","invitations","resellers","gps","provisioning","sim","subscriptions","billing"]}/>
-          <label className="grid gap-1 text-sm">Action
+          <label className="ds-field">Action
             <input className={field} name="action" defaultValue={initial.get("action")??""} list="audit-actions" maxLength={100} placeholder="Any action"/></label>
           <datalist id="audit-actions">{auditActionOptions.map(([key,title])=><option key={key} value={key}>{title}</option>)}</datalist>
         </div>
@@ -62,7 +62,7 @@ export default function PlatformAudit() {
           <summary><SlidersHorizontal size={15} aria-hidden="true"/> More Filters</summary>
           <div className="wc15-filter-primary">
             <Filter name="actorType" title="Actor Type" value={initial.get("actorType")} values={["platform","reseller","tenant","unknown"]}/>
-            {[["resource","Resource Type"],["resourceId","Resource ID"]].map(([name,title])=><label className="grid gap-1 text-sm" key={name}>{title}
+            {[["resource","Resource Type"],["resourceId","Resource ID"]].map(([name,title])=><label className="ds-field" key={name}>{title}
               <input className={field} name={name} defaultValue={initial.get(name)??""}
                 maxLength={name.endsWith("Id")?19:100} inputMode={name.endsWith("Id")?"numeric":"text"}/></label>)}
             <DirectorySelector kind="customer" id={customer} onChange={setCustomer} allowExactId/>

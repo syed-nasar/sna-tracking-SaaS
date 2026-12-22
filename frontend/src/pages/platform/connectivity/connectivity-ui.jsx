@@ -32,7 +32,7 @@ export function Pagination({ result, offset, onChange, onPageSizeChange }) {
 
 export function Input({ name, label, value, type = "text", ...props }) {
   return (
-    <label className="block min-w-0 space-y-1 text-sm">{label}
+    <label className="ds-field">{label}
       {type === "date"
         ? <DateInput className={fieldClass} name={name} defaultValue={value ?? ""} {...props} />
         : <input className={fieldClass} name={name} type={type} defaultValue={value ?? ""} {...props} />}
@@ -42,7 +42,7 @@ export function Input({ name, label, value, type = "text", ...props }) {
 
 export function Select({ name, label, choices, value = "", blank, ...props }) {
   return (
-    <label className="block min-w-0 space-y-1 text-sm">{label}
+    <label className="ds-field">{label}
       <select className={fieldClass} name={name} defaultValue={value} {...props}>
         {blank && <option value="">{blank}</option>}
         {choices.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
@@ -53,7 +53,7 @@ export function Select({ name, label, choices, value = "", blank, ...props }) {
 
 export function Notes({ name = "notes", label = "Internal notes", value, maxLength = 2000 }) {
   return (
-    <label className="block space-y-1 text-sm">{label}
+    <label className="ds-field">{label}
       <textarea className={fieldClass} name={name} defaultValue={value ?? ""} rows={3} maxLength={maxLength} />
     </label>
   );
@@ -78,7 +78,7 @@ export function Lookup({ path, params, name, label, value, currentLabel, onChang
     setSelected(option);
     onChange?.(option);
   }
-  return <div className="min-w-0 space-y-2">
+  return <div className="ds-field-group min-w-0 space-y-2">
     <AsyncCombobox label={label} value={selected} onChange={choose} search={search} hint={blank}
       disabled={disabled} required={required}/>
     {name && <input type="hidden" name={name} value={selected?.id ?? ""} disabled={disabled}/>}

@@ -20,7 +20,7 @@ import {
 import { platformApi,resellerApi } from "../../services/api";
 
 const inputClass =
-  "w-full rounded-xl border border-line bg-field px-4 py-3 text-sm text-ink outline-none transition focus:border-accent-line";
+  "field-control";
 
 const initialForm = {
   customer_type: "business",
@@ -44,11 +44,8 @@ function Field({
   hint,
 }) {
   return (
-    <div>
-      <label
-        htmlFor={name}
-        className="mb-2 block text-sm font-medium text-secondary"
-      >
+    <div className="ds-field">
+      <label htmlFor={name}>
         {label}
         {required && (
           <span className="ml-1 text-accent">*</span>
@@ -69,7 +66,7 @@ function Field({
       />
 
       {hint && (
-        <p id={name+"-hint"} className="mt-2 text-xs text-subtle">
+        <p id={name+"-hint"} className="text-xs">
           {hint}
         </p>
       )}

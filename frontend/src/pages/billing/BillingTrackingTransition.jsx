@@ -85,7 +85,7 @@ export default function BillingTrackingTransition({ onDone }) {
     <h2 className="text-lg font-semibold">Transition Installed Trackers</h2>
     <p className="text-sm text-muted">Start tracking subscriptions for trackers that are already installed. Nothing changes until you review the preview and confirm it. The start date must be today or later, so nothing is billed retrospectively.</p>
     <Feedback {...write} />
-    <form className="grid gap-3 md:grid-cols-2" aria-label="Preview subscription transition" onSubmit={event => {
+    <form className="ds-field-grid" aria-label="Preview subscription transition" onSubmit={event => {
       event.preventDefault();
       const values = dataFrom(event);
       void runPreview({ tenantId: values.tenantId, startsOn: values.startsOn, reason: values.reason,
@@ -98,7 +98,7 @@ export default function BillingTrackingTransition({ onDone }) {
       <Input name="prepaidUntil" label="Already paid through (PKT, optional)" type="date" min={businessDay()} />
       <Input name="prepaidReference" label="Prepaid receipt or approval reference (with a paid-through date)" maxLength={200} />
       <Input name="reason" label="Reason or commercial approval reference" required minLength={3} maxLength={500} />
-      <div className="md:col-span-2"><Button disabled={write.busy || !tenant}>Preview Transition</Button></div>
+      <div className="ds-field-actions"><Button disabled={write.busy || !tenant}>Preview Transition</Button></div>
     </form>
     {preview && <>
       <TransitionPreview preview={preview} excluded={excluded} toggle={toggle} />

@@ -151,7 +151,7 @@ export default function DashboardPage() {
               ? <time dateTime={lastRefresh}>{formatTimestamp(lastRefresh)}</time>
               : <span>Awaiting Data</span>}</div>
           </div>
-          <RefreshButton busy={loading} compact={personal} onRefresh={() => void refreshVehicles()} />
+          <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
         </div>
       </CustomerPageHeader>
       {error && <StateNotice error>{error}</StateNotice>}

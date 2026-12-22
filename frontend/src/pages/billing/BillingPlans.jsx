@@ -1,4 +1,4 @@
-import { RefreshButton } from "../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select } from "./BillingUi";
 import { dataFrom,money,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
@@ -75,12 +75,12 @@ export default function BillingPlans() {
   const result = useBillingGet("/plans",query,revision,true,true);
   const write = useBillingWrite(refresh);
   const plan = result.data?.data?.find((item) => item.id===selected);
-  return <div className="grid items-start gap-5 xl:grid-cols-2">
+  return <div className={`grid items-start gap-5 ${plan ? "xl:grid-cols-2" : ""}`}>
     <Panel>
-      <div className="flex flex-wrap justify-between gap-3"><h2 className="text-lg font-semibold">Subscription plans</h2>
+      <PanelHeader title="Subscription plans">
         <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
-        <Button primary onClick={() => setCreating(true)}>New plan</Button></div>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        <Button primary onClick={() => setCreating(true)}>New plan</Button></PanelHeader>
+      <form className="ds-field-row" aria-label="Filter plans" onSubmit={(event) => {
         event.preventDefault(); setQuery({ ...dataFrom(event),limit:query.limit,offset:0 });
       }}>
         <Input name="q" label="Search plans" maxLength={150} />
@@ -88,7 +88,7 @@ export default function BillingPlans() {
         <Button>Search</Button>
       </form>
       <Feedback {...write} />
-      {creating && <form className="space-y-3 border-y border-line py-4" onSubmit={(event) => {
+      {creating && <form className="ds-field-grid border-y border-line py-4" onSubmit={(event) => {
         event.preventDefault();
         void write.submit("post","/plans",dataFrom(event),(record) => {
           setCreating(false);setSelected(record.id);setQuery({ offset:0 });
@@ -98,7 +98,7 @@ export default function BillingPlans() {
         <Input name="name" label="Plan name" maxLength={150} required />
         <Input name="description" label="Description" maxLength={1000} />
         <Select name="audience" label="Customer type" choices={[["both","Personal and Business"],["personal","Personal"],["business","Business"]]} />
-        <div className="flex gap-2"><Button primary disabled={write.busy}>Create Plan</Button>
+        <div className="ds-field-actions"><Button primary disabled={write.busy}>Create Plan</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>
       </form>}
       <ReadState {...result} empty={result.data?.data.length===0} />

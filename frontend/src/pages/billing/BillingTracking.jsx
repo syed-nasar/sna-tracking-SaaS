@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { Lookup } from "../platform/connectivity/connectivity-ui";
 import { Button, DataList, Feedback, History, Input, Pagination, Panel, ReadState, Select, TenantLookup } from "./BillingUi";
 import { dataFrom, platformRoot, title, useBillingGet, useBillingWrite, businessDay } from "./billing-data";
@@ -83,19 +83,19 @@ export default function BillingTracking({ initialTenant }) {
   const refresh = () => setRevision(value => value + 1);
   const write = useBillingWrite(refresh);
   const result = useBillingGet("/tracking-subscriptions", query, revision);
-  return <div className="grid items-start gap-5 xl:grid-cols-2">
+  return <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-2" : ""}`}>
     <Panel>
-      <h2 className="text-lg font-semibold">GPS Tracking Subscriptions</h2>
-      <p className="text-sm text-muted">Customers are billed for active tracking subscriptions only, at the per-device price of their plan. Installing a tracker does not start billing and archiving a vehicle does not stop it.</p>
-      <RefreshButton busy={result.loading || write.busy} onRefresh={refresh} />
-      <div><Button primary type="button" onClick={() => { setCreating(true); setSelected(null); }}>Activate Tracking</Button></div>
+      <PanelHeader title="GPS Tracking Subscriptions" description="Customers are billed for active tracking subscriptions only, at the per-device price of their plan. Installing a tracker does not start billing and archiving a vehicle does not stop it.">
+        <RefreshButton busy={result.loading || write.busy} onRefresh={refresh} />
+        <Button primary type="button" onClick={() => { setCreating(true); setSelected(null); }}>Activate Tracking</Button>
+      </PanelHeader>
       <Feedback {...write} />
-      <form className="space-y-3" onSubmit={event => { event.preventDefault(); setQuery({ ...dataFrom(event), limit: query.limit, offset: 0 }); }}>
+      <form className="ds-field-row" aria-label="Filter tracking subscriptions" onSubmit={event => { event.preventDefault(); setQuery({ ...dataFrom(event), limit: query.limit, offset: 0 }); }}>
         <TenantLookup value={initialTenant?.id} currentLabel={initialTenant?.name} blank="All customers" />
         <Select name="status" label="Status" choices={STATUSES} blank="All statuses" />
         <Button>Filter Tracking Subscriptions</Button>
       </form>
-      {creating && <form className="space-y-3 border-y border-line py-4" aria-label="Activate tracking subscription" onSubmit={event => {
+      {creating && <form className="ds-field-grid border-y border-line py-4" aria-label="Activate tracking subscription" onSubmit={event => {
         event.preventDefault();
         void write.submit("post", "/tracking-subscriptions", withoutBlank(dataFrom(event)), sub => { setCreating(false); setSelected(sub.id); });
       }}>

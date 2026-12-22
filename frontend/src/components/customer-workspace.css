@@ -110,17 +110,6 @@
 .customer-fleet-overview .analysis-donut-tooltip-slot {min-block-size:1.75rem;margin-block:0;}
 .customer-fleet-overview .analysis-legend {margin-block-start:.15rem;}
 .customer-dashboard-actions .analysis-freshness {background:var(--ui-panel);}
-.customer-dashboard-actions .dashboard-refresh {
-  border-color:#2563ad;
-  color:white;
-  background:linear-gradient(135deg,#2467ba,#144582);
-}
-:root[data-theme="dark"] .customer-dashboard-actions .dashboard-refresh {
-  background:linear-gradient(125deg,#1b374d,#102436);
-  border-color:#398699;
-  box-shadow:inset 0 0 .6rem #49bcd020;
-}
-.customer-dashboard-actions .dashboard-refresh:not(:disabled):hover {filter:brightness(1.12);}
 @media (min-width:75rem) {
   .customer-page-header[data-dashboard="true"] .ds-page-heading::before {
     inset-inline-end:22%;

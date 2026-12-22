@@ -17,7 +17,7 @@ const blankFence = () => ({
   name: "", description: "", enabled: true, vehicles: [],
   geometry: { type: "circle", center: [...DEFAULT_CENTER], radius: 200 },
 });
-const fieldClass = "control w-full min-w-0";
+const fieldClass = "field-control";
 const centerIcon = divIcon({ className: "geofence-vertex", html: '<span class="geofence-center-handle"></span>',
   iconSize: [20, 20], iconAnchor: [10, 10] });
 const vertexIcon = divIcon({ className: "geofence-vertex", html: '<span class="geofence-vertex-handle"></span>',
@@ -153,12 +153,12 @@ function GeometryMap({ geometry, completed, onChange, onUndo, canUndo, enabled }
 function GeometryFields({ geometry, onChange }) {
   if (geometry.type === "circle") return <fieldset className="geofence-coordinate-fields">
     <legend>Circle geometry</legend>
-    {["Latitude", "Longitude"].map((label, index) => <label key={label} className="grid min-w-0 gap-1 text-sm">
+    {["Latitude", "Longitude"].map((label, index) => <label key={label} className="ds-field">
       {label}<input className={fieldClass} type="number" step="any" value={Number.isFinite(geometry.center[index]) ? geometry.center[index] : ""}
         onChange={event => onChange({ ...geometry, center: geometry.center.map((value, position) =>
           position === index ? event.target.valueAsNumber : value) }, false)} />
     </label>)}
-    <label className="grid min-w-0 gap-1 text-sm">Radius (metres)
+    <label className="ds-field">Radius (metres)
       <input className={fieldClass} type="number" min="10" max="100000" step="1" value={Number.isFinite(geometry.radius) ? geometry.radius : ""}
         onChange={event => onChange({ ...geometry, radius: event.target.valueAsNumber }, false)} />
     </label>
@@ -232,22 +232,22 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
     </div>
     <div className="geofence-editor-grid">
       <div className="grid content-start gap-3">
-        <label className="grid min-w-0 gap-1 text-sm">Name
+        <label className="ds-field">Name
           <input className={fieldClass} maxLength={100} required value={draft.name}
             onChange={event => setDraft(value => ({ ...value, name: event.target.value }))} />
         </label>
-        <label className="grid min-w-0 gap-1 text-sm">Description
+        <label className="ds-field">Description
           <textarea className={fieldClass} rows={3} maxLength={500} value={draft.description}
             onChange={event => setDraft(value => ({ ...value, description: event.target.value }))} />
         </label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.enabled}
           onChange={event => setDraft(value => ({ ...value, enabled: event.target.checked }))} />Enable geofence alerts</label>
-        <label className="grid min-w-0 gap-1 text-sm">Shape
+        <label className="ds-field">Shape
           <select className={fieldClass} value={draft.geometry.type} onChange={event => changeShape(event.target.value)}>
             <option value="circle">Circle</option><option value="polygon">Polygon</option>
           </select>
         </label>
-        <label className="grid min-w-0 gap-1 text-sm">Assigned vehicles
+        <label className="ds-field">Assigned vehicles
           <select multiple size={Math.min(7, Math.max(3, data.vehicles.length))}
             className={`${fieldClass} geofence-vehicle-select`} value={draft.vehicles}
             onChange={event => setDraft(value => ({ ...value, vehicles: [...event.target.selectedOptions].map(option => option.value) }))}>
@@ -369,12 +369,12 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite, client 
         </Button>}
       </div>
       <div className="geofence-filter-bar">
-        <label className="grid min-w-0 flex-1 gap-1 text-sm">Search geofences
+        <label className="ds-field flex-1">Search geofences
           <input className={fieldClass} type="search" maxLength={100} value={query} onChange={event => {
             setQuery(event.target.value); setOffset(0);
           }} placeholder="Name" />
         </label>
-        <label className="grid min-w-0 gap-1 text-sm">Status
+        <label className="ds-field">Status
           <select className={fieldClass} value={status} onChange={event => { setStatus(event.target.value); setOffset(0); }}>
             <option value="">All statuses</option><option value="true">Enabled</option><option value="false">Disabled</option>
           </select>

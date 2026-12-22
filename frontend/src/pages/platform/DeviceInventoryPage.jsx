@@ -61,16 +61,16 @@ function DeviceForm({ device, busy, onSave, onCancel }) {
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
         {attributes.map(([key, label, max]) => (
-          <label className="block space-y-1" key={key}>{label}
+          <label className="ds-field" key={key}>{label}
             <input className={input} name={key} maxLength={max} defaultValue={device?.[key] ?? ""}
               required={key === "uniqueId" && !linked} disabled={key === "uniqueId" && linked} />
           </label>
         ))}
-        <label className="block space-y-1">Purchase date
+        <label className="ds-field">Purchase date
           <DateInput className={input} name="purchaseDate" defaultValue={device?.purchaseDate ?? ""} />
         </label>
       </div>
-      <label className="block space-y-1">Inventory notes
+      <label className="ds-field">Inventory notes
         <textarea className={input} name="notes" maxLength={2000} rows={3} defaultValue={device?.notes ?? ""} />
       </label>
       <div className="flex flex-wrap gap-2">
@@ -92,7 +92,7 @@ function TenantChoice({ onChoose, disabled }) {
     setCustomer(next);
     onChoose(next?.id ?? "");
   }
-  return <div className="flex min-w-0 items-end gap-2">
+  return <div className="ds-field-group ds-lookup-row">
     <AsyncCombobox label="Customer" value={customer} onChange={select} search={findAllocationCustomers} disabled={disabled}/>
     {customer && <Button disabled={disabled} onClick={()=>select(null)}>Clear Customer</Button>}
   </div>;
@@ -157,7 +157,7 @@ function InstallationControls({ device, url, busy, mutate }) {
   if (!canInstall) return null;
   return (
     <section className="space-y-3">
-      <label className="block space-y-1">Install on vehicle
+      <label className="ds-field">Install on vehicle
         <select className={input} value={vehicleId} disabled={busy || !device.allocationReady} onChange={(event) => setVehicleId(event.target.value)}>
           <option value="">Select Vehicle</option>
           {vehicles.filter((vehicle) => vehicle.id !== device.vehicleId).map((vehicle) => (
@@ -197,15 +197,15 @@ function CadenceEvidence({ device, busy, mutate }) {
       : "Not verified. Customer operational utilization treats days observed by this device as insufficiently observed."}</p>
     {recorded && <p className="break-words text-sm">{device.cadenceEvidence}</p>}
     <div className="grid gap-2 sm:grid-cols-2">
-      <label className="block space-y-1">Maximum interval between reports (seconds)
+      <label className="ds-field">Maximum interval between reports (seconds)
         <input className={input} name="seconds" type="number" min="10" max="86400" required defaultValue={device.verifiedMaxReportIntervalSeconds ?? ""} />
       </label>
-      <label className="block space-y-1">Effective from ({APPLICATION_TIME_ZONE} day)
+      <label className="ds-field">Effective from ({APPLICATION_TIME_ZONE} day)
         <DateInput className={input} name="effectiveDay" max={applicationDay()} required
           defaultValue={recorded ? applicationDay(new Date(device.cadenceEffectiveFrom)) : ""} />
       </label>
     </div>
-    <label className="block space-y-1">Verification evidence
+    <label className="ds-field">Verification evidence
       <textarea className={input} name="evidence" minLength={10} maxLength={500} required defaultValue={device.cadenceEvidence ?? ""} />
     </label>
     <p className="text-sm text-muted">Include parked and ignition-off heartbeats. Record only intervals verified from the tracker configuration or representative telemetry.</p>
@@ -238,7 +238,7 @@ function ImmobilizerEvidence({ url, revision, busy, mutate }) {
     <h3 className="font-semibold">Immobilizer Compatibility</h3>
     <p className="text-sm text-muted">{recorded ? `Verified ${date(recorded.verifiedAt)}.`
       : "Not verified. Customers cannot request immobilization or mobilization for a vehicle using this device."}</p>
-    <label className="block space-y-1">Installation and compatibility evidence
+    <label className="ds-field">Installation and compatibility evidence
       <textarea className={input} name="evidence" minLength={10} maxLength={500} required defaultValue={recorded?.evidence ?? ""} />
     </label>
     <p className="text-sm text-muted">Record only a relay installation and command behaviour verified on this hardware. Real command transmission remains disabled in this release.</p>
@@ -387,7 +387,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
               const traccarDeviceId = new FormData(event.currentTarget).get("traccarDeviceId");
               void mutate("patch", "/link", { traccarDeviceId });
             }}>
-              <label className="block space-y-1">Existing Traccar ID
+              <label className="ds-field">Existing Traccar ID
                 <input className={input} name="traccarDeviceId" inputMode="numeric" pattern="[0-9]+" required defaultValue={device.traccarDeviceId ?? ""} />
               </label>
               <button className={action} disabled={busy}>{device.traccarDeviceId ? "Verify Traccar identifier" : "Link existing Traccar device"}</button>
@@ -416,7 +416,7 @@ function DeviceDetails({ id, onClose, onChanged }) {
               const lifecycleStatus = new FormData(event.currentTarget).get("lifecycleStatus");
               void mutate("patch", "/lifecycle", { lifecycleStatus });
             }}>
-              <label className="block space-y-1">Change inventory lifecycle
+              <label className="ds-field">Change inventory lifecycle
                 <select className={input} name="lifecycleStatus" required defaultValue="">
                   <option value="">Select Status</option>
                   {transitions[device.lifecycleStatus].map((status) => <option key={status} value={status}>{label(status)}</option>)}
@@ -494,7 +494,7 @@ export default function DeviceInventoryPage() {
           placeholder="Name, IMEI or unique ID" onChange={value=>setFilter("q",value)} />
               {inventoryFilters.map(([key,title,values])=><Filter key={key} title={title} value={params.get(key)}
                 values={values} onChange={event=>setFilter(key,event.target.value)}/>)}
-              {["manufacturer","model"].map(key=><label key={key} className="grid gap-1 text-sm">
+              {["manufacturer","model"].map(key=><label key={key} className="ds-field">
                 {key==="manufacturer"?"Manufacturer":"Model"}
                 <input className={input} value={params.get(key)??""} maxLength={100} onChange={e=>setFilter(key,e.target.value)}/>
               </label>)}

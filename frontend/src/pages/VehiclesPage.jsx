@@ -77,8 +77,8 @@ function FormField({
   children,
 }) {
   return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-medium text-secondary">
+    <label className="ds-field">
+      <span>
         {label}
         {required && (
           <span className="ml-1 text-negative">*</span>
@@ -571,12 +571,12 @@ export default function VehiclesPage() {
     <TenantLayout title={labels.layoutTitle}>
       <main className="mx-auto max-w-screen-2xl px-4 py-5 sm:px-7 sm:py-7">
         {!workspaceVehicle && <CustomerPageHeader title={archived?"Archived Vehicles":labels.heading} description={archived?"Review retained vehicle records.":labels.description}>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
             <Link to={archived?"/vehicles":"/vehicles?archive=1"} className="ds-button">{archived?"Active Vehicles":"Archived Vehicles"}</Link>
             {!archived && <Link to="/devices" className="ds-button">
               Device Connectivity
             </Link>}
-            <RefreshButton busy={loading} onRefresh={() => void refreshVehicles()} />
 
             {canManage && !archived && (
               <Button
@@ -638,7 +638,7 @@ export default function VehiclesPage() {
                 <FleetGroupFilter vehicles={vehicles} value={activeGroup} onChange={(value) => { setGroupFilter(value); setVehiclePage(0); }} />
               </div>
             )}
-            <label className="w-full sm:w-40">
+            <label className="ds-field w-full sm:w-40">
               <span className="sr-only">Sort vehicles</span>
               <select className="field-control" value={sort} onChange={(event) => { setSort(event.target.value); setVehiclePage(0); }}>
                 <option value="default">Default Order</option><option value="name">Name A–Z</option><option value="status">GPS Status</option>
@@ -1021,8 +1021,8 @@ export default function VehiclesPage() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-2 block text-xs font-medium text-muted">
+                  <div className="ds-field">
+                    <label>
                       Image Type
                     </label>
 

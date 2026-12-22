@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./components/analytics.css";
+@import "./components/ui-patterns.css";
 
 @theme inline {
   --color-canvas: var(--ui-canvas);
@@ -178,16 +179,6 @@ button, select { touch-action: manipulation; }
 dialog::backdrop { background: var(--ui-overlay); }
 
 @layer components {
-  .device-inventory-filters {
-    display: flex;
-    align-items: end;
-  }
-  .device-inventory-filters > :is(label, div, button, span) {
-    min-width: 0;
-  }
-  .device-inventory-filters > :first-child {
-    grid-column: 1 / -1;
-  }
   .ds-audit-table .ds-table { table-layout: auto; min-width: 900px; }
   .ds-device-table .ds-table { table-layout: auto; min-width: 940px; }
   .ds-audit-table .ds-table :is(th, td) {
@@ -461,11 +452,6 @@ meter::-moz-meter-bar { background: var(--ui-positive); border-radius: 1rem; }
 .workspace-page .tracking-workspace .ds-page-heading { padding-block: .15rem; }
 .workspace-page .tracking-workspace .ds-page-heading h1 { font-size: clamp(1.38rem, 2vw, 1.7rem); }
 .ds-page-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; min-width: 0; margin-inline-start: auto; }
-.ds-refresh { white-space: nowrap; }
-.workspace-page .ds-refresh[data-variant="primary"]:not(:disabled) { background: linear-gradient(125deg, var(--ui-action), color-mix(in srgb, var(--ui-action), #061629 24%)); }
-:root[data-theme="dark"] .workspace-page .ds-refresh[data-variant="primary"]:not(:disabled) { background: var(--ui-accent-soft); border-color: var(--ui-accent-line); color: var(--ui-ink); }
-:root[data-theme="dark"] .workspace-page .ds-refresh[data-variant="primary"]:not(:disabled) svg { color: var(--ui-accent); }
-.workspace-page .ds-refresh[data-variant="primary"]:not(:disabled):hover { filter: brightness(1.1); }
 .workspace-shell :is(.ds-table-frame, .overflow-x-auto, .overflow-y-auto, .ds-drawer, .tracking-roster-scroll, .tracking-details-body, .workspace-disclosure) {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--ui-muted) 68%, transparent) transparent;
@@ -481,17 +467,8 @@ meter::-moz-meter-bar { background: var(--ui-positive); border-radius: 1rem; }
 }
 .workspace-page .ds-filter-bar { gap: var(--ui-space-3); }
 .workspace-page .ds-table :is(th, td) { vertical-align: middle; }
-@media (min-width: 640px) {
-  .device-inventory-filters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1280px) {
-  .device-inventory-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
+/* WC-15 consistency: device inventory filters use the shared field row (ui-patterns.css); the search takes its own line. */
+.device-inventory-filters > :first-child { flex-basis: 100%; }
 
 @utility control-primary {
   background: var(--ui-action);

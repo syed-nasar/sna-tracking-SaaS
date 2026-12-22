@@ -63,7 +63,7 @@ export function BackLink({ to, children }) {
 }
 
 export function SearchField({ label, value, onChange, placeholder, maxLength, showLabel = false }) {
-  return <label className="grid min-w-0 gap-1 text-sm">
+  return <label className="ds-field">
     <span className={showLabel ? undefined : "sr-only"}>{label}</span>
     <span className="relative block">
     <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" size={16} aria-hidden="true" />
@@ -121,19 +121,35 @@ export function Button({ variant = "secondary", type = "button", className = "",
   return <button {...props} type={type} data-variant={variant} className={`ds-button ${className}`} />;
 }
 
-// WC-15: `compact` renders the design-system form (secondary icon action; the label stays available to assistive
-// technology and as a tooltip). The primary default remains for screens not yet redesigned.
-export function RefreshButton({ busy, onRefresh, children = "Refresh", variant = "primary", compact = false }) {
-  if (compact) return <Button className="ds-refresh wc15-refresh" variant="secondary" disabled={busy} title={typeof children === "string" ? children : undefined}
-    aria-busy={busy || undefined} onClick={onRefresh}>
-    <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
-    <span className="sr-only">{children}</span>
+// WC-15 consistency: the one Refresh pattern for every workspace (PRODUCT_DESIGN_SYSTEM.md, Refresh).
+// - Secondary button at control height, 16 px icon, visible label "Refresh". On phones the label is visually
+//   hidden (icon-only square); it stays in the accessible name and as a tooltip.
+// - A more specific name ("Refresh Summary") keeps "Refresh" visible and adds the rest for assistive technology,
+//   so the accessible name always contains the visible label.
+// - Loading: disabled, aria-busy and a spinning icon at full opacity. Errors are reported by the page; Refresh
+//   stays enabled so the user can try again.
+// - Placement: first control in the page or panel header actions (PageHeader, PanelHeader), before the primary.
+export function RefreshButton({ busy, onRefresh, children = "Refresh" }) {
+  const name = typeof children === "string" ? children : "Refresh";
+  const visible = name.startsWith("Refresh") ? "Refresh" : name;
+  const rest = name.slice(visible.length);
+  return <Button className="ds-refresh" variant="secondary" disabled={busy} aria-busy={busy || undefined} title={name}
+    onClick={onRefresh}>
+    <RefreshCw size={16} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
+    <span className="ds-refresh-label">{visible}</span>{rest && <span className="sr-only">{rest}</span>}
   </Button>;
-  return <Button className={variant === "primary" ? "dashboard-refresh ds-refresh" : "ds-refresh"} variant={variant} disabled={busy}
-    aria-busy={busy || undefined} onClick={onRefresh}>
-    <RefreshCw size={17} aria-hidden="true" className={busy ? "motion-safe:animate-spin" : undefined} />
-    {children}
-  </Button>;
+}
+
+// WC-15 consistency: panel (section) header. Title and optional description on the left; actions on the right,
+// Refresh first and the primary action last. Wraps below the title on narrow panels.
+export function PanelHeader({ title, description, children, as: Heading = "h2", id }) {
+  return <div className="ds-panel-header">
+    <div className="ds-panel-heading">
+      <Heading id={id} className="ds-panel-title">{title}</Heading>
+      {description && <p className="ds-panel-description">{description}</p>}
+    </div>
+    {children && <div className="ds-panel-actions">{children}</div>}
+  </div>;
 }
 
 export function IconButton({ label, icon: Icon, ...props }) {

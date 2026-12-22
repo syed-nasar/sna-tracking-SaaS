@@ -125,19 +125,19 @@ function UserManagement({ profile }) {
               <div className="mb-4 flex items-center justify-between gap-2"><h2 id="add-customer-user" className="text-lg font-semibold">Add User</h2>
                 <Button disabled={creating} onClick={() => setCreateOpen(false)}>Close</Button></div>
               <fieldset disabled={creating} className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1">
+                <label className="ds-field">
                   <span>Full Name</span>
                   <input className={inputClass} name="fullName" maxLength={150} required />
                 </label>
-                <label className="space-y-1">
+                <label className="ds-field">
                   <span>Email Address</span>
                   <input className={inputClass} name="email" type="email" maxLength={255} required />
                 </label>
-                <label className="space-y-1">
+                <label className="ds-field">
                   <span>Password</span>
                   <input className={inputClass} name="password" type="password" autoComplete="new-password" minLength={12} required />
                 </label>
-                <label className="space-y-1">
+                <label className="ds-field">
                   <span>Role</span>
                   <select className={inputClass} name="role" defaultValue="viewer"><RoleOptions /></select>
                 </label>

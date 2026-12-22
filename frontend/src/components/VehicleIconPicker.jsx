@@ -102,7 +102,7 @@ export default function VehicleIconPicker({ vehicleId, canEdit, client = tenantA
     </div>
     {open && <div id={`${ids}-panel`} className="vehicle-appearance-panel" onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
       <div className="vehicle-appearance-search">
-        <label className="grid gap-1" htmlFor={`${ids}-search`}>Search vehicle types</label>
+        <label className="ds-field" htmlFor={`${ids}-search`}>Search vehicle types</label>
         <input id={`${ids}-search`} type="search" className="field-control" value={query} placeholder="For example van, pickup or rickshaw"
           aria-describedby={`${ids}-count`} onChange={event => setQuery(event.target.value)} />
         <p id={`${ids}-count`} className="text-muted" role="status">{options.length ? `${options.length} ${options.length === 1 ? "type" : "types"} shown` : "No vehicle types match the search."}</p>

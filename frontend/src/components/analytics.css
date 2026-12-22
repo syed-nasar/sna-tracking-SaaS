@@ -247,8 +247,8 @@
 .platform-dashboard-hero h1 {font-size:clamp(1.55rem,2.15vw,2.15rem);font-weight:720;line-height:1.12;}
 .platform-dashboard-hero .analysis-header-actions {gap:.55rem;}
 .analysis-freshness {display:inline-flex;align-items:center;gap:.4rem;}
-.platform-dashboard-hero .ds-button {background:var(--ui-action);color:#fff;border-color:var(--ui-action);}
-:root[data-theme="dark"] .platform-dashboard-hero .ds-button {background:#0c2b37;border-color:#2bbac9;}
+.platform-dashboard-hero .ds-button:not(.ds-refresh) {background:var(--ui-action);color:#fff;border-color:var(--ui-action);}
+:root[data-theme="dark"] .platform-dashboard-hero .ds-button:not(.ds-refresh) {background:#0c2b37;border-color:#2bbac9;}
 .dashboard-network-art {display:none;position:absolute;z-index:-1;inset:auto 12% -.9rem auto;width:min(29vw,27rem);height:6.4rem;object-fit:contain;opacity:.18;pointer-events:none;}
 @media(min-width:75rem){.dashboard-network-art {display:block;} :root[data-theme="dark"] .dashboard-network-art{opacity:.62;}}
 .ds-metric[data-variant="primary"] {
@@ -550,22 +550,6 @@
 .analysis-freshness div {display:grid;gap:.16rem;}
 .analysis-freshness span {font-size:.7rem;font-weight:500;}
 .analysis-freshness time {color:var(--ui-ink);font-size:.77rem;font-weight:600;font-variant-numeric:tabular-nums;}
-.platform-dashboard-hero .dashboard-refresh {
-  min-height:2.7rem;gap:.52rem;border-radius:.6rem;font-weight:600;color:#fff;
-  border-color:#63b9ff;background:linear-gradient(155deg,#146acb,#0858bb);
-  box-shadow:inset 0 1px #ffffff45,0 2px 6px #1279ea4d;
-}
-.dashboard-refresh svg {flex:none;color:#fff;}
-:root[data-theme="dark"] .platform-dashboard-hero .dashboard-refresh {
-  border-color:#00e5ee;background:linear-gradient(155deg,#10505b,#0b2835 78%);
-  box-shadow:inset 0 1px #85f8fa39,0 0 7px #22d3ee38;
-}
-:root[data-theme="dark"] .dashboard-refresh svg {color:#6affff;}
-.platform-dashboard-hero .dashboard-refresh:not(:disabled):hover {filter:brightness(1.06);}
-:root[data-theme="dark"] .platform-dashboard-hero .dashboard-refresh:not(:disabled):hover {
-  box-shadow:inset 0 1px #85f8fa50,0 0 8px #22d3ee54;
-}
-.platform-dashboard-hero .dashboard-refresh:disabled {opacity:.62;box-shadow:none;}
 .analysis-panel-heading h2 {font-weight:600;}
 .ds-metric[data-variant="primary"] .ds-metric-head p {font-weight:600;}
 .ds-metric[data-variant="primary"] .ds-metric-value {font-weight:700;}

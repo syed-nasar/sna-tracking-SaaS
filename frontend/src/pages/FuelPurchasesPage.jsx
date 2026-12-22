@@ -114,17 +114,17 @@ function FuelPurchases({ canWrite }) {
       {canWrite && <Button variant="primary" disabled={saving} onClick={()=>edit()}>Record Fuel Purchase</Button>}
     </CustomerPageHeader>
     <section className={panel}>
-      <label className="grid gap-1">Find a vehicle<input className={field} maxLength={100} value={query} onChange={e=>setQuery(e.target.value)} /></label>
+      <label className="ds-field">Find a vehicle<input className={field} maxLength={100} value={query} onChange={e=>setQuery(e.target.value)} /></label>
       {vehicles.more && <p className="text-sm text-muted">Showing the first 100 vehicles. Narrow the search to see other matches.</p>}
       {vehicleError && <p role="alert">{vehicleError}</p>}
       <form onSubmit={apply} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="grid gap-1">Vehicle<select className={field} value={draft.vehicleId} onChange={e=>{
+        <label className="ds-field">Vehicle<select className={field} value={draft.vehicleId} onChange={e=>{
           const id=e.target.value;setDraft({...draft,vehicleId:id});setSelected(vehicles.vehicles.find(v=>v.id===id) ?? null);
         }}>
           <option value="">All vehicles</option>
           {optionsFor(vehicles.vehicles,selected).map(v=><option value={v.id} key={v.id}>{v.name}{v.archived?" (archived)":""}</option>)}
         </select></label>
-        {["from","to"].map(key=><label key={key} className="grid gap-1">{key==="from"?"First fill date":"Last fill date"}
+        {["from","to"].map(key=><label key={key} className="ds-field">{key==="from"?"First fill date":"Last fill date"}
           <DateInput data-range-name={key} rangeRole={key==="from"?"start":"end"} rangePartner={key==="from"?"to":"from"} required min={key==="to"?draft.from:undefined} className={field} value={draft[key]} onChange={e=>setDraft({...draft,[key]:e.target.value})} />
         </label>)}
         <div className="flex flex-wrap items-end gap-2"><Button type="submit">Apply Filters</Button>
@@ -135,7 +135,7 @@ function FuelPurchases({ canWrite }) {
     {editor && <form className={panel} onSubmit={save} aria-label="Fuel purchase form">
       <h2 className="font-semibold">{editor.id?"Correct Fuel Purchase":"Record Fuel Purchase"}</h2>
       <fieldset disabled={saving} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="grid gap-1">Purchase vehicle<select required className={field} value={editor.vehicleId} onChange={e=>{
+        <label className="ds-field">Purchase vehicle<select required className={field} value={editor.vehicleId} onChange={e=>{
           const id=e.target.value;
           setEditor(current=>({...current,vehicleId:id,vehicle:vehicles.vehicles.find(v=>v.id===id)?.name}));
         }}>
@@ -143,11 +143,11 @@ function FuelPurchases({ canWrite }) {
           {optionsFor(vehicles.vehicles.filter(v=>!v.archived || v.id===editorVehicle?.id),editorVehicle)
             .map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select></label>
-        <label className="grid gap-1">Fill date<DateInput required max={applicationDay()} className={field} value={editor.filledOn} onChange={e=>update("filledOn",e.target.value)} /></label>
-        <label className="grid gap-1">Litres purchased<input required inputMode="decimal" className={field} value={editor.litres} onChange={e=>update("litres",e.target.value)} /></label>
-        <label className="grid gap-1">Purchase cost<input required inputMode="decimal" className={field} value={editor.cost} onChange={e=>update("cost",e.target.value)} /></label>
-        <label className="grid gap-1">Currency code<input required maxLength={3} className={field} value={editor.currency} onChange={e=>update("currency",e.target.value)} /></label>
-        <label className="grid gap-1 sm:col-span-2">Notes<textarea className={field} maxLength={500} value={editor.notes} onChange={e=>update("notes",e.target.value)} /></label>
+        <label className="ds-field">Fill date<DateInput required max={applicationDay()} className={field} value={editor.filledOn} onChange={e=>update("filledOn",e.target.value)} /></label>
+        <label className="ds-field">Litres purchased<input required inputMode="decimal" className={field} value={editor.litres} onChange={e=>update("litres",e.target.value)} /></label>
+        <label className="ds-field">Purchase cost<input required inputMode="decimal" className={field} value={editor.cost} onChange={e=>update("cost",e.target.value)} /></label>
+        <label className="ds-field">Currency code<input required maxLength={3} className={field} value={editor.currency} onChange={e=>update("currency",e.target.value)} /></label>
+        <label className="ds-field sm:col-span-2">Notes<textarea className={field} maxLength={500} value={editor.notes} onChange={e=>update("notes",e.target.value)} /></label>
       </fieldset>
       <p className="text-sm text-muted">Cost per litre is calculated from the recorded purchase.</p>
       {saveError && <p role="alert">{saveError}</p>}

@@ -152,13 +152,13 @@ Body text is never smaller than 12 px. Never set every heading and paragraph to 
 
 | Component | Standard |
 |---|---|
-| PageHeader | H1 title, optional subtitle (at most 12 words), optional record metadata line, one primary action, secondary actions in a group, Refresh as an icon button with an accessible label and the last-updated time |
+| PageHeader | H1 title, optional subtitle (at most 12 words), optional record metadata line, one primary action, secondary actions in a group, Refresh as an icon button with an accessible label and the last-updated time. *Refresh superseded by section 15.2 (WC-15 consistency correction): a labelled secondary button, icon-only on phones* |
 | MetricTile | Label, value, unit, optional delta or context line; whole tile is a link when it leads to a filtered list. No decorative photograph inside a metric (see the artwork decision) |
 | StatusIndicator | Single line: tone dot or icon, then text, then optional detail ("Online · Moving · 24 km/h") |
 | KeyValue | Label above value on mobile, beside it at 1024 px and up; missing values follow the content guidelines section 8 |
 | FilterBar | Search and up to three primary filters visible; the rest under "More Filters" with an active-filter count and Clear Filters |
 | DataTable | Column priority (low-priority columns hide below 1024 px rather than scrolling), sticky header, row click opens a detail drawer, numeric columns right-aligned with tabular figures, timestamps never wrap |
-| Forms | One column under 640 px, two at 1024 px and up; labels above fields; inline validation on blur and on submit; create forms open in a drawer or a dedicated page, never permanently above a directory |
+| Forms | *Field anatomy and alignment: section 15.1.* One column under 640 px, two at 1024 px and up; labels above fields; inline validation on blur and on submit; create forms open in a drawer or a dedicated page, never permanently above a directory |
 | Dialogs and drawers | `Modal`, `Drawer`, `ConfirmDialog` with focus trap and focus return (implemented); native `confirm` is retired (UI-IMP-09a) |
 | Empty, loading, error | `StateNotice`, `Skeleton`, `ActionFeedback` (implemented), plus content rules |
 | Pagination | Shared `Pagination` (implemented): page, range, total, first, previous, next, last, page size |
@@ -307,9 +307,52 @@ Times are stored and exchanged in UTC (the database, APIs, audit records and fin
 
 The application currently shows three forms: "GMT+5" on 33 screens, "PKT" on 5, and "2026-12-22 · Asia/Karachi" on dashboards (audit 8.3). The shared formatter is changed once in Phase 3, so the label cannot drift again. This is a presentation change only.
 
+## 15. Forms and Refresh (WC-15 Phase 3 consistency correction, 22 December 2026)
+
+These patterns are defined once, in `frontend/src/components/ui-patterns.css` and `WorkspaceUi.jsx`. Pages use them; they do not restyle them. The browser consistency gate (`WC15_CONSISTENCY`) fails when a page departs from them.
+
+### 15.1 Field anatomy and alignment
+
+| Part | Standard |
+|---|---|
+| Field (`.ds-field`) | Label, then control, then hint or error, in one grid with a 6 px gap. Used by `FormField`, the connectivity and billing `Input`, `Select` and `Notes`, `SearchField`, and every hand-built label wrapper |
+| Label | 13 px, weight 600, a single 20 px line, secondary text colour. One style in Light and one in Dark; no page sets its own |
+| Control (`.field-control`) | Inputs, selects and date fields are exactly the control height: 40 px, or 44 px on coarse pointers. Text areas start at 80 px. Multi-selects and list boxes keep their row height. The button class `control` is never used on an input |
+| Hint and error | Regular weight, muted (hint) or negative (error), below the control, linked by `aria-describedby` |
+| Field row (`.ds-field-row`, used by `FilterBar`) | Fields **top-aligned**. A hint or error under one field never moves its neighbours. Buttons, button groups and checkboxes in the row start one label line down, level with the controls. Fields share the row (minimum 12 rem each) and wrap on narrow screens |
+| Field grid (`.ds-field-grid`) | Create and edit forms: one column below 1024 px and two from 1024 px (the Forms rule in section 5), top-aligned. Long labels therefore never wrap beside a neighbour on tablets. Headings, notes, grouped lookups and the action row (`.ds-field-actions`) take the full width. A lone button keeps its own width |
+| Lookup group (`.ds-field-group`, `.ds-lookup-row`) | A searchable lookup and its Clear button take part in rows and grids as one field; the Clear button sits level with the control |
+| Labels in rows | One line from 640 px: a long label widens its field, and the field wraps as a whole. On phones fields stack and labels wrap |
+| Inline field (`.ds-field-inline`) | A label beside a small control (Page Size) uses the same label style |
+| Master-detail | A directory uses the full width. It splits into two columns (from 1280 px) only while a record is open |
+
+**Root cause recorded (Platform Billing).** Three field patterns were in use: the billing and connectivity `Input` and `Select` had a regular-weight 14 px label; `FormField`, used by the Customer lookup, had a 13 px weight-500 label with a hint below; about 110 hand-built wrappers used other sizes. Billing rows aligned fields to the **bottom**, so the Customer hint lifted that field 32 px above the date fields beside it, and the different label heights offset the Transition form by 3 px. The fix is the single anatomy and top alignment above, not page margins.
+
+### 15.2 Refresh
+
+| Aspect | Standard |
+|---|---|
+| Component | `RefreshButton` (WorkspaceUi). There are no variants: the `compact` and `variant` options are removed |
+| Look | Secondary button at the control height, 16 px refresh icon, visible label "Refresh". Hover is the secondary hover surface |
+| Position | First item of the header action group: page header (`.ds-page-actions`), panel header (`PanelHeader`, `.ds-panel-actions`) or a declared toolbar (`.ds-toolbar`). The primary action is last. Refresh is never placed inside a filter row |
+| Naming | A specific name ("Refresh Summary", "Refresh Drivers") keeps "Refresh" visible and gives the rest to assistive technology, so the button looks the same everywhere and is still named precisely |
+| Loading | Disabled, `aria-busy`, spinning icon (static when reduced motion is preferred), and full legibility. It does not fade |
+| Error | Reported by the page (`StateNotice` with Try Again). Refresh stays available |
+| Phones (below 640 px) | Square, icon-only, same height. The label stays available to assistive technology and as the tooltip |
+
+**Justified exceptions** (not the Refresh pattern, by design):
+- "Refresh Provisioning Status" on a GPS device. A per-device provider operation, not a page reload.
+- "Reload Page" in the page error boundary. Recovery from a crash.
+- "Try Again" in `StateNotice`. Retry after a failed read.
+- "Show Connections" (Unrecognized Device Connections). The first view of this audited data is an explicit action; once it is shown, the standard Refresh reloads it.
+- The live tracking toolbar's Auto Refresh switch. A setting, not an action.
+
+**Recorded differences that are not defects:** the Platform workspace uses its own typeface ("Inter Platform"), so the same Refresh is a few pixels wider there; the consistency gate compares Refresh per workspace. The header theme selector is a button-styled control, not a form field. The live tracking roster filters keep their compact map-panel control size.
+
 ## Revision history
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 22 December 2026 (Phase 0) | Current tokens recorded. Proposed foundation. Brand sections pending, referencing the three concepts (A Route Monogram recommended) and the concept palette |
 | 1.0 | 22 December 2026 (Phase 2) | Owner direction applied. Brand identity rewritten around the approved SNA Technologies logo and its derived assets. Brand palette derived from the logo, with measured contrast. Artwork decision and illustration style specified. Entity navigation (13) and time presentation (14) added. The concept content of 0.1 is withdrawn; its record is in `WC_15_DESIGN_AUDIT_AND_PLAN.md` section 5 and Git history |
+| 1.1 | 22 December 2026 (Phase 3 consistency correction) | Section 15 added: field anatomy, field rows and grids, master-detail, and the single Refresh pattern with its exceptions. The section 5 PageHeader and Forms rows are kept and point to section 15 |

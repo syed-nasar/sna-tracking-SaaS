@@ -1,4 +1,4 @@
-import { RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton, StatusBadge } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Button,DataList,Feedback,History,Input,Pagination,Panel,ReadState,Select,TenantLookup,VersionLookup } from "./BillingUi";
 import { dataFrom,money,title,useBillingGet,useBillingWrite,businessDay } from "./billing-data";
@@ -44,7 +44,7 @@ function SubscriptionDetails({ id,onChanged,onInvoice }) {
         <Input name="reason" label="Lifecycle reason" required maxLength={500} />
         <Button disabled={write.busy}>Apply Lifecycle Change</Button>
       </form>}
-      <form key={`${sub.renewal_mode}-${sub.notice_days}`} className="grid items-end gap-3 border-t border-line pt-4 sm:grid-cols-2" onSubmit={(event) => {
+      <form key={`${sub.renewal_mode}-${sub.notice_days}`} className="ds-field-grid border-t border-line pt-4" onSubmit={(event) => {
         event.preventDefault(); void write.submit("patch",path+"/schedule",dataFrom(event));
       }}>
         <Select name="renewalMode" label="Renewal mode" choices={modes} value={sub.renewal_mode} />
@@ -91,26 +91,27 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
   const refresh = () => setRevision((value) => value+1);
   const write = useBillingWrite(refresh);
   const result = useBillingGet("/subscriptions",query,revision);
-  return <div className="grid items-start gap-5 xl:grid-cols-2">
+  return <div className={`grid items-start gap-5 ${selected ? "xl:grid-cols-2" : ""}`}>
     <Panel>
-      <h2 className="text-lg font-semibold">Customer subscriptions</h2>
+      <PanelHeader title="Customer subscriptions">
         <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
-      <div className="flex flex-wrap gap-2">
         <Button primary onClick={() => setCreating(true)}>New subscription</Button>
+      </PanelHeader>
+      <div className="flex flex-wrap gap-2">
         <Button disabled={write.busy} onClick={() => write.submit("post","/subscriptions/generate-due",{ limit:25 },setBatch)}>
           Generate automatic due drafts
         </Button>
       </div>
       <Feedback {...write} />
       {batch && <p role="status" className="text-sm text-secondary">Drafts processed: {batch.results.length} · Conflicts: {batch.results.filter((row) => row.error).length}</p>}
-      <form className="space-y-3" onSubmit={(event) => {
+      <form className="ds-field-row" aria-label="Filter subscriptions" onSubmit={(event) => {
         event.preventDefault(); setQuery({ ...dataFrom(event),limit:query.limit,offset:0 });
       }}>
         <TenantLookup value={initialTenant?.id} currentLabel={initialTenant?.name} blank="All customers" />
         <Select name="status" label="Subscription status" choices={states.map((state) => [state,title(state)])} blank="All statuses" />
         <Button>Filter Subscriptions</Button>
       </form>
-      {creating && <form className="space-y-3 border-y border-line py-4" onSubmit={(event) => {
+      {creating && <form className="ds-field-grid border-y border-line py-4" onSubmit={(event) => {
         event.preventDefault();
         void write.submit("post","/subscriptions",dataFrom(event),(sub) => { setCreating(false); setSelected(sub.id); });
       }}>
@@ -119,7 +120,7 @@ export default function BillingSubscriptions({ onInvoice,initialTenant }) {
         <Select name="renewalMode" label="Renewal mode" choices={modes} />
         <Input name="noticeDays" label="Renewal notice days" type="number" min="0" max="365" value="7" required />
         <TermsInputs revision={revision} busy={write.busy} />
-        <div className="flex flex-wrap gap-2"><Button primary disabled={write.busy}>Create Subscription Draft</Button>
+        <div className="ds-field-actions"><Button primary disabled={write.busy}>Create Subscription Draft</Button>
           <Button type="button" onClick={() => setCreating(false)}>Cancel</Button></div>
       </form>}
       <ReadState {...result} empty={result.data?.data.length===0} />

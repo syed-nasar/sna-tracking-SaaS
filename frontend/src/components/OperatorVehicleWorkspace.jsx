@@ -168,8 +168,8 @@ export function OperatorVehicleTrips({ client, base, vehicleId }) {
   }, [client, base, vehicleId, selected, query]);
   const shownRoute = route?.id === selected?.id ? route : null;
   return <Panel title="Trips and Playback" description={`Trips and stops from this vehicle's verified installation history, by ${APPLICATION_TIME_LABEL} calendar day. Each view is recorded under your name.`}>
-    <div className="flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm">Period
+    <div className="ds-field-row">
+      <label className="ds-field">Period
         <select className="field-control" value={period} onChange={event => { setPeriod(event.target.value); setSelected(null); }}>
           {PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <div className="flex gap-1" role="group" aria-label="History type">{[["trips", "Trips"], ["stops", "Stops"]].map(([key, label]) =>

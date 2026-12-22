@@ -9,7 +9,7 @@ import { resellerApi } from "../services/api";
 // the reseller's own identity. Passwords are never shown or set here: new users accept an invitation.
 const ROLES = [["tenant_admin", "Company Administrator"], ["manager", "Manager"], ["viewer", "Viewer"]];
 const roleLabel = role => ROLES.find(([key]) => key === role)?.[1] ?? role;
-const field = "control w-full min-w-0";
+const field = "field-control";
 
 function UserDialog({ user, busy, onSubmit, onClose }) {
   const labelId = useId();
@@ -28,11 +28,11 @@ function UserDialog({ user, busy, onSubmit, onClose }) {
           : "The person receives a one-time invitation and chooses their own password. You never see or set it."}</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">Full name
+        <label className="ds-field">Full name
           <input name="fullName" className={field} required maxLength={150} defaultValue={user?.fullName ?? ""} autoFocus /></label>
-        {!user && <label className="grid gap-1 text-sm">Email
+        {!user && <label className="ds-field">Email
           <input name="email" type="email" className={field} required maxLength={255} /></label>}
-        <label className="grid gap-1 text-sm">Role
+        <label className="ds-field">Role
           <select name="role" className={field} defaultValue={user?.role ?? "viewer"}>
             {ROLES.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
           </select></label>
@@ -94,14 +94,14 @@ function SubscriptionDialog({ path, dialog, busy, onSubmit, onClose }) {
       {options?.error && <StateNotice error>{options.error}</StateNotice>}
       {listPath && options && !options.error && !choices.length && <StateNotice>{listPath === "vehicles"
         ? "This customer has no other active vehicle." : "No installed tracker without a subscription is available for this customer."}</StateNotice>}
-      {listPath && choices.length > 0 && <label className="grid gap-1 text-sm">{listPath === "vehicles" ? "Vehicle" : "Installed tracker"}
+      {listPath && choices.length > 0 && <label className="ds-field">{listPath === "vehicles" ? "Vehicle" : "Installed tracker"}
         <select name={fieldName} className={field} required defaultValue="">
           <option value="" disabled>Select</option>
           {choices.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>}
       {dialog.kind === "activate" && <input type="hidden" name="startsOn" value={businessToday()} />}
-      <label className="grid gap-1 text-sm">Reason or order reference
-        <input name="reason" className="control w-full min-w-0" required minLength={3} maxLength={500} autoFocus={!listPath} /></label>
+      <label className="ds-field">Reason or order reference
+        <input name="reason" className="field-control" required minLength={3} maxLength={500} autoFocus={!listPath} /></label>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={onClose} disabled={busy}>Close</Button>
         <Button type="submit" variant={dialog.kind === "cancel" ? "danger" : "primary"} disabled={busy || Boolean(listPath && !choices.length)}>{config.button}</Button>

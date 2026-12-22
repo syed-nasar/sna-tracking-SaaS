@@ -2,7 +2,6 @@
 .tracking-workspace .ds-page-heading {margin-bottom:.4rem;padding-block:.15rem;line-height:1.15;}
 .tracking-workspace .ds-page-heading h1 {font-size:clamp(1.38rem,2vw,1.7rem);line-height:1.15;}
 .tracking-workspace .ds-page-heading p {margin-top:.1rem;}
-.tracking-refresh .dashboard-refresh {min-inline-size:6.4rem;}
 @media (min-width:85rem) {
   .tracking-workspace .ds-page-heading::before {
     content:"";position:absolute;z-index:-1;inset:0 43% 0 auto;inline-size:26%;

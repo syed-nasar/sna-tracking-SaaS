@@ -627,3 +627,73 @@ A fix needs a new migration, which this stage excludes. Status: **Blocked: owner
 ### 11.7 Next step
 
 Stop for the owner's review and explicit acceptance of Phase 3 as rectified. Phase 5 (rollout to the remaining screens), consolidated verification and `WC_15_FINAL_REPORT.md` follow only after that acceptance.
+
+## 12. Phase 3 application-wide UI consistency correction (22 December 2026)
+
+Owner instruction: "WC-15 Phase 3 — Application-Wide UI Consistency Correction". Phase 3 stays open and is not accepted. Phase 5 has not started. Defects are rows RX-26 to RX-33 in `WC_15_RECTIFICATION_REGISTER.md`. Patterns are recorded in `PRODUCT_DESIGN_SYSTEM.md` section 15.
+
+### 12.1 What was wrong (root causes, not symptoms)
+
+- **Platform Billing alignment.** Three field patterns were mixed, and billing rows aligned fields to the bottom. The Customer lookup's hint therefore lifted it 32 px above the date fields beside it, and Apply sat on a third line (RX-26).
+- **Forms in general.** There were seven label styles and five control heights. About 125 hand-built label wrappers and 22 inputs used the button class or ad-hoc borders. Lookups with a Clear button were nested in a second row. Long labels wrapped and pushed their controls down (RX-27). Billing directories left half the page empty (RX-28).
+- **Refresh.** There were 42 visual signatures. Page CSS restyled Refresh on the dashboards and in tracking. 25 Refresh buttons sat outside a header action group, and three were hand-built (RX-29).
+
+### 12.2 What changed
+
+- `frontend/src/components/ui-patterns.css` (new) defines the shared patterns once: field anatomy, field row, field grid, lookup row, inline field, panel header, toolbar and Refresh. Pages no longer restyle them.
+- `WorkspaceUi.jsx`:
+  - One `RefreshButton`; its `compact` and `variant` options are removed.
+  - A new `PanelHeader` (title, description, actions).
+- The shared form components (`FormField`, `FilterBar`, `SearchField`, connectivity and billing `Input`, `Select`, `Notes`, `Lookup`) and every hand-built wrapper now use the shared anatomy.
+- All Refresh call sites are in a header action group. Page-specific Refresh CSS is removed (index, analytics, customer workspace, live tracking, WC-15 foundation).
+- No API, schema, permission, tenant-isolation, business-rule or branding-asset change.
+
+### 12.3 Audit method and results
+
+The sweep covers every screen of the six roles (Platform, Reseller, Business administrator, Manager, Viewer, Personal) and the signed-out pages, in Light and Dark, at 1440, 820 and 390 px. It now also records:
+- misaligned side-by-side fields;
+- label styles;
+- control heights;
+- a signature and placement for every Refresh.
+
+| Measure | Before (`consistency-before`) | After (`consistency-gate2`) |
+|---|---|---|
+| Misaligned field pairs | 10 (Platform Billing, Device Inventory) | 0 |
+| Label styles in the workspaces | 7 | 1 (13 px, weight 600) |
+| Control heights in the workspaces | 40, 37, 45, 46, 48 px | 40 px (44 px on coarse pointers) |
+| Refresh signatures | 42 | One per workspace, theme and width |
+| Refresh outside a header group | 25 | 0 |
+| Consistency gate problems | 92 (first gate run, `consistency-gate`) | 0 (270 captures) |
+
+The first gate run also found gaps beyond the reported pages, all fixed:
+- the nested lookup row on Customers, Vehicles and Audit Logs;
+- wrapped labels on Vehicles and Device Inventory;
+- the blue Platform dashboard Refresh;
+- the Page Size label;
+- the tracking roster labels;
+- Customer Details and New Customer inputs.
+
+Comparison sheet: `wc15\consistency-comparison.html`.
+
+### 12.4 Exceptions (justified, recorded)
+
+- **Not the Refresh pattern:**
+  - "Refresh Provisioning Status": a per-device provider operation.
+  - "Reload Page": crash recovery.
+  - "Try Again": a retry.
+  - "Show Connections": the first audited view.
+  - Auto Refresh: a setting.
+- **Field styling:**
+  - The sign-in pages keep the approved sign-in design (RX-33).
+  - The header theme selector is a button-styled control.
+  - The live tracking roster filters keep their compact map-panel size.
+  - The polygon point editor in geofences keeps its compact labels.
+- **Platform typeface:** the Platform workspace uses its own typeface, so Refresh is a few pixels wider there. The gate compares Refresh per workspace.
+
+### 12.5 Tests
+
+frontend unit 61/61, backend unit 86/86, lint and production build clean. Browser: all 24 scenarios pass (WC01 to WC04 and the 20 legacy scenarios; SNA_RESPONSIVE_A11Y passed on a solo re-run after its activation-heading race was fixed), plus the new WC15_CONSISTENCY gate (0 problems, 270 captures). After-sweep: 371 screens, 439 captures, 0 errors, 0 horizontal overflow, 0 misaligned fields. No backend, API, schema or migration change, so the PostgreSQL integration suites were not re-run (last results in audit section 11.4). AWS artifacts 21/21 unchanged.
+
+### 12.6 Next step
+
+Stop for the owner's review and explicit acceptance of Phase 3 as rectified and made consistent. Phase 5 follows only after that acceptance.

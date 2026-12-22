@@ -1,0 +1,79 @@
+/* WC-15 consistency: shared UI patterns, defined once and used by every workspace (PRODUCT_DESIGN_SYSTEM.md,
+   "Forms" and "Refresh"). Rules sit in the components layer, so a page utility (for example an error colour)
+   still wins over the default. */
+:root { --ui-label-line: 1.25rem; --ui-field-gap: .375rem; }
+
+@layer components {
+  /* ---------- Field anatomy: label, control, then hint or error ----------
+     One label style everywhere (size, weight, colour, single line height), one gap, and one control height, so
+     fields placed side by side line up on their labels and on their controls. */
+  .ds-field {
+    display: grid; align-content: start; gap: var(--ui-field-gap); min-width: 0;
+    font-size: var(--ui-text-label); font-weight: 600; line-height: var(--ui-label-line); color: var(--ui-secondary);
+  }
+  .ds-field > * { margin-block: 0; }
+  .ds-field > label { font: inherit; color: inherit; }
+  .ds-field :is(input, select, textarea, option) { font-weight: 400; line-height: 1.35; }
+  .ds-field > :is(p, small) { font-weight: 400; color: var(--ui-muted); line-height: 1.35; }
+  :is(input:not([type=checkbox], [type=radio], [type=file]), select:not([multiple], [size])).field-control { block-size: var(--ui-control-height); }
+  textarea.field-control { min-block-size: 5rem; }
+
+  /* ---------- Field rows (filters and short forms) ----------
+     Top-aligned: a hint or error under one field never moves its neighbours. Buttons placed directly in the row
+     are offset by one label line, so they line up with the controls rather than with the labels. */
+  .ds-field-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .75rem; }
+  .ds-field-row > :is(.ds-field, .ds-field-group) { flex: 1 1 12rem; }
+  /* Anything in a row that is not a labelled field (buttons, button groups, checkboxes, a field whose label is
+     visually hidden) starts one label line down, level with the controls. */
+  .ds-field-row > :not(.ds-field, .ds-field-group, [hidden]),
+  .ds-field-row > .ds-field:has(> .sr-only:first-child) {
+    margin-block-start: calc(var(--ui-label-line) + var(--ui-field-gap));
+  }
+  .ds-field-row > :is(label:not(.ds-field), span) {
+    display: inline-flex; align-items: center; gap: .5rem; min-block-size: var(--ui-control-height); font-size: var(--ui-text-body);
+  }
+  /* Labels in a row stay on one line: a long label widens its field (which then wraps as a whole) instead of
+     wrapping onto a second line and pushing its control below its neighbours. Phones stack fields, so labels wrap. */
+  @media (min-width: 40rem) {
+    .ds-field-row .ds-field { white-space: nowrap; }
+    .ds-field-row .ds-field > :is(p, small) { white-space: normal; }
+  }
+  /* A searchable lookup with its Clear button: one field, the button level with the control. */
+  .ds-lookup-row { display: flex; align-items: flex-start; gap: .5rem; min-width: 0; }
+  .ds-lookup-row > :first-child { flex: 1 1 auto; min-width: 0; }
+  .ds-lookup-row > :is(button, .ds-button) { margin-block-start: calc(var(--ui-label-line) + var(--ui-field-gap)); }
+  /* Inline field (label beside a small control, for example Page Size): the same label style. */
+  .ds-field-inline {
+    display: inline-flex; align-items: center; gap: .5rem;
+    font-size: var(--ui-text-label); font-weight: 600; line-height: var(--ui-label-line); color: var(--ui-secondary);
+  }
+  .ds-field-inline :is(input, select) { font-weight: 400; }
+  .ds-field-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  /* Grid forms: the same top alignment. Fields take one column (two from 64rem, the design system Forms rule); anything else (headings, notes,
+     grouped lookups, actions) takes the full row, and a lone button keeps its own width. */
+  .ds-field-grid { display: grid; align-items: start; gap: .75rem; }
+  @media (min-width: 64rem) { .ds-field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .ds-field-grid > :not(.ds-field, .ds-field-group), .ds-field-grid > [data-span="all"] { grid-column: 1 / -1; }
+  .ds-field-grid > :is(button, a) { justify-self: start; }
+  .ds-field-grid > legend { padding-inline: .25rem; }
+
+  /* ---------- Panel header ----------
+     Title and description on the left, actions on the right (Refresh first, the primary action last). */
+  .ds-panel-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: .75rem 1rem; }
+  .ds-panel-heading { flex: 1 1 14rem; min-width: 0; }
+  .ds-panel-title { margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.4; color: var(--ui-ink); }
+  .ds-panel-description { margin: .25rem 0 0; font-size: var(--ui-text-body); line-height: 1.5; color: var(--ui-muted); }
+  .ds-panel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .5rem; margin-inline-start: auto; }
+  .ds-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+  /* ---------- Refresh (WorkspaceUi RefreshButton) ----------
+     Secondary button at control height with a 16 px icon and the label "Refresh". Phones: an icon-only square of
+     the same height. Loading keeps the button legible and only the icon turns. */
+  .ds-refresh { white-space: nowrap; }
+  .ds-refresh[aria-busy="true"] { cursor: progress; }
+  .ds-refresh[aria-busy="true"]:disabled { border-color: var(--ui-line-strong); background: var(--ui-panel); color: var(--ui-secondary); }
+  @media (max-width: 39.99rem) {
+    .ds-refresh { inline-size: var(--ui-control-height); padding-inline: 0; }
+    .ds-refresh-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+}

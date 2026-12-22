@@ -65,12 +65,12 @@ export function ResellerCustomerFleet({ customerId, active, className = "" }) {
           {active && item.isActive && <Button type="button" disabled={busy} aria-label={`Deactivate ${item.fullName}`}
             onClick={() => void run(() => resellerApi.patch(`${fleetBase(customerId)}/drivers/${item.id}/deactivate`, {}), `${item.fullName} deactivated.`)}>Deactivate</Button>}
         </li>)}</ul> : <p className="text-sm text-muted">No drivers.</p>}
-        {active && <form className="flex flex-wrap items-end gap-2" aria-label="Add driver" onSubmit={async event => {
+        {active && <form className="ds-field-row" aria-label="Add driver" onSubmit={async event => {
           event.preventDefault();
           if (await run(() => resellerApi.post(`${fleetBase(customerId)}/drivers`, { fullName: driver.fullName, ...(driver.phone.trim() ? { phone: driver.phone } : {}) }), "Driver added.")) setDriver({ fullName: "", phone: "" });
         }}>
-          <label className="grid gap-1 text-sm">Driver name<input className="control" required maxLength={150} value={driver.fullName} onChange={event => setDriver({ ...driver, fullName: event.target.value })} /></label>
-          <label className="grid gap-1 text-sm">Phone<input className="control" maxLength={30} value={driver.phone} onChange={event => setDriver({ ...driver, phone: event.target.value })} /></label>
+          <label className="ds-field">Driver name<input className="field-control" required maxLength={150} value={driver.fullName} onChange={event => setDriver({ ...driver, fullName: event.target.value })} /></label>
+          <label className="ds-field">Phone<input className="field-control" maxLength={30} value={driver.phone} onChange={event => setDriver({ ...driver, phone: event.target.value })} /></label>
           <Button type="submit" disabled={busy}>Add Driver</Button>
         </form>}
       </div>
@@ -82,11 +82,11 @@ export function ResellerCustomerFleet({ customerId, active, className = "" }) {
           {active && <Button type="button" disabled={busy} aria-label={`Delete ${item.name}`}
             onClick={() => setDeleting(item)}>Delete</Button>}
         </li>)}</ul> : <p className="text-sm text-muted">No groups.</p>}
-        {active && <form className="flex flex-wrap items-end gap-2" aria-label="Add vehicle group" onSubmit={async event => {
+        {active && <form className="ds-field-row" aria-label="Add vehicle group" onSubmit={async event => {
           event.preventDefault();
           if (await run(() => resellerApi.post(`${fleetBase(customerId)}/groups`, { name: group }), "Group added.")) setGroup("");
         }}>
-          <label className="grid gap-1 text-sm">Group name<input className="control" required maxLength={100} value={group} onChange={event => setGroup(event.target.value)} /></label>
+          <label className="ds-field">Group name<input className="field-control" required maxLength={100} value={group} onChange={event => setGroup(event.target.value)} /></label>
           <Button type="submit" disabled={busy}>Add Group</Button>
         </form>}
       </div>
@@ -122,10 +122,10 @@ export function ResellerVehicleFleet({ vehicle }) {
     {!lists && <StateNotice loading>Loading drivers and groups</StateNotice>}
     {lists?.error && <StateNotice error>{lists.error}</StateNotice>}
     {lists?.drivers && <form className="grid gap-3 sm:grid-cols-3" onSubmit={save}>
-      <label className="grid gap-1 text-sm">Group<select className="control" value={values.groupId} onChange={event => setValues({ ...values, groupId: event.target.value })}>
+      <label className="ds-field">Group<select className="field-control" value={values.groupId} onChange={event => setValues({ ...values, groupId: event.target.value })}>
         <option value="">Ungrouped</option>{lists.groups.map(item => <option key={item.id} value={String(item.id)}>{item.name}</option>)}</select></label>
-      <label className="grid gap-1 text-sm">Fleet number<input className="control" maxLength={50} value={values.fleetNumber} onChange={event => setValues({ ...values, fleetNumber: event.target.value })} /></label>
-      <label className="grid gap-1 text-sm">Driver<select className="control" value={values.driverId} onChange={event => setValues({ ...values, driverId: event.target.value })}>
+      <label className="ds-field">Fleet number<input className="field-control" maxLength={50} value={values.fleetNumber} onChange={event => setValues({ ...values, fleetNumber: event.target.value })} /></label>
+      <label className="ds-field">Driver<select className="field-control" value={values.driverId} onChange={event => setValues({ ...values, driverId: event.target.value })}>
         <option value="">Unassigned</option>{lists.drivers.filter(item => item.isActive || String(item.id) === values.driverId).map(item =>
           <option key={item.id} value={String(item.id)}>{item.fullName}</option>)}</select></label>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-3">

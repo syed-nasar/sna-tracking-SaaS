@@ -81,7 +81,7 @@ export function History({ resource,id,revision }) {
 export function ReasonForm({ label, busy,onSave, destructive = false }) {
   const [confirm,setConfirm] = useState(false);
   if (!confirm) return <Button type="button" variant={destructive?"danger":"secondary"} disabled={busy} onClick={() => setConfirm(true)}>{label}</Button>;
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+  return <form className="ds-field-row" onSubmit={(event) => {
     event.preventDefault();
     onSave(dataFrom(event),() => setConfirm(false));
   }}>

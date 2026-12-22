@@ -29,7 +29,7 @@ async function activeCustomers(query,signal,offset){
 
 function DeviceAllocation({device,busy,operate}){
   const [customer,setCustomer]=useState(null);
-  return <form className="flex flex-wrap items-end gap-2" onSubmit={event=>{
+  return <form className="ds-field-row" onSubmit={event=>{
     event.preventDefault();
     if(customer) void operate(()=>resellerApi.post(`/reseller/inventory/${device.id}/allocation`,{tenantId:customer.id}),
       "Allocate this available device?","GPS device allocated successfully.");
@@ -55,12 +55,12 @@ function GpsRegistration({busy,operate,onClose}){
       <div><h2 id={labelId} className="text-lg font-semibold">Register GPS Device</h2>
         <p className="text-sm text-muted">The device is added to your stock under your administrator identity. SNA verifies it with the tracking provider before it can be allocated.</p></div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">Device name<input name="name" className={field} required maxLength={150} autoFocus/></label>
-        <label className="grid gap-1 text-sm">Unique identifier (IMEI)<input name="uniqueId" className={field} required maxLength={100}
+        <label className="ds-field">Device name<input name="name" className={field} required maxLength={150} autoFocus/></label>
+        <label className="ds-field">Unique identifier (IMEI)<input name="uniqueId" className={field} required maxLength={100}
           pattern="[A-Za-z0-9][A-Za-z0-9._:\-]{0,99}" title="Letters, digits, dot, underscore, colon or hyphen"/></label>
-        <label className="grid gap-1 text-sm">Manufacturer (optional)<input name="manufacturer" className={field} maxLength={100}/></label>
-        <label className="grid gap-1 text-sm">Model (optional)<input name="model" className={field} maxLength={100}/></label>
-        <label className="grid gap-1 text-sm">Serial number (optional)<input name="serialNumber" className={field} maxLength={100}/></label>
+        <label className="ds-field">Manufacturer (optional)<input name="manufacturer" className={field} maxLength={100}/></label>
+        <label className="ds-field">Model (optional)<input name="model" className={field} maxLength={100}/></label>
+        <label className="ds-field">Serial number (optional)<input name="serialNumber" className={field} maxLength={100}/></label>
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" onClick={onClose} disabled={busy}>Cancel</Button>
@@ -71,7 +71,7 @@ function GpsRegistration({busy,operate,onClose}){
 }
 
 function FilterSelect({label,name,value,options,onChange}){
-  return <label className="grid gap-1 text-sm">{label}<select className={field} value={value} name={name}
+  return <label className="ds-field">{label}<select className={field} value={value} name={name}
     onChange={event=>onChange(name,event.target.value)}>
     <option value="">All</option>{options.map(option=>{
       const [key,title]=Array.isArray(option)?option:[option,platformLabel(option)];
@@ -81,7 +81,7 @@ function FilterSelect({label,name,value,options,onChange}){
 }
 
 const panel="ds-panel min-w-0";
-const field="control w-full min-w-0";
+const field="field-control";
 const button="control";
 const orgFields=[["legal_name","Legal name"],["display_name","Display name"],["contact_email","Contact email"],["contact_phone","Contact phone"]];
 const adminFields=[["full_name","Administrator name"],["email","Administrator email"]];
@@ -111,7 +111,7 @@ function Form({title,description,fields,initial={},submit,label="Save",children,
     <h2 className="font-semibold">{title}</h2>
     {description && <p className="text-sm text-muted">{description}</p>}
     <div className="grid gap-2 sm:grid-cols-2">{fields.map(([key,name])=>
-      <label key={key} className="grid gap-1 text-sm">{name}<input name={key} className={field} maxLength={500} defaultValue={initial[key]??""} /></label>)}</div>
+      <label key={key} className="ds-field">{name}<input name={key} className={field} maxLength={500} defaultValue={initial[key]??""} /></label>)}</div>
     {children}
     <Button type="submit" className="w-fit" variant={variant} disabled={disabled}>{label}</Button>
   </form>;
@@ -127,12 +127,12 @@ function ManualInvitation({invitation,platform}){
   };
   return <section className={panel}>
     <p role="status">Invitation {statusLabel(invitation.deliveryStatus)} · expires {platform?date(invitation.expiresAt):platformDate(invitation.expiresAt)}</p>
-    {token&&<><label className="mt-2 grid gap-1 text-sm">Manual invitation token
+    {token&&<><label className="ds-field mt-2">Manual invitation token
       <textarea className="control w-full break-all font-mono" readOnly value={token} /></label>
       <p className="text-sm text-muted">Share privately using the activation page.</p>
       <button type="button" className={button} onClick={()=>void copy(token)}>Copy token</button>
       {invitation.acceptancePath&&<Link className="ms-2 text-accent" to={invitation.acceptancePath}>Open activation page</Link>}
-      {link&&<label className="mt-2 grid gap-1 text-sm">Activation link
+      {link&&<label className="ds-field mt-2">Activation link
         <textarea className="control w-full break-all" readOnly value={link} /></label>}
       {link&&<button type="button" className={button} onClick={()=>void copy(link)}>Copy activation link</button>}
       {feedback&&<p role="status">{feedback}</p>}</>}
@@ -386,7 +386,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     </BackLink>}
     <PageHeader title={list?"Resellers":customers?"Customers":customer?data?.name??"Customer Details":inventory?"GPS Inventory":settings?"Settings & Branding":platform?"Reseller Details":"Reseller Dashboard"}
       description={list?"Manage reseller organizations and administrator access.":customers?"Search and manage customers assigned to your organization.":customer?"Review the customer account and administrator invitation.":inventory?"Review reseller stock and allocate eligible GPS devices.":settings?"Manage your customer-facing brand and sign-in domain.":platform?"Review reseller settings, administrators, and inventory.":"Monitor customer accounts and GPS stock across your workspace."}>
-      {resourceUrl && <RefreshButton compact={list} variant={list || customers ? "secondary" : "primary"} busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
+      {resourceUrl && <RefreshButton busy={busy || !main || main.refreshing} onRefresh={() => setVersion(value => value + 1)} />}
       {list && <Button variant="primary" disabled={busy} onClick={()=>setCreatingReseller(true)}>Add Reseller</Button>}
       {customers && <Link to="/reseller/customers/new" className="ds-button" data-variant="primary">Create Customer</Link>}
       {inventory && <Button variant="primary" disabled={busy} onClick={()=>setRegistering(true)}>Register GPS Device</Button>}
@@ -409,11 +409,11 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
         {error&&<p role="alert" className="text-sm text-negative">{error}</p>}
         <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-sm font-semibold">Organization</legend>
           {[["slug","Reseller Slug"],["legal_name","Legal Name"],["display_name","Display Name"],["contact_email","Contact Email"],["contact_phone","Contact Phone"]].map(([key,name])=>
-            <label key={key} className="grid gap-1 text-sm">{name}<input name={key} className={field} maxLength={500} disabled={busy}/></label>)}
+            <label key={key} className="ds-field">{name}<input name={key} className={field} maxLength={500} disabled={busy}/></label>)}
         </fieldset>
         <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-sm font-semibold">First Administrator</legend>
-          <label className="grid gap-1 text-sm">Full Name<input name="admin_name" className={field} maxLength={500} disabled={busy}/></label>
-          <label className="grid gap-1 text-sm">Email<input name="admin_email" type="email" className={field} maxLength={500} disabled={busy}/></label>
+          <label className="ds-field">Full Name<input name="admin_name" className={field} maxLength={500} disabled={busy}/></label>
+          <label className="ds-field">Email<input name="admin_email" type="email" className={field} maxLength={500} disabled={busy}/></label>
         </fieldset>
         <div className="flex flex-wrap justify-end gap-2"><Button disabled={busy} onClick={()=>setCreatingReseller(false)}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={busy} aria-busy={busy||undefined}>Add Reseller</Button></div>
@@ -421,8 +421,8 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
     </Modal>}
     {list&&<Panel className="ds-results-stack">
       <FilterBar as="form" role="search" onSubmit={e=>{e.preventDefault();setQuery(search);setOffset(0);}}>
-        <label className="grid min-w-0 grow gap-1 text-sm">Search<input className="field-control" value={search} onChange={e=>setSearch(e.target.value)} /></label>
-        <label className="grid gap-1 text-sm">Status<select className="field-control" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}>
+        <label className="ds-field grow">Search<input className="field-control" value={search} onChange={e=>setSearch(e.target.value)} /></label>
+        <label className="ds-field">Status<select className="field-control" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0);}}>
           <option value="">All</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
         <Button type="submit">Search</Button>
       </FilterBar>
@@ -491,7 +491,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
         }}>
           <h2 id="reseller-lifecycle-title" className="font-semibold">{data.status==="active"?"Suspend Customer":"Reactivate Customer"}</h2>
           <p className="text-sm text-muted">This changes access for {data.name} and invalidates existing sessions.</p>
-          <label className="grid gap-1 text-sm">Administrative Reason
+          <label className="ds-field">Administrative Reason
             <textarea autoFocus required disabled={busy} name="reason" maxLength={500} className={field} onInput={event=>event.currentTarget.setCustomValidity("")}/>
           </label>
           {lifecycleError&&<p id="reseller-lifecycle-error" role="alert" className="text-negative">{lifecycleError}</p>}
@@ -561,7 +561,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
         event.preventDefault();filterBy("q",new FormData(event.currentTarget).get("q").trim());
       }}>
         <FilterBar>
-          <label className="grid min-w-0 grow gap-1 text-sm">Search {customers?"Customers":"Devices"}
+          <label className="ds-field grow">Search {customers?"Customers":"Devices"}
             <input className={field} name="q" maxLength={100} defaultValue={params.get("q")??""}
               placeholder={customers?"Name or slug":"Device name or unique identifier"}/>
           </label>

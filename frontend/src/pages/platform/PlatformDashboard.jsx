@@ -169,7 +169,7 @@ export default function PlatformDashboard() {
           <CalendarDays size={16} aria-hidden="true"/>
           <div><span>Summary Generated</span><time dateTime={result.data.generatedAt}>{date(result.data.generatedAt)}</time></div>
         </div>}
-        <RefreshButton compact busy={result.loading} onRefresh={result.refresh}>Refresh Summary</RefreshButton>
+        <RefreshButton busy={result.loading} onRefresh={result.refresh}>Refresh Summary</RefreshButton>
       </div>
     </PageHeader>
     </div>

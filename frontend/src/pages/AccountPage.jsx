@@ -105,7 +105,7 @@ export default function AccountPage() {
                 <div><dt className="text-muted">Email</dt><dd className="break-all">{session.profile.email}</dd></div>
                 <div><dt className="text-muted">Role</dt><dd>{{tenant_admin:"Administrator",manager:"Manager",viewer:"Viewer"}[session.profile.role] ?? "Unknown"}</dd></div>
               </dl>
-              <label className="block space-y-1">
+              <label className="ds-field">
                 <span>Full name</span>
                 <input className={inputClass} autoComplete="name" required maxLength={150}
                   value={fullName} onChange={(event) => setFullName(event.target.value)} />
@@ -124,15 +124,15 @@ export default function AccountPage() {
               <h2 className="text-lg font-semibold">Change Password</h2>
               <p className="text-sm text-muted">Changing your password signs you out of all sessions.</p>
               <fieldset disabled={savingPassword} className="space-y-4">
-                <label className="block space-y-1">
+                <label className="ds-field">
                   <span>Current Password</span>
                   <input className={inputClass} name="currentPassword" type="password" autoComplete="current-password" required />
                 </label>
-                <label className="block space-y-1">
+                <label className="ds-field">
                   <span>New Password</span>
                   <input className={inputClass} name="newPassword" type="password" autoComplete="new-password" required />
                 </label>
-                <label className="block space-y-1">
+                <label className="ds-field">
                   <span>Confirm New Password</span>
                   <input className={inputClass} name="confirmPassword" type="password" autoComplete="new-password" required />
                 </label>

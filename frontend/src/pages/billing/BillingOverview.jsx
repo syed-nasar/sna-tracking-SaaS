@@ -1,4 +1,4 @@
-import { RefreshButton } from "../../components/WorkspaceUi";
+import { PanelHeader, RefreshButton } from "../../components/WorkspaceUi";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, CreditCard, ReceiptText } from "lucide-react";
@@ -12,11 +12,12 @@ export function BillingReport({ onCustomer,compact = false }) {
   const result = useBillingGet("/report",query,reportRevision);
   const report = result.data;
   return <Panel className={compact?"dashboard-billing-panel":undefined}>
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold">{compact&&<CreditCard aria-hidden="true" size={22}/>}Billing Overview</h2>
-      {!compact && <RefreshButton compact busy={!result.data && !result.error} onRefresh={() => setReportRevision(value => value + 1)}>Refresh Billing Report</RefreshButton>}
-      {compact && <Link className="text-sm text-accent" to="/platform/billing">Manage Billing</Link>}
-    </header>
+    {compact ? <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-lg font-semibold"><CreditCard aria-hidden="true" size={22}/>Billing Overview</h2>
+      <Link className="text-sm text-accent" to="/platform/billing">Manage Billing</Link>
+    </header> : <PanelHeader title="Billing Overview">
+      <RefreshButton busy={!result.data && !result.error} onRefresh={() => setReportRevision(value => value + 1)}>Refresh Billing Report</RefreshButton>
+    </PanelHeader>}
     {!compact && <form className="wc15-report-filters" onSubmit={(event) => { event.preventDefault();setQuery(dataFrom(event)); }}>
       <Input name="from" label="Report Start (PKT)" type="date" rangeRole="start" rangePartner="to" />
       <Input name="to" label="Report End (PKT)" type="date" rangeRole="end" rangePartner="from" />
@@ -66,14 +67,12 @@ export function BillingLicenses() {
   const result = useBillingGet("/licenses",query,revision);
   const write = useBillingWrite(() => setRevision((value) => value+1));
   return <Panel>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">Enterprise licensing metadata</h2>
-        <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
+    <PanelHeader title="Enterprise licensing metadata" description="Hosted and self-hosted records are tracked separately. Limits are informational.">
+      <RefreshButton busy={result.loading || write.busy} onRefresh={() => setRevision(value => value + 1)} />
       <Button primary onClick={() => setCreating((value) => !value)}>New license record</Button>
-    </div>
-    <p className="text-sm text-muted">Hosted and self-hosted records are tracked separately. Limits are informational.</p>
+    </PanelHeader>
     <Feedback {...write} />
-    {creating && <form className="space-y-3 border-y border-line py-4" onSubmit={(event) => {
+    {creating && <form className="ds-field-grid border-y border-line py-4" onSubmit={(event) => {
       event.preventDefault();void write.submit("post","/licenses",dataFrom(event),() => setCreating(false));
     }}>
       <TenantLookup required />
@@ -88,7 +87,7 @@ export function BillingLicenses() {
       </div>
       <Button primary disabled={write.busy}>Save License Metadata</Button>
     </form>}
-    <form className="space-y-3" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
+    <form className="ds-field-row" aria-label="Filter licenses" onSubmit={(event) => { event.preventDefault();setQuery({ ...dataFrom(event),limit:query.limit,offset:0 }); }}>
       <TenantLookup blank="All customers" /><Button>Filter Licenses</Button>
     </form>
     <ReadState {...result} empty={result.data?.data.length===0} />

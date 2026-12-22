@@ -6,6 +6,9 @@ const os = require("node:os");
 const path = require("node:path");
 const express = require("express");
 
+// WC-15 consistency gate: the sweep's fixtures (Batch C) are required, exactly as the sweep launcher sets them.
+if (process.env.WC15_CONSISTENCY && !process.env.SNA_BATCH_C) process.env.SNA_BATCH_C = path.join(process.env.WC15_CONSISTENCY, "batch-c-unused");
+
 test("Workspace navigation, session isolation and enterprise components in Chrome", {
   skip: !process.env.STEP42_BROWSER_DIST && "Requires a disposable Vite build and headless Chrome",
 }, async () => {
@@ -39,6 +42,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
   const app=express();
   app.use(express.json());
   const searchRequests = [];
+  const searchAnswered = [];
   let searchFails = false;
   app.post("/api/platform/ops/search",(req,res)=>{
     const term=req.body.query;
@@ -47,7 +51,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       searchFails=true;
       return res.status(503).json({message:"Fixture search failure"});
     }
-    if (term==="slow") return setTimeout(()=>res.json({data:[{kind:"vehicle",id:"99",title:"Stale search result"}]}),750);
+    if (term==="slow") return setTimeout(()=>{ res.json({data:[{kind:"vehicle",id:"99",title:"Stale search result"}]}); searchAnswered.push(term); },750);
     return res.json({data:term==="fixture" ? [
       {kind:"vehicle",id:"12",title:"Search fixture vehicle",detail:"FIND-123"},
       {kind:"sim",id:"11",title:"Search fixture SIM",detail:"••••5555"},
@@ -921,6 +925,22 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       route:{sampled:false,pointCount:points.length,points},
     });
   });
+  if (process.env.WC15_SWEEP || process.env.WC15_CONSISTENCY) {
+    // WC-15 consistency: Platform Billing list fixtures in the real response shape ({data, pagination}), so the
+    // sweep reviews the real forms and lists. Other scenarios keep the catch-all.
+    const page=data=>({data,pagination:{limit:25,offset:0,hasMore:false}});
+    app.get("/api/platform/billing/plans",(_req,res)=>res.json(page([
+      {id:"1",code:"FLEET-STD",name:"Fleet Standard",audience:"business",archived_at:null},
+      {id:"2",code:"PERSONAL",name:"Personal Tracking",audience:"personal",archived_at:null}])));
+    app.get("/api/platform/billing/subscriptions",(_req,res)=>res.json(page([
+      {id:"5",tenant_id:"3",tenant_name:"Fixture Logistics",plan_name:"Fleet Standard",effective_status:"active",next_bill_on:"2027-01-01"}])));
+    app.get("/api/platform/billing/invoices",(_req,res)=>res.json(page([
+      {id:"1",invoice_number:"FIXTURE-001",tenant_name:"Fixture Logistics",status:"issued",total:"100.00",currency:"USD"},
+      {id:"2",invoice_number:null,tenant_name:"Fixture Personal",status:"draft",total:"12.00",currency:"PKR"}])));
+    app.get("/api/platform/billing/licenses",(_req,res)=>res.json(page([
+      {id:"1",reference:"ENT-2026-01",tenant_id:"3",tenant_name:"Fixture Logistics",deployment:"cloud",starts_on:"2026-01-01",ends_on:null,
+        archived:false,device_limit:50,user_limit:10,notes:"Annual enterprise agreement"}])));
+  }
   app.use("/api",(_req,res)=>res.json([]));
   if (process.env.STEP435_FIXTURE_DIST) {
     app.use("/__design-system", express.static(process.env.STEP435_FIXTURE_DIST));
@@ -1017,8 +1037,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     // WC-15 Phase 1: before-state capture of every role and screen in Light and Dark at desktop and mobile widths.
     // Capture only, against the synthetic fixtures of this suite; it makes no design assertions and returns before the
     // regression scenarios. Each capture records objective facts that map to the WC-15 audit findings.
-    if (process.env.WC15_SWEEP) {
-      const out=process.env.WC15_SWEEP;
+    if (process.env.WC15_SWEEP || process.env.WC15_CONSISTENCY) {
+      const out=process.env.WC15_SWEEP||process.env.WC15_CONSISTENCY;
       fs.mkdirSync(out,{recursive:true});
       const index=[];
       const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -1070,7 +1090,39 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           const inline=el.tagName==='A'&&getComputedStyle(el).display==='inline'&&el.closest('p,li,td,dd');
           return !inline&&(r.height<24||r.width<24);}).slice(0,5).map(describe):[];
         const leaks=((main.innerText||'').match(/\\bNaN\\b|\\bundefined\\b|\\[object Object\\]|\\bnull\\b|Invalid Date/g)||[]).slice(0,5);
-        const audit={leaks,lowContrast,clipped,offscreen,smallTargets,
+        // WC-15 consistency: shared form alignment. Text inputs and selects side by side in the same form or panel must
+        // share their top edge, their height and their label's top edge; all field labels on a page share one style.
+        const fieldControls=[...main.querySelectorAll('input,select')].filter(el=>visible(el)&&
+          !['checkbox','radio','hidden','file','range','color'].includes(el.type)&&!el.closest('.sr-only,.leaflet-container,.ds-calendar')&&
+          // Documented exception: the theme selector is a button-styled header control, not a form field.
+          !el.classList.contains('ds-button'));
+        const scopeOf=el=>el.closest('form,fieldset,[role=search],.ds-filter-bar,section,article,dialog')||main;
+        const labelOf=el=>(el.labels&&el.labels[0])||el.closest('label');
+        const misaligned=[];
+        for(let i=0;i<fieldControls.length&&misaligned.length<6;i++)for(let j=i+1;j<fieldControls.length&&misaligned.length<6;j++){
+          const a=fieldControls[i],b=fieldControls[j];if(scopeOf(a)!==scopeOf(b))continue;
+          const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
+          const sideBySide=ra.right<=rb.left+1||rb.right<=ra.left+1;const overlap=Math.min(ra.bottom,rb.bottom)-Math.max(ra.top,rb.top);
+          if(!sideBySide||overlap<=0)continue;
+          const la=labelOf(a),lb=labelOf(b);
+          const dl=la&&lb&&la!==lb&&visible(la)&&visible(lb)&&!la.classList.contains('sr-only')&&!lb.classList.contains('sr-only')
+            ?Math.abs(la.getBoundingClientRect().top-lb.getBoundingClientRect().top):0;
+          if(Math.abs(ra.top-rb.top)>1.5||Math.abs(ra.height-rb.height)>1.5||dl>1.5)
+            misaligned.push(describe(a)+' / '+describe(b)+' dy='+Math.round(ra.top-rb.top)+' dh='+Math.round(ra.height-rb.height)+' dl='+Math.round(dl));
+        }
+        const labelStyles=[...new Set(fieldControls.map(labelOf).filter(l=>l&&visible(l)&&!l.classList.contains('sr-only'))
+          .map(l=>{const st=getComputedStyle(l);return st.fontSize+'/'+st.fontWeight;}))];
+        const controlHeights=[...new Set(fieldControls.filter(el=>!el.multiple).map(el=>Math.round(el.getBoundingClientRect().height)))];
+        // WC-15 consistency: every Refresh action records its pattern signature and whether it sits in a header action group.
+        const refresh=[...document.querySelectorAll('button')].filter(b=>visible(b)&&
+          /^(refresh|reload)/i.test((b.textContent||b.getAttribute('aria-label')||b.title||'').trim())).map(b=>{
+          const r=b.getBoundingClientRect();const st=getComputedStyle(b);const svg=b.querySelector('svg');const label=b.querySelector('.ds-refresh-label');
+          return {name:(b.textContent||b.getAttribute('aria-label')||'').trim().slice(0,40),
+            sig:[b.classList.contains('ds-refresh')?'shared':'custom',b.dataset.variant||'-',Math.round(r.height),
+              svg?Math.round(svg.getBoundingClientRect().width):0,label&&visible(label)?'label':'icon',Math.round(r.width),
+              st.backgroundColor,st.color,st.borderTopColor,st.fontWeight].join('|'),
+            placed:!!b.closest('.ds-page-actions,.ds-panel-actions,.ds-toolbar')};});
+        const audit={leaks,lowContrast,clipped,offscreen,smallTargets,misaligned,labelStyles,controlHeights,refresh,
           nativeFile:[...main.querySelectorAll('input[type=file]')].filter(el=>visible(el)&&!el.closest('.ds-file-zone')&&!el.classList.contains('sr-only')).length,
           nativeDate:[...main.querySelectorAll('input[type=date]')].filter(el=>visible(el)&&!el.closest('.ds-date-field')).length,
           brokenImages:[...main.querySelectorAll('img')].filter(img=>visible(img)&&img.complete&&img.naturalWidth===0).map(img=>img.getAttribute('src')).slice(0,3),
@@ -1121,13 +1173,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       };
       const sweep=async(role,routes,{tablet=[]}={})=>{
         // WC15_LINKS: one Light desktop pass for the entity-navigation inventory (links and entity mentions per screen).
-        const variants=process.env.WC15_LINKS?[["light",1440,900]]:[["light",1440,900],["dark",1440,900],["light",390,844],["dark",390,844]];
+        const variants=process.env.WC15_LINKS?[["light",1440,900]]:process.env.WC15_CONSISTENCY?[["light",1440,900],["dark",820,1180],["light",390,844]]
+          :[["light",1440,900],["dark",1440,900],["light",390,844],["dark",390,844]];
         // WC15_ONLY: comma-separated role:route pairs, to re-capture only the representative screens.
         const only=process.env.WC15_ONLY?process.env.WC15_ONLY.split(","):null;
         for(const route of routes){
           if(only&&!only.includes(role+":"+route))continue;
           for(const [theme,width,height] of variants) await capture(role,route,theme,width,height);
-          if(tablet.includes(route)&&!process.env.WC15_LINKS) await capture(role,route,"light",820,1180);
+          if(tablet.includes(route)&&!process.env.WC15_LINKS&&!process.env.WC15_CONSISTENCY) await capture(role,route,"light",820,1180);
         }
       };
       // Sign-in and activation pages, signed out.
@@ -1158,6 +1211,31 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         profiles.tenant={...profiles.tenant,customerType,role:tenantRole,resellerSlug:null};
         await go("/login"); await seed("tenant");
         await sweep(role,routes,{tablet:["/dashboard","/tracking"]});
+      }
+      if (process.env.WC15_CONSISTENCY) {
+        // Exceptions documented in WC_15_RECTIFICATION_REGISTER.md: page-crash recovery ("Reload Page") and the per-device
+        // provider operation "Refresh Provisioning Status" are not data-refresh actions.
+        const exception=name=>/^Reload Page|^Refresh Provisioning Status/.test(name);
+        const problems=[];const signatures=new Map();
+        for(const entry of index){
+          const where=entry.role+":"+entry.route+":"+entry.theme+":"+entry.width;
+          if(entry.error||!entry.audit){problems.push(where+" capture failed "+(entry.error||""));continue;}
+          const a=entry.audit;
+          for(const pair of a.misaligned)problems.push(where+" misaligned "+pair);
+          if(a.labelStyles.length>1)problems.push(where+" label styles "+a.labelStyles.join(", "));
+          for(const item of a.refresh.filter(item=>!exception(item.name))){
+            if(!item.placed)problems.push(where+" refresh outside a header action group: "+item.name);
+            // One signature per workspace, theme and width: the Platform workspace has its own typeface ("Inter Platform"),
+            // so the same Refresh is a few pixels wider there; reseller branding may change colours.
+            const workspace=entry.role==="platform"?"platform":entry.role==="reseller"?"reseller":"customer";
+            const key=workspace+":"+entry.theme+":"+entry.width;
+            if(!signatures.has(key))signatures.set(key,new Map());
+            const set=signatures.get(key);if(!set.has(item.sig))set.set(item.sig,[]);set.get(item.sig).push(entry.route+" "+item.name);
+          }
+        }
+        for(const [key,set] of signatures)if(set.size>1)problems.push(key+" refresh variants: "+JSON.stringify([...set].map(([sig,where])=>[sig,where.slice(0,3)])));
+        fs.writeFileSync(path.join(out,"consistency-report.json"),JSON.stringify({captures:index.length,problems},null,1));
+        assert.deepEqual(problems,[],"WC-15 shared form and Refresh consistency");
       }
       return;
     }
@@ -2456,7 +2534,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await capture("invitation-field-error-360");
       await view(390,844);
       await go("/r/fleetorbit/activate-admin");
-      await wait("branded activation",at("/r/fleetorbit/activate-admin")+" && document.title==='fleetorbit | SNA Fleet Management'");
+      await wait("branded activation",at("/r/fleetorbit/activate-admin")+" && document.title==='fleetorbit | SNA Fleet Management' && !!document.querySelector('main h1')");
       await geometry("branded-activation",390,844,"dark");
       await capture("branded-activation-dark-390");
       fs.writeFileSync(path.join(directory,"viewport-metrics.json"),JSON.stringify(results,null,2));
@@ -4545,11 +4623,15 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             assert.ok(badges.every(badge=>badge.normal>=8 && badge.normalHeight<=22 &&
               badge.expanded>=8 && badge.containsText),JSON.stringify(badges));
             const refreshPoint=await ev(`(()=>{
-              const r=document.querySelector('.dashboard-refresh').getBoundingClientRect();
+              const r=document.querySelector('.platform-dashboard-hero .ds-refresh').getBoundingClientRect();
               return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
             })()`);
             await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",...refreshPoint});
-            await wait("refresh hover illumination","getComputedStyle(document.querySelector('.dashboard-refresh')).filter==='brightness(1.06)'");
+            const restBackground=await ev("getComputedStyle(document.querySelector('.platform-dashboard-hero .ds-refresh')).backgroundColor");
+            await wait("refresh hover uses the shared secondary hover",`(()=>{const b=document.querySelector('.platform-dashboard-hero .ds-refresh');
+              const probe=document.createElement('span');probe.style.background='var(--ui-hover)';document.body.append(probe);
+              const hover=getComputedStyle(probe).backgroundColor;probe.remove();
+              return b.matches(':hover') && getComputedStyle(b).backgroundColor===hover && hover!==${JSON.stringify(restBackground)};})()`);
             await screenshot(`${capture}-refresh-hover`);
             await cdp("Input.dispatchMouseEvent",{type:"mouseMoved",x:270,y:80});
             const heights=await ev(`Array.from(document.querySelectorAll('.analysis-lifecycle,.analysis-customers,.analysis-fleet'),
@@ -5502,11 +5584,17 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     const before=searchRequests.length;
     await typeSearch("slow");
     await wait("waiting for slow search",has("Searching records"));
-    await new Promise(resolve=>setTimeout(resolve,390));
+    // WC-15: deterministic. The slow request must have reached the server (debounce elapsed) before the next query
+    // is typed, and the stale answer must have been sent before checking that it was ignored.
+    const until=async (label,test,limit=10000)=>{ const end=Date.now()+limit;
+      while(!test()){ if(Date.now()>end) throw new Error("Timed out: "+label); await new Promise(resolve=>setTimeout(resolve,25)); } };
+    await until("slow search in flight",()=>searchRequests.slice(before).includes("slow"));
+    const answeredBefore=searchAnswered.length;
     await typeSearch("fi");
     await typeSearch("fixture");
     await wait("new search wins",has("Search fixture vehicle"));
-    await new Promise(resolve=>setTimeout(resolve,450));
+    await until("stale answer delivered",()=>searchAnswered.length>answeredBefore);
+    await ev("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
     assert.deepEqual(searchRequests.slice(before),["slow","fixture"]);
     assert.equal(await ev(has("Stale search result")),false);
     await keyPress("ArrowDown",40);

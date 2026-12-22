@@ -44,7 +44,7 @@ export default function PlatformHealth() {
   const result=usePlatformRead("/platform/ops/health");
   return <main className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
     <PageHeader title="System Health" description="Service probes and platform availability.">
-      <RefreshButton compact busy={result.loading} onRefresh={result.refresh}>Refresh Probes</RefreshButton>
+      <RefreshButton busy={result.loading} onRefresh={result.refresh}>Refresh Probes</RefreshButton>
     </PageHeader>
     <ReadState result={result}>{data=>{
       const services=Object.entries(titles).map(([key,title])=>[key,title,data[key]??{status:"unavailable"}]);

@@ -159,14 +159,14 @@ export function DataImportPanel({ kind }) {
     <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="New import">
       <h2 className="text-lg font-semibold">New Import</h2>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <label className="grid min-w-0 gap-1 text-sm font-medium">What to import
-          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={entity} onChange={event => { setEntity(event.target.value); setCustomerId(""); reset(); }}>
+        <label className="ds-field">What to import
+          <select className="field-control" value={entity} onChange={event => { setEntity(event.target.value); setCustomerId(""); reset(); }}>
             <option value="">Choose a record type</option>
             {catalog.entities.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
         </label>
-        {definition?.scope === "tenant" && <label className="grid min-w-0 gap-1 text-sm font-medium">Customer
-          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={customerId} onChange={event => { setCustomerId(event.target.value); reset(); }}>
+        {definition?.scope === "tenant" && <label className="ds-field">Customer
+          <select className="field-control" value={customerId} onChange={event => { setCustomerId(event.target.value); reset(); }}>
             <option value="">Choose an active customer</option>
             {eligibleCustomers.map(row => <option key={row.id} value={String(row.id)}>{row.name}</option>)}
           </select>
@@ -179,8 +179,8 @@ export function DataImportPanel({ kind }) {
         {entity === "users" || entity === "customers" ? " Invitations are created but not emailed; reissue each invitation when it should be sent." : ""}</p>}
       {detected && <fieldset className="grid min-w-0 grid-cols-1 gap-2 rounded-control border border-line p-3">
         <legend className="px-1 text-sm font-medium">Map your columns</legend>
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">{detected.map(name => <label key={name} className="grid min-w-0 gap-1 text-sm">{name || "(blank header)"}
-          <select className="w-full min-w-0 rounded-control border border-line bg-raised p-2" value={mapping[name] ?? ""} onChange={event => setMapping(current => ({ ...current, [name]: event.target.value || null }))}>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">{detected.map(name => <label key={name} className="ds-field">{name || "(blank header)"}
+          <select className="field-control" value={mapping[name] ?? ""} onChange={event => setMapping(current => ({ ...current, [name]: event.target.value || null }))}>
             <option value="">Ignore this column</option>
             {columns.map(column => <option key={column} value={column}>{column}</option>)}
           </select>

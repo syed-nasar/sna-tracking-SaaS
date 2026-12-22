@@ -41,10 +41,10 @@ export default function VehicleImageCatalog() {
     catch (error) { setMessage({ error: true, text: error.response?.data?.message || "The record could not be changed." }); }
     finally { setBusy(false); }
   }
-  const field = (name, label, props = {}) => <label className="grid gap-1 text-sm">{label}
-    <input className="control" name={name} value={form[name]} onChange={event => setForm({ ...form, [name]: event.target.value })} {...props} /></label>;
-  const select = (name, label, options) => <label className="grid gap-1 text-sm">{label}
-    <select className="control" name={name} value={form[name]} onChange={event => setForm({ ...form, [name]: event.target.value })}>
+  const field = (name, label, props = {}) => <label className="ds-field">{label}
+    <input className="field-control" name={name} value={form[name]} onChange={event => setForm({ ...form, [name]: event.target.value })} {...props} /></label>;
+  const select = (name, label, options) => <label className="ds-field">{label}
+    <select className="field-control" name={name} value={form[name]} onChange={event => setForm({ ...form, [name]: event.target.value })}>
       {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>;
 
   return <section className="ds-panel grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 p-4" aria-label="Vehicle image catalog">

@@ -40,12 +40,12 @@ export default function OperatorVehicleGps({ client, base, vehicleId }) {
     {current?.data && <>
       <p className="break-words text-sm">{installed ? <>Installed: <strong>{installed.name}</strong> ({installed.identifier}) since {formatTimestamp(installed.installedAt)}</> : "No tracker is installed."}</p>
       {feedback && <p role={feedback.tone === "error" ? "alert" : "status"} className={feedback.tone === "error" ? "text-negative" : "text-positive"}>{feedback.text}</p>}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+      <form className="ds-field-row" onSubmit={event => {
         event.preventDefault();
         if (choice) void change(choice, installed ? "Tracker replaced." : "Tracker installed.");
       }}>
-        <label className="grid min-w-0 grow gap-1 text-sm">{installed ? "Replacement tracker" : "Tracker to install"}
-          <select className="control w-full min-w-0" value={choice} disabled={busy || !available.length} onChange={event => setChoice(event.target.value)}>
+        <label className="ds-field grow">{installed ? "Replacement tracker" : "Tracker to install"}
+          <select className="field-control" value={choice} disabled={busy || !available.length} onChange={event => setChoice(event.target.value)}>
             <option value="">{available.length ? "Choose a tracker" : "No allocated trackers available"}</option>
             {available.map(row => <option key={row.traccarDeviceId} value={row.traccarDeviceId}>{row.name} ({row.identifier})</option>)}
           </select></label>
@@ -54,15 +54,15 @@ export default function OperatorVehicleGps({ client, base, vehicleId }) {
           if (window.confirm("Remove the tracker from this vehicle? It returns to the customer's allocated stock.")) void change(null, "Tracker removed.");
         }}>Remove Tracker</Button>}
       </form>
-      {elsewhere.length > 0 && <form className="flex flex-wrap items-end gap-2" aria-label="Transfer tracker" onSubmit={event => {
+      {elsewhere.length > 0 && <form className="ds-field-row" aria-label="Transfer tracker" onSubmit={event => {
         event.preventDefault();
         const row = elsewhere.find(item => item.vehicleId === transfer);
         if (row && window.confirm(`Move tracker ${row.identifier} from ${row.vehicleName} to this vehicle? ${row.vehicleName} will no longer be tracked.`)) {
           void change(row.traccarDeviceId, "Tracker transferred.", row.vehicleId);
         }
       }}>
-        <label className="grid min-w-0 grow gap-1 text-sm">Transfer from another vehicle
-          <select className="control w-full min-w-0" value={transfer} disabled={busy} onChange={event => setTransfer(event.target.value)}>
+        <label className="ds-field grow">Transfer from another vehicle
+          <select className="field-control" value={transfer} disabled={busy} onChange={event => setTransfer(event.target.value)}>
             <option value="">Choose a vehicle</option>
             {elsewhere.map(row => <option key={row.vehicleId} value={row.vehicleId}>{row.vehicleName}{row.registrationNumber ? ` · ${row.registrationNumber}` : ""} — {row.name} ({row.identifier})</option>)}
           </select></label>
