@@ -62,11 +62,14 @@ export function AuthProvider({ children }) {
     setRestoreError(false);
   }, []);
 
+  // AUTODEV-03: discard unusable stored data only when the restore state changes. This used to re-run on every
+  // navigation (logout depends on the location), so a late run could delete a session stored just after sign-out.
   useEffect(() => {
-    if (!restoring) {
-      if (!activeSession.current) storeSession(null);
-      return;
-    }
+    if (!restoring && !activeSession.current) storeSession(null);
+  }, [restoring]);
+
+  useEffect(() => {
+    if (!restoring) return;
     if (restoreError) return;
     if (!(getTokenExpiry(restoring.token) > Date.now())) {
       const timer = window.setTimeout(() => logout(restoring),0);

@@ -98,7 +98,9 @@ export default function GlobalSearch({ groups, client, endpoint, resources, dial
     </button>
     <dialog ref={dialog} aria-label={dialogLabel} className="platform-search-dialog"
       onClick={event => { if (event.target === event.currentTarget) close(); }}
-      onClose={() => { setOpen(false); setResponse(null); change(""); trigger.current?.focus(); }}>
+      // AUTODEV-03: the close event is dispatched as a later task. If the dialog was reopened in between (Esc, then
+      // Ctrl+K at once), that stale event must not mark the open dialog closed, or searching silently stops.
+      onClose={() => { if (dialog.current?.open) return; setOpen(false); setResponse(null); change(""); trigger.current?.focus(); }}>
       <div className="platform-search-content">
         <div className="platform-search-input">
           <Search size={20} aria-hidden="true"/>
