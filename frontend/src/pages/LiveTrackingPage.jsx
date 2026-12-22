@@ -31,6 +31,7 @@ import { incidentTypes } from "../components/alert-incidents";
 import { appendTrail, canBridge, connectivity, direction, filterAndSortBySpeed, fixTime, freshPosition, installed, motionStatus } from "./live-tracking-data";
 import useLiveTracking from "./use-live-tracking";
 import VehicleTelemetryFacts from "../components/VehicleTelemetryFacts";
+import TrackingTelemetryPanel from "../components/TrackingTelemetryPanel";
 
 const DEFAULT_CENTER = [24.8607,67.0011];
 const PAGE_SIZE = 25;
@@ -715,6 +716,7 @@ export function TrackingWorkspace({personal,brand,vehicleId}) {
             <RotatingMapFrame bearing={shownBearing} rotated={headingUp} map={leafletMap} onManualExit={pauseFollow}
               overlay={<>
                 <Compass bearing={shownBearing} headingUp={headingUp} onResetNorth={()=>setOrientation("north")}/>
+                {selectedInFilters?.traccarDeviceId!=null && <TrackingTelemetryPanel vehicle={selectedInFilters} name={nameOf(selectedInFilters)}/>}
                 {pausedVehicle && <div className="tracking-resume-follow"><Button variant="primary" onClick={()=>{
                   setPausedFollowId(null);setFollowId(pausedVehicle.id);
                 }} disabled={!(pausedVehicle.id===selectedInFilters?.id && canFollow)}><LocateFixed size={15} aria-hidden="true"/>Resume Follow · {nameOf(pausedVehicle)}</Button></div>}

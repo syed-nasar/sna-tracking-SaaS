@@ -327,6 +327,20 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       await shot("wc12-telemetry-dark-1440");
       await ev("document.querySelector('.tracking-vehicle-dialog[open]').close(); true");
       await sleep(300);
+      // FLT-17: the floating telemetry panel repeats the same honest facts on the map and collapses to a one-line peek.
+      await wait("floating telemetry", "!!document.querySelector('.tracking-telemetry-panel[data-open=true] [data-telemetry=speed]')");
+      const floating = await ev("Object.fromEntries([...document.querySelectorAll('.tracking-telemetry-panel [data-telemetry]')].map(d=>[d.dataset.telemetry,d.querySelector('dd').textContent]))");
+      assert.equal(floating.ignition, "On");
+      assert.equal(floating.gsm, "Good (-71 dBm)");
+      assert.match(floating.speed, /^\d+\.\d km\/h$/);
+      assert.ok(floating.lastValid && floating.lastValid !== "Unavailable", "floating panel shows the last fix time");
+      const panelBox = await ev("(()=>{const p=document.querySelector('.tracking-telemetry-panel').getBoundingClientRect(),m=document.querySelector('.tracking-map').getBoundingClientRect(),c=document.querySelector('.map-compass').getBoundingClientRect();return {inside:p.left>=m.left&&p.right<=m.right&&p.top>=m.top&&p.bottom<=m.bottom,belowCompass:p.top>=c.bottom};})()");
+      assert.deepEqual(panelBox, { inside: true, belowCompass: true }, "floating telemetry stays inside the map below the compass");
+      await shot("flt17-floating-telemetry-dark-1440");
+      await click("document.querySelector('.tracking-telemetry-toggle')");
+      await wait("telemetry collapsed", "document.querySelector('.tracking-telemetry-toggle').getAttribute('aria-expanded')==='false' && !document.querySelector('.tracking-telemetry-facts')");
+      assert.match(await ev("document.querySelector('.tracking-telemetry-peek')?.textContent ?? ''"), /km\/h$/, "collapsed panel keeps the speed visible");
+      await click("document.querySelector('.tracking-telemetry-toggle')");
       await click(button("Follow"));
       await wait("following", "document.body.innerText.includes('Following Vehicle')");
       await sleep(1000);
@@ -381,6 +395,7 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       await viewport(390, 844, true);
       await sleep(1500);
       await shot("wc01-tracking-mobile-dark-390");
+      assert.equal(await ev("document.querySelector('.tracking-telemetry-toggle')?.getAttribute('aria-expanded') ?? 'absent'"), "false", "FLT-17: the floating telemetry collapses on a phone-sized viewport");
       console.log("WC01 motion frames captured:", northFrames, headingFrames);
       assert.deepEqual(pageErrors, [], "no page exceptions");
     }
