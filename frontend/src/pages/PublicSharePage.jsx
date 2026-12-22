@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import api from "../services/api";
-import { EnterpriseTileLayer } from "../components/EnterpriseMap";
+import { EnterpriseTileLayer, MapLayerButtons } from "../components/EnterpriseMap";
 import { Button, StateNotice, StatusBadge } from "../components/WorkspaceUi";
 import { formatTimestamp } from "../components/design-system-format";
 import { shareFreshness } from "../components/vehicle-safety-format";
@@ -25,6 +25,7 @@ export default function PublicSharePage() {
   const [state, setState] = useState(() => token ? { status: "loading" } : { status: "invalid" });
   const [pinError, setPinError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [layer, setLayer] = useState("street");
   const statusRef = useRef(state.status);
   useEffect(() => { statusRef.current = state.status; }, [state.status]);
 
@@ -89,10 +90,11 @@ export default function PublicSharePage() {
       </form>}
       {state.status === "ready" && (data.position ? <div className="relative grid min-h-[60dvh]">
         <MapContainer center={[data.position.latitude, data.position.longitude]} zoom={15} className="h-full min-h-[60dvh] w-full" aria-label="Shared vehicle location map">
-          <EnterpriseTileLayer layer="street" />
+          <EnterpriseTileLayer layer={layer} />
           <Marker position={[data.position.latitude, data.position.longitude]} icon={icon} keyboard={false} />
           <Recenter position={data.position} />
         </MapContainer>
+        <MapLayerButtons className="map-floating-layers" layer={layer} onChange={setLayer} />
         <dl className="absolute bottom-3 left-3 z-[500] grid gap-1 rounded-lg border border-line bg-elevated p-3 text-sm shadow-overlay">
           <div><dt className="inline text-muted">Position time: </dt><dd className="inline">{formatTimestamp(data.position.fixTime)}</dd></div>
           {data.position.speedKmh != null && <div><dt className="inline text-muted">Speed: </dt><dd className="inline">{data.position.speedKmh} km/h</dd></div>}

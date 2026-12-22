@@ -2217,6 +2217,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("shared location",has("Live · updated 20 seconds ago")+" && "+has("19 km/h")+" && !!document.querySelector('.leaflet-marker-icon')");
       const publicText=await ev("document.body.innerText");
       for (const hidden of ["000101","SNA-101","Courier GPS","Fixture Admin","Sign Out"]) assert.ok(!publicText.includes(hidden),hidden);
+      // FLT-35: the public share map offers the same four layers, with no credential involved.
+      assert.deepEqual(await ev("[...document.querySelectorAll('[aria-label=\"Map layer\"] button')].map(b=>b.textContent)"),["Street","Satellite","Hybrid","Terrain"]);
+      await ev(button("Satellite")+".click()");
+      await wait("public share satellite","!!document.querySelector('.leaflet-tile[src*=\"/World_Imagery/MapServer/tile/\"]')");
+      await ev(button("Street")+".click()");
       assert.ok(batchC.publicAuth.length>=4 && batchC.publicAuth.every(value=>value===null),JSON.stringify(batchC.publicAuth));
       for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
         await viewport(width,height);

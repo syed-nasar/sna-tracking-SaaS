@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { MapContainer, Marker } from "react-leaflet";
 import L from "leaflet";
-import { EnterpriseTileLayer } from "./EnterpriseMap";
+import { EnterpriseTileLayer, MapLayerButtons } from "./EnterpriseMap";
 import { PanelHeader, RefreshButton, StateNotice, StatusBadge } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
 import VehicleTelemetryFacts from "./VehicleTelemetryFacts";
@@ -18,6 +18,7 @@ const LIVE_MS = 5 * 60 * 1000;
 export default function OperatorVehiclePosition({ client, base, vehicleId }) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState(null);
+  const [layer, setLayer] = useState("street");
   useEffect(() => {
     const controller = new AbortController();
     client.get(`${base}/${vehicleId}/position`, { signal: controller.signal })
@@ -50,9 +51,10 @@ export default function OperatorVehiclePosition({ client, base, vehicleId }) {
       <div className="relative isolate z-0 h-72 overflow-hidden rounded-lg border border-line">
         <MapContainer key={`${position.latitude},${position.longitude}`} center={[position.latitude, position.longitude]} zoom={15}
           className="h-full w-full" aria-label="Vehicle location map">
-          <EnterpriseTileLayer layer="street" />
+          <EnterpriseTileLayer layer={layer} />
           <Marker position={[position.latitude, position.longitude]} icon={icon} keyboard={false} />
         </MapContainer>
+        <MapLayerButtons className="map-floating-layers" layer={layer} onChange={setLayer} />
       </div>
     </>}
   </section>;
