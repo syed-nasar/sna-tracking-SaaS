@@ -14,6 +14,7 @@ import { brandAsset } from "../context/brand";
 import BrandMark from "../components/BrandMark";
 import { brandContrast } from "../components/brand-contrast";
 import { platformApi,resellerApi } from "../services/api";
+import DeviceDecommission from "./platform/DeviceDecommission";
 import CompanyOnboarding from "./platform/CompanyOnboarding";
 import { Paging, Table } from "./platform/PlatformOperationsUi";
 import AsyncCombobox from "../components/AsyncCombobox";
@@ -623,6 +624,8 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
             ["Recorded",row=>platformDate(row.created_at)],
           ]}/>
           {history.data.pagination&&<Paging pagination={history.data.pagination} change={setHistoryOffset}/>}</>}
+        {!platform&&<DeviceDecommission client={resellerApi} url={`/reseller/inventory/${historyDevice.id}`} revision={version}
+          onDone={text=>{setNotice(text);setVersion(value=>value+1);}}/>}
       </div>
     </Modal>}
     {confirmation}

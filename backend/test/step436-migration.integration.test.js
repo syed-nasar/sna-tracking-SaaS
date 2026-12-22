@@ -330,6 +330,43 @@ test("Step 43.6 migration and device lifecycle over HTTP and disposable PostgreS
     assert.equal(await audits("gps_device.redirection_failed"), 1);
   });
 
+  await t.test("D-21 reseller decommissioning: own unallocated stock only, blockers, audit and replay", async () => {
+    const rurl = id => `/reseller/inventory/${id}/decommission`;
+    const own = await device("356938035640021", null, dealerA, "available", 9021);
+    const ownAllocated = await device("356938035640022", tenantA, dealerA, "reserved", 9022);
+    const sna = await device("356938035640023", null, null, "available", 9023);
+    const other = await device("356938035640024", null, dealerB, "available", 9024);
+    // Not found outside the reseller's own stock; customers and Platform tokens are refused.
+    for (const target of [sna, other]) assert.equal((await call(rurl(target.id), dealerA.token)).status, 404);
+    assert.equal((await call(rurl(other.id), dealerA.token, "POST", { reason: "Not my tracker at all", fingerprint: "a".repeat(64), confirm: true })).status, 404);
+    for (const token of [adminA, viewerA, platform, null]) assert.equal((await call(rurl(own.id), token)).status, 401);
+    // Allocated stock is blocked.
+    const allocated = await call(rurl(ownAllocated.id), dealerA.token);
+    assert.deepEqual([allocated.status, allocated.body.canDecommission, allocated.body.blockers.map(b => b.code)], [200, false, ["allocated"]]);
+    // Own unallocated stock: preview, then a reason, confirmation and the fingerprint.
+    const preview = await call(rurl(own.id), dealerA.token);
+    assert.deepEqual([preview.status, preview.body.canDecommission], [200, true]);
+    assert.equal((await call(rurl(own.id), dealerA.token, "POST", { reason: "Damaged in storage", fingerprint: preview.body.fingerprint })).status, 400, "confirmation required");
+    const done = await call(rurl(own.id), dealerA.token, "POST", { reason: "Damaged in storage", fingerprint: preview.body.fingerprint, confirm: true });
+    assert.deepEqual([done.status, done.body.lifecycleStatus, done.body.decommission.by], [201, "retired", "Dealer"]);
+    const replay = await call(rurl(own.id), dealerA.token, "POST", { reason: "Damaged in storage", fingerprint: preview.body.fingerprint, confirm: true });
+    assert.deepEqual([replay.status, replay.body.replayed], [200, true]);
+    const last = await one("SELECT action,reseller_admin_id,platform_admin_id,details FROM gps_device_events WHERE device_id=$1 ORDER BY id DESC LIMIT 1", [own.id]);
+    assert.deepEqual([last.action, String(last.reseller_admin_id), last.platform_admin_id, last.details.reason], ["lifecycle_changed", String(dealerA.admin.id), null, "Damaged in storage"]);
+    assert.equal(await resellerAudits("gps_device.decommissioned"), 1);
+    // Platform sees who decommissioned it and keeps its own capability.
+    const seen = await call(`/platform/devices/inventory/${own.id}/decommission`, platform);
+    assert.deepEqual([seen.body.decommissioned, seen.body.decommission.by, seen.body.decommission.reason], [true, "Dealer", "Damaged in storage"]);
+    const snaPreview = await call(`/platform/devices/inventory/${sna.id}/decommission`, platform);
+    assert.equal((await call(`/platform/devices/inventory/${sna.id}/decommission`, platform, "POST", { reason: "Platform retires its stock", fingerprint: snaPreview.body.fingerprint, confirm: true })).status, 201);
+    // A disabled reseller administrator is refused.
+    await pool.query("UPDATE reseller_admins SET enabled=false WHERE id=$1", [dealerB.admin.id]);
+    const otherPreview = await call(`/platform/devices/inventory/${other.id}/decommission`, platform);
+    assert.equal((await call(`/reseller/inventory/${other.id}/decommission`, dealerB.token, "POST", { reason: "Damaged in storage", fingerprint: otherPreview.body.fingerprint, confirm: true })).status, 401);
+    await pool.query("UPDATE reseller_admins SET enabled=true WHERE id=$1", [dealerB.admin.id]);
+    assert.equal((await one("SELECT lifecycle_status FROM gps_devices WHERE id=$1", [other.id])).lifecycle_status, "available");
+  });
+
   await t.test("MIG-07 position history exports stay inside installation windows and scopes", async () => {
     const at = offset => new Date(now - offset).toISOString();
     route.push(

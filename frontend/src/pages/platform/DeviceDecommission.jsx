@@ -11,7 +11,8 @@ const message = (error, fallback) => error.response?.data?.message || fallback;
 const validPreview = data => Boolean(data && typeof data === "object" && !Array.isArray(data) && data.dependencies && typeof data.dependencies === "object"
   && Array.isArray(data.blockers) && Array.isArray(data.warnings) && Array.isArray(data.retained) && data.device && typeof data.device === "object");
 
-export default function DeviceDecommission({ url, revision, onDone }) {
+// client: platformApi by default; the Reseller workspace passes resellerApi for its own stock (D-21).
+export default function DeviceDecommission({ url, revision, onDone, client = platformApi }) {
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
@@ -21,13 +22,13 @@ export default function DeviceDecommission({ url, revision, onDone }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    platformApi.get(`${url}/decommission`, { signal: controller.signal }).then(({ data }) => {
+    client.get(`${url}/decommission`, { signal: controller.signal }).then(({ data }) => {
       if (validPreview(data)) { setPreview(data); setError(""); }
       else { setPreview(null); setError("The decommissioning preview is unavailable."); }
     })
       .catch(failure => { if (!controller.signal.aborted) setError(message(failure, "The decommissioning preview is unavailable.")); });
     return () => controller.abort();
-  }, [url, revision, version]);
+  }, [client, url, revision, version]);
 
   async function submit(event) {
     event.preventDefault();
@@ -37,7 +38,7 @@ export default function DeviceDecommission({ url, revision, onDone }) {
     if (!confirmed) return;
     setBusy(true); setError("");
     try {
-      await platformApi.post(`${url}/decommission`, { reason: reason.trim(), fingerprint: preview.fingerprint, confirm: true });
+      await client.post(`${url}/decommission`, { reason: reason.trim(), fingerprint: preview.fingerprint, confirm: true });
       setReason("");
       onDone("GPS device decommissioned. Its history is retained.");
     } catch (failure) {

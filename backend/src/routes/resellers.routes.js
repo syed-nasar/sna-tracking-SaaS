@@ -13,6 +13,7 @@ const { requirePlatformAuth }=require("../middleware/platform-auth.middleware");
 const { fail,parseId,transaction,changeAllocation,requireProvisioned,respondError }=require("../services/gps-inventory.service");
 const R=require("../services/resellers");
 const provisioning=require("../services/gps-provisioning.service");
+const decommission=require("../services/gps-decommission.service");
 const customerUsers=require("../services/reseller-customer-users");
 const tracking=require("../services/tracking-subscriptions.service");
 const { configStatus }=require("../services/company-invitation-email");
@@ -329,6 +330,22 @@ reseller.get("/inventory/:id/history",run(async(req,res)=>{
       OR e.reseller_admin_id IN (SELECT id FROM reseller_admins WHERE reseller_id=$2))
       ORDER BY e.id DESC LIMIT $3 OFFSET $4`,[id(req.params.id),partner(req),limit+1,offset]);
   res.json(paged(items,limit,offset));
+}));
+// D-21 (Step 43.6): a Reseller decommissions its own unallocated stock only, with the same preview, blockers,
+// reason, confirmation and fingerprint as Platform. Another reseller's or SNA's devices are not found.
+const decommissionRoute=handler=>async(req,res)=>{
+  try{await handler(req,res);}
+  catch(error){
+    if(error instanceof decommission.DecommissionError)return res.status(error.status).json({message:error.message,...error.extra});
+    respondError(res,error);
+  }
+};
+reseller.get("/inventory/:id/decommission",decommissionRoute(async(req,res)=>{
+  res.json(await decommission.preview(id(req.params.id),{resellerId:partner(req)}));
+}));
+reseller.post("/inventory/:id/decommission",decommissionRoute(async(req,res)=>{
+  const result=await decommission.execute({reseller:req.resellerAuth},id(req.params.id),req.body);
+  res.status(result.replayed?200:201).json(result);
 }));
 reseller.post("/inventory/:id/allocation",run(async(req,res)=>{
   const rid=partner(req),did=id(req.params.id),tid=id(req.body?.tenantId);
