@@ -119,7 +119,8 @@ export function OperatorInstallationHistory({ client, base, vehicleId }) {
 
 const listed = data => Array.isArray(data?.items);
 const SOURCE = { platform: "SNA Platform", reseller: "Reseller", gps: "GPS tracker", command: "Vehicle security" };
-export function OperatorVehicleActivity({ client, base, vehicleId }) {
+// onRoute(at): opens Trips and Playback focused on the alert time (route parity with the customer workspace).
+export function OperatorVehicleActivity({ client, base, vehicleId, onRoute }) {
   const alerts = useResource(client, `${base}/${vehicleId}/alerts`, 0, listed);
   const audit = useResource(client, `${base}/${vehicleId}/audit`, 0, listed);
   return <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -130,7 +131,8 @@ export function OperatorVehicleActivity({ client, base, vehicleId }) {
         <ul className="grid gap-2" aria-label="Vehicle alerts">{alerts.data.items.map(row => <li key={row.id} className="rounded-lg border border-line p-3 text-sm">
           <span className="flex flex-wrap items-center justify-between gap-2"><strong className="break-words">{row.message}</strong>
             <StatusBadge tone={row.severity === "critical" ? "negative" : row.severity === "warning" ? "warning" : "neutral"}>{sentence(row.severity)}</StatusBadge></span>
-          <span className="block text-muted">{formatTimestamp(row.occurredAt)}</span></li>)}</ul>)}
+          <span className="flex flex-wrap items-center justify-between gap-2 text-muted">{formatTimestamp(row.occurredAt)}
+            {onRoute && row.occurredAt && <Button variant="ghost" onClick={() => onRoute(row.occurredAt)} aria-label={`View route at ${formatTimestamp(row.occurredAt)}`}>View Route</Button>}</span></li>)}</ul>)}
     </Panel>
     <Panel title="Activity Trail" description="Operator actions, tracker changes and security events for this vehicle, newest first.">
       {!audit && <StateNotice loading>Loading activity</StateNotice>}
@@ -147,17 +149,25 @@ export function OperatorVehicleActivity({ client, base, vehicleId }) {
 
 // Trips, stops and route playback from verified installation history. Periods are Karachi calendar days (WC-D01).
 const PERIODS = [["today", "Today", 0, 0], ["yesterday", "Yesterday", -1, -1], ["week", "Last 7 Days", -6, 0]];
-export function OperatorVehicleTrips({ client, base, vehicleId }) {
-  const [period, setPeriod] = useState("today");
+const focusInstant = value => { const at = typeof value === "string" ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : null; };
+// focusTime (ISO): an alert time. The panel opens that calendar day and selects the verified trip covering it.
+export function OperatorVehicleTrips({ client, base, vehicleId, focusTime = null }) {
+  const focusAt = focusInstant(focusTime);
+  const focusDay = focusAt == null ? null : applicationDay(new Date(focusAt));
+  const [period, setPeriod] = useState(focusDay ? "focus" : "today");
+  const [focusHandled, setFocusHandled] = useState(focusAt == null);
+  const [focusNotice, setFocusNotice] = useState("");
   const [type, setType] = useState("trips");
   const [selected, setSelected] = useState(null);
   const [route, setRoute] = useState(null);
   const [exportError, setExportError] = useState("");
   const icon = useResource(client, `${base}/${vehicleId}/map-icon`);
-  const [, , startOffset, endOffset] = PERIODS.find(([key]) => key === period);
   const today = applicationDay();
-  const params = new URLSearchParams({ from: applicationDayBoundary(shiftCalendarDay(today, startOffset)),
-    to: applicationDayBoundary(shiftCalendarDay(today, endOffset), 1), timezone: APPLICATION_TIME_ZONE });
+  const [, , startOffset, endOffset] = PERIODS.find(([key]) => key === period) ?? [];
+  const firstDay = period === "focus" ? focusDay : shiftCalendarDay(today, startOffset);
+  const lastDay = period === "focus" ? focusDay : shiftCalendarDay(today, endOffset);
+  const params = new URLSearchParams({ from: applicationDayBoundary(firstDay),
+    to: applicationDayBoundary(lastDay, 1), timezone: APPLICATION_TIME_ZONE });
   const query = params.toString();
   const history = useResource(client, `${base}/${vehicleId}/history/${type}?${query}`, 0, data => Array.isArray(data?.rows));
   useEffect(() => {
@@ -168,11 +178,19 @@ export function OperatorVehicleTrips({ client, base, vehicleId }) {
       .catch(error => { if (!controller.signal.aborted) setRoute({ id: selected.id, error: message(error, "The route is unavailable.") }); });
     return () => controller.abort();
   }, [client, base, vehicleId, selected, query]);
+  // Focus once, when the focused day's trips arrive (state adjusted during render, not in an effect).
+  if (!focusHandled && period === "focus" && type === "trips" && history?.data) {
+    setFocusHandled(true);
+    const covering = history.data.rows.find(row => Date.parse(row.start) <= focusAt && focusAt <= Date.parse(row.end));
+    if (covering) setSelected(covering);
+    else setFocusNotice(`No verified trip on this page covers ${formatTimestamp(new Date(focusAt).toISOString())}. The vehicle may have been stationary, or no trusted GPS history covers that moment.`);
+  }
   const shownRoute = route?.id === selected?.id ? route : null;
   return <Panel title="Trips and Playback" description={`Trips and stops from this vehicle's verified installation history, by ${APPLICATION_TIME_LABEL} calendar day. Each view is recorded under your name.`}>
     <div className="ds-field-row">
       <label className="ds-field">Period
-        <select className="field-control" value={period} onChange={event => { setPeriod(event.target.value); setSelected(null); }}>
+        <select className="field-control" value={period} onChange={event => { setPeriod(event.target.value); setSelected(null); setFocusNotice(""); }}>
+          {focusDay && <option value="focus">{`Alert day (${focusDay})`}</option>}
           {PERIODS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <div className="flex gap-1" role="group" aria-label="History type">{[["trips", "Trips"], ["stops", "Stops"]].map(([key, label]) =>
         <Button key={key} variant={type === key ? "primary" : "secondary"} aria-pressed={type === key}
@@ -181,6 +199,7 @@ export function OperatorVehicleTrips({ client, base, vehicleId }) {
         <PositionHistoryExport client={client} path={`${base}/${vehicleId}/history/export`} params={params} onError={setExportError} /></div>
     </div>
     {exportError && <StateNotice error>{exportError}</StateNotice>}
+    {focusNotice && <StateNotice>{focusNotice}</StateNotice>}
     {!history && <StateNotice loading>Loading {type}</StateNotice>}
     {history?.error && <StateNotice error>{history.error}</StateNotice>}
     {history?.data && (history.data.rows.length === 0 ? <p className="text-sm">No {type} were recorded in this period.</p>

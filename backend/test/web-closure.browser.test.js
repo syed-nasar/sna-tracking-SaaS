@@ -561,6 +561,13 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
         await wait("activity", "document.body.innerText.includes('exceeded 80 km/h') && document.body.innerText.includes('Image replaced') && !document.body.innerText.includes('GMT+5 GMT+5')");
         assert.equal(await ev("document.body.innerText.includes('History viewed')"), kind === "platform", "a reseller never sees Platform entries");
         await shot(prefix + "-activity-dark-1440", { captureBeyondViewport: true });
+        // Step 43.6: an alert opens Trips and Playback on its day with the covering verified trip selected (customer parity).
+        await click("[...document.querySelectorAll('[aria-label=\"Vehicle alerts\"] button')].find(b=>b.textContent.trim()==='View Route')");
+        await wait("alert route", "location.search.includes('section=tracking') && location.search.includes('at=2026-12-20T19') && document.querySelector('.trip-playback-vehicle')!==null");
+        assert.ok(await ev("[...document.querySelectorAll('select')].some(s=>s.value==='focus' && s.selectedOptions[0].textContent.startsWith('Alert day'))"), kind + " alert day period");
+        assert.ok(operatorRequests.some(request => request.kind === kind && request.path.startsWith("/1/history/trips/")), kind + " covering trip opened");
+        await click("document.getElementById('vehicle-tab-activity')");
+        await wait("activity again", "!location.search.includes('at=') && document.body.innerText.includes('exceeded 80 km/h')");
         await click("document.getElementById('vehicle-tab-diagnostics')");
         await wait("diagnostics", "document.querySelector('[aria-label=\"GPS diagnostics\"]')!==null");
         // WC-04: retained communication is the default view; Start Capture stays available below it.

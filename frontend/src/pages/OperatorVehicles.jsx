@@ -121,7 +121,7 @@ function VehicleActions({ config, id }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("section");
   const section = SECTIONS.some(([key]) => key === requested) ? requested : "overview";
-  const choose = next => setParams(current => { const copy = new URLSearchParams(current); copy.set("section", next); return copy; }, { replace: true });
+  const choose = next => setParams(current => { const copy = new URLSearchParams(current); copy.set("section", next); copy.delete("at"); return copy; }, { replace: true });
   const [state, setState] = useState(null);
   const [editing, setEditing] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -207,14 +207,15 @@ function VehicleActions({ config, id }) {
     </>}
     {section === "tracking" && <>
       <OperatorVehiclePosition client={config.client} base={config.api} vehicleId={state.id} />
-      <OperatorVehicleTrips client={config.client} base={config.api} vehicleId={state.id} />
+      <OperatorVehicleTrips key={params.get("at") ?? "period"} focusTime={params.get("at")} client={config.client} base={config.api} vehicleId={state.id} />
     </>}
     {section === "gps" && <>
       {config.gps && !state.archived && <OperatorVehicleGps client={config.client} base={config.api} vehicleId={state.id} />}
       {!state.archived && <OperatorVehicleConnectivity client={config.client} base={config.api} vehicleId={state.id} />}
       <OperatorInstallationHistory client={config.client} base={config.api} vehicleId={state.id} />
     </>}
-    {section === "activity" && <OperatorVehicleActivity client={config.client} base={config.api} vehicleId={state.id} />}
+    {section === "activity" && <OperatorVehicleActivity client={config.client} base={config.api} vehicleId={state.id}
+      onRoute={at => setParams(current => { const copy = new URLSearchParams(current); copy.set("section", "tracking"); copy.set("at", at); return copy; })} />}
     {section === "sharing" && <>
       <WorkspaceSharing vehicle={state} client={config.client} base={config.api} operator />
       <WorkspaceSecurity vehicle={state} client={config.client} base={config.api} reauthPath={`${config.api}/reauthenticate`} />
