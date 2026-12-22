@@ -321,7 +321,17 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal((await request(assignmentUrl+"?status=completed",tenantAuth)).assignments.length,2);
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:null},expected:204});
-      await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:null},expected:204});
+      // AUTODEV-02: group counts state deletion consequences; group-scoped alert rules are deleted with the group and audited.
+      const scopedRule=await request("/alerts/rules",{...managerAuth,expected:201,body:{name:"Group scoped rule",type:"overspeed",
+        severity:"warning",enabled:true,inApp:true,email:false,cooldown:10,threshold:50,groupId:group.id}});
+      const counted=(await request("/fleet/groups",viewerAuth)).find(row=>String(row.id)===String(group.id));
+      assert.deepEqual([counted.vehicleCount,counted.alertRuleCount],[1,1]);
+      await request("/fleet/groups/"+group.id,{...viewerAuth,method:"DELETE",expected:403});
+      await request("/fleet/groups/"+group.id,{...managerAuth,method:"DELETE",expected:204});
+      assert.equal((await db("SELECT count(*)::int AS n FROM alert_rules WHERE id=$1",[scopedRule.id])).n,0);
+      assert.equal((await db("SELECT count(*)::int AS n FROM alert_config_audit WHERE action='rules_deleted' AND target_id=$1 AND tenant_id=$2 AND actor_id IS NOT NULL",[scopedRule.id,business.id])).n,1);
+      assert.equal((await request("/vehicles",viewerAuth)).find(vehicle=>vehicle.id===customerVehicle.id).groupName ?? null,null);
+      await request("/fleet/groups/"+group.id,{...managerAuth,method:"DELETE",expected:404});
     });
     await t.test("manual fuel purchases are scoped, exact, audited and safely exported",async()=>{
       const payload={vehicleId:customerVehicle.id,filledOn:"2025-01-01",litres:"40.125",cost:"10000.25",currency:"PKR",notes:"=1+1"};
@@ -1583,8 +1593,10 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.ok((await request(alerts+"/incidents",resellerA)).items);
       assert.ok((await request(alerts+"/history",resellerA)).items);
       // Attribution: the customer's trail has no user actor; reseller_audit names the reseller administrator.
-      const customerTrail=(await pool.query(`SELECT action,actor_id FROM alert_config_audit WHERE tenant_id=$1 AND target_id=ANY($2::bigint[]) ORDER BY id`,
-        [business.id,[createdFence.id,createdRule.id]])).rows;
+      // Rules and geofences have separate id sequences, so each target id is matched with its own entity's actions.
+      const customerTrail=(await pool.query(`SELECT action,actor_id FROM alert_config_audit WHERE tenant_id=$1
+          AND ((target_id=$2 AND action LIKE 'geofence%') OR (target_id=$3 AND action LIKE 'rule%')) ORDER BY id`,
+        [business.id,createdFence.id,createdRule.id])).rows;
       assert.deepEqual(customerTrail.map(row=>[row.action,row.actor_id]),
         [["geofence_created",null],["rule_created",null],["rule_updated",null],["geofences_deleted",null]]);
       const resellerTrail=(await pool.query(`SELECT action FROM reseller_audit WHERE reseller_id=$1 AND action LIKE 'customer_alerts.%' ORDER BY id`,[a.id])).rows;

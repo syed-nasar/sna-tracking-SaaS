@@ -103,7 +103,12 @@ function build(scope, guards) {
   router.get("/groups", async (req, res) => {
     try {
       const { rows } = await pool.query(
-        "SELECT id, name FROM vehicle_groups WHERE tenant_id = $1 ORDER BY lower(name), id",
+        // AUTODEV-02: counts let the deletion dialog state its consequences (current vehicles become ungrouped;
+        // alert rules scoped to the group are deleted with it, as the existing schema cascades).
+        `SELECT g.id, g.name,
+           (SELECT count(*) FROM vehicles v WHERE v.tenant_id = g.tenant_id AND v.group_id = g.id AND v.archived_at IS NULL)::integer AS "vehicleCount",
+           (SELECT count(*) FROM alert_rules r WHERE r.tenant_id = g.tenant_id AND r.group_id = g.id)::integer AS "alertRuleCount"
+         FROM vehicle_groups g WHERE g.tenant_id = $1 ORDER BY lower(g.name), g.id`,
         [tenant(req)]
       );
       return res.json(rows);
@@ -151,9 +156,19 @@ function build(scope, guards) {
     if (!validId(req.params.id)) return invalid(res);
     try {
       const deleted = await writeTransaction(req, async client => {
+        // AUTODEV-02: the schema deletes group-scoped alert rules with the group. Delete them explicitly first so each
+        // removal is recorded in the alert configuration audit under the same action as any other rule deletion.
+        const { rows: rules } = await client.query(
+          "DELETE FROM alert_rules WHERE tenant_id = $1 AND group_id = $2 AND EXISTS (SELECT 1 FROM vehicle_groups WHERE tenant_id = $1 AND id = $2) RETURNING id",
+          [tenant(req), req.params.id]);
+        for (const rule of rules) {
+          await client.query("INSERT INTO alert_config_audit(tenant_id,actor_id,action,target_id) VALUES($1,$2,'rules_deleted',$3)",
+            [tenant(req), req.auth?.userId ?? null, rule.id]);
+        }
         const { rows } = await client.query("DELETE FROM vehicle_groups WHERE tenant_id = $1 AND id = $2 RETURNING id, name",
           [tenant(req), req.params.id]);
-        if (rows.length) await scope.record(client, req, "group.deleted", rows[0].id, { before: rows[0] });
+        if (rows.length) await scope.record(client, req, "group.deleted", rows[0].id,
+          { before: rows[0], alertRulesDeleted: rules.map(rule => String(rule.id)) });
         return rows.length > 0;
       });
       return deleted ? res.status(204).end() : notFound(res);

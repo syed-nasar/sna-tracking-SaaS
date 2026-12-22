@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import TenantLayout from "../components/TenantLayout";
 import { Button, Modal, PanelHeader, RefreshButton, SearchField, StateNotice, StatusBadge } from "../components/WorkspaceUi";
-import { formatTimestamp } from "../components/design-system-format";
+import { formatCount, formatTimestamp } from "../components/design-system-format";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { TenantPageNotice } from "../components/PageNotice";
@@ -67,8 +67,8 @@ function Groups({ canManage }) {
     const form = event.currentTarget;
     const name = new FormData(form).get("name");
     const ok = editing?.id
-      ? await mutate("patch", `/${editing.id}`, { name }, (groups, group) => groups.map((entry) => entry.id === group.id ? group : entry), "Vehicle group updated.")
-      : await mutate("post", "", { name }, (groups, group) => [...groups, group], "Vehicle group created.");
+      ? await mutate("patch", `/${editing.id}`, { name }, (groups, group) => groups.map((entry) => entry.id === group.id ? { ...entry, ...group } : entry), "Vehicle group updated.")
+      : await mutate("post", "", { name }, (groups, group) => [...groups, { vehicleCount: 0, alertRuleCount: 0, ...group }], "Vehicle group created.");
     if (ok) {
       form.reset();
       setEditing(null);
@@ -114,7 +114,10 @@ function Groups({ canManage }) {
       <ul className="divide-y divide-line">
         {groups?.map((group) => (
           <li key={group.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <span className="min-w-0 break-words font-medium">{group.name}</span>
+            <span className="min-w-0 break-words"><span className="font-medium">{group.name}</span>
+              {Number.isInteger(group.vehicleCount) && <span className="block text-sm text-muted">
+                {formatCount(group.vehicleCount, "vehicle")}{group.alertRuleCount > 0 ? ` · ${formatCount(group.alertRuleCount, "alert rule")}` : ""}
+              </span>}</span>
             {canManage && (
               <div className="flex flex-wrap gap-2">
                 <button className={action} disabled={saving} onClick={() => setEditing(group)}>Edit</button>
@@ -128,7 +131,11 @@ function Groups({ canManage }) {
         <Modal labelId="delete-group-title" busy={saving} onClose={() => setDeleting(null)}>
           <div className="space-y-4 p-5">
             <h3 id="delete-group-title" className="break-words font-semibold">Delete {deleting.name}?</h3>
-            <p className="text-sm text-muted">Its vehicles will become ungrouped.</p>
+            <p className="text-sm text-muted">{Number.isInteger(deleting.vehicleCount)
+              ? `${deleting.vehicleCount === 0 ? "No current vehicles are" : `${formatCount(deleting.vehicleCount, "current vehicle")} will become`} ungrouped.`
+              : "Its vehicles will become ungrouped."}</p>
+            {deleting.alertRuleCount > 0 && <p className="text-sm text-negative">
+              {formatCount(deleting.alertRuleCount, "alert rule")} scoped to this group will also be deleted. Review them in Alerts first if they should be kept.</p>}
             {error && <p role="alert" className="text-negative">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button className={action} disabled={saving} onClick={() => setDeleting(null)}>Cancel</button>

@@ -802,7 +802,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           duration:category===current.category?660:0,partialDistance:false}))}});
     });
   }
-  app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries"}]));
+  app.get("/api/fleet/groups",(_req,res)=>res.json([{id:"1",name:"Deliveries",vehicleCount:3,alertRuleCount:2}]));
   const assignmentReads=[];
   app.get("/api/fleet/drivers/1/assignments",(req,res)=>{
     assignmentReads.push(req.query.before??null);
@@ -5533,6 +5533,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("fleet group actions",has("Deliveries")+" && Boolean("+button("Delete")+")");
         await ev(button("Delete")+".click()");
         await wait("destructive group confirmation",`document.querySelector('dialog[open] [data-variant="danger"]')?.textContent==='Delete Group'`);
+        // AUTODEV-02: the confirmation states both consequences, including the alert rules removed with the group.
+        assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('3 current vehicles will become ungrouped.') && document.querySelector('dialog[open]').innerText.includes('2 alert rules scoped to this group will also be deleted.')"),true);
         await keyPress("Escape",27);
         await wait("group confirmation closed","!document.querySelector('dialog[open]')");
         assert.equal(await ev(has("Deliveries")),true);
