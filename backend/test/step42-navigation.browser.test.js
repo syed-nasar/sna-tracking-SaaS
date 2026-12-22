@@ -187,6 +187,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.get("/api/alerts/incidents/:id/history",(_req,res)=>res.json({rows:history}));
   }
   let rejectAlertDetail=false;
+  // AUTODEV-02: alerts with a vehicle, one inside the fixture trip (10:00 to 10:11 UTC) and one outside any trip.
+  app.get("/api/alerts/history/2",(_req,res)=>res.json({message:"Route Alert",vehicle_id:"1",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T10:05:00Z"}));
+  app.get("/api/alerts/history/3",(_req,res)=>res.json({message:"Parked Alert",vehicle_id:"1",vehicle_name:"Courier Van",severity:"info",occurred_at:"2026-01-01T15:00:00Z"}));
   app.get("/api/alerts/history/1",(_req,res)=>rejectAlertDetail?res.status(503).json({message:"Alert details temporarily unavailable."}):res.json({message:"Fixture Alert",vehicle_name:"Courier Van",severity:"warning",occurred_at:"2026-01-01T00:00:00Z"}));
   app.get("/api/reseller/inventory",(_req,res)=>res.json({items:inventoryDevice ? [
     {id:"10",device_name:"Reseller unverified fixture",lifecycle_status:"available",allocation_ready:false},
@@ -5391,6 +5394,22 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await wait("notification escape closes panel",`!document.querySelector('summary[aria-label="Notifications, 3 unread"]').parentElement.open`);
       if(slug) await wait("authenticated tenant brand",`document.querySelector('aside img[src*="/${slug}/assets/logo"]')?.naturalWidth>0`);
       if (!personal && role==="tenant_admin") {
+        // AUTODEV-02: an alert opens the vehicle route on its PKT day and the trip that covers the alert time.
+        const priorReportMode=customerReportMode;customerReportMode="active";
+        await go("/alerts/events/2");
+        await wait("alert route link",has("Route Alert")+" && Boolean([...document.querySelectorAll('main a')].find(a=>a.textContent==='View Route at Alert Time'))");
+        await ev("[...document.querySelectorAll('main a')].find(a=>a.textContent==='View Route at Alert Time').click()");
+        await wait("route at alert time","location.pathname==='/vehicles' && new URLSearchParams(location.search).get('section')==='playback' && !!document.querySelector('section[aria-label=\"Trip route\"]')");
+        assert.equal(new URL(await ev("location.href")).searchParams.get("at"),"2026-01-01T10:05:00Z");
+        const tripRequest=reportRequests.filter(entry=>entry.type==="trips").at(-1);
+        assert.equal(tripRequest.query.from,"2025-12-31T19:00:00.000Z","the report opens on the alert's PKT day");
+        assert.equal(tripRequest.query.to,"2026-01-01T19:00:00.000Z");
+        await go("/alerts/events/3");
+        await wait("parked alert route link",has("Parked Alert"));
+        await ev("[...document.querySelectorAll('main a')].find(a=>a.textContent==='View Route at Alert Time').click()");
+        await wait("no covering trip notice",has("No verified trip on this page covers"));
+        assert.equal(await ev("!document.querySelector('section[aria-label=\"Trip route\"]')"),true,"no route is opened when no trip covers the alert");
+        customerReportMode=priorReportMode;
         rejectAlertDetail=true;
         await go("/alerts/events/1");
         await wait("alert detail read error",has("Alert details temporarily unavailable."));

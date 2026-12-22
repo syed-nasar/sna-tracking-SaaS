@@ -222,7 +222,11 @@ function AlertDetail({eventId}) {  const [event,setEvent]=useState(null);
     {event?<article className={panel}>
       <h2 className="font-semibold">{event.message}</h2>
       <p className="text-muted">{event.vehicle_id?<Link className="text-accent hover:underline" to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`}>{event.vehicle_name}</Link>:event.vehicle_name} · <StatusBadge domain="alertSeverity" status={event.severity} /> · <time dateTime={event.occurred_at}>{formatTimestamp(event.occurred_at)}</time></p>
-      {event.vehicle_id&&<Link to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`} className="control w-fit">Open Vehicle Workspace</Link>}
+      {event.vehicle_id&&<div className="flex flex-wrap gap-2">
+        <Link to={`/vehicles?vehicle=${encodeURIComponent(event.vehicle_id)}`} className="control w-fit">Open Vehicle Workspace</Link>
+        {/* AUTODEV-02: the route around the alert, on its PKT day, with the covering trip opened when one exists. */}
+        <Link to={`/vehicles?${new URLSearchParams({vehicle:String(event.vehicle_id),section:"playback",at:event.occurred_at})}`} className="control w-fit">View Route at Alert Time</Link>
+      </div>}
     </article>:!current&&<StateNotice loading>Loading alert details</StateNotice>}
   </main></TenantLayout>;
 }

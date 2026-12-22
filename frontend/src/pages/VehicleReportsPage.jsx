@@ -426,14 +426,27 @@ export default function VehicleReportsPage() {
   const key=JSON.stringify([session?.profile?.tenantId,session?.profile?.id,session?.profile?.email]);
   return <TenantLayout title="Reports & Analytics" description="Review trips, stops, mileage, and fleet activity using verified installation history."><ReportWorkspace key={key} business={session?.profile?.customerType==="business"} /><div className="mt-4"><HistorySummaryPanel key={key} /></div></TenantLayout>;
 }
-export function ReportWorkspace({ vehicleId, business = false } = {}) {
+// AUTODEV-02: a deep link may focus one moment (for example an alert). The report then opens on that PKT day and,
+// when a verified trip covers the moment, opens its route. Nothing is opened when no recorded trip covers it.
+function focusInstant(value) {
+  const at = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
+export function ReportWorkspace({ vehicleId, business = false, focusTime = null } = {}) {
   const {session}=useAuth();
+  const focusAt = vehicleId ? focusInstant(focusTime) : null;
+  const focusDay = focusAt == null ? null : applicationDay(new Date(focusAt));
+  const focusPeriod = focusDay ? {start:focusDay,end:focusDay} : null;
+  const focusHandled = useRef(focusAt == null);
+  const focusAtRef = useRef(focusAt);
+  const [focusNotice,setFocusNotice]=useState("");
   const canWrite=["tenant_admin","manager"].includes(session?.profile?.role);
   const [vehicles,setVehicles]=useState(null);
   const [vehicleQuery,setVehicleQuery]=useState("");
-  const [draft,setDraft]=useState(()=>({...period("week"),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest",category:"all"}));
-  const [preset,setPreset]=useState("week");
-  const [filters,setFilters]=useState(() => vehicleId ? {...period("week"),vehicles:[String(vehicleId)],sort:"newest",category:"all"} : null);
+  const [draft,setDraft]=useState(()=>({...(focusPeriod ?? period("week")),vehicles:vehicleId ? [String(vehicleId)] : [],sort:"newest",category:"all"}));
+  const [preset,setPreset]=useState(focusPeriod ? "custom" : "week");
+  const [filters,setFilters]=useState(() => vehicleId ? {...(focusPeriod ?? period("week")),vehicles:[String(vehicleId)],sort:"newest",category:"all"} : null);
   const [classifying,setClassifying]=useState(null);
   const [type,setType]=useState("trips");
   const [page,setPage]=useState(1);
@@ -466,7 +479,16 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
     const params=parameters(filters,type);
     params.set("page",page);
     tenantApi.get(`/reports/${type}`,{params,signal:controller.signal,timeout:45000})
-      .then(r=>{if(!controller.signal.aborted){setResult(r.data);setError("");}})
+      .then(r=>{
+        if(controller.signal.aborted)return;
+        setResult(r.data);setError("");
+        if(focusHandled.current||r.data.type!=="trips")return;
+        focusHandled.current=true;
+        const at=focusAtRef.current;
+        const covering=r.data.rows.find(row=>Date.parse(row.start)<=at&&at<=Date.parse(row.end));
+        if(covering){setSelected(covering);setDetails(null);setDetailError("");return;}
+        setFocusNotice(`No verified trip on this page covers ${fmtTime(new Date(at).toISOString())}. The vehicle may have been stationary, or no trusted GPS history covers that moment${r.data.totalRows>r.data.rows.length?"; check the other pages of this day":""}.`);
+      })
       .catch(e=>{if(!controller.signal.aborted)setError(errorMessage(e));})
       .finally(()=>{if(!controller.signal.aborted)setReportRevision(revision);});
     return ()=>controller.abort();
@@ -480,7 +502,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
       .catch(e=>{if(!controller.signal.aborted)setDetailError(errorMessage(e));});
     return ()=>controller.abort();
   },[selected,filters]);
-  const reset=()=>{setResult(null);setError("");setSelected(null);setDetails(null);setDetailError("");setClassifying(null);};
+  const reset=()=>{setFocusNotice("");setResult(null);setError("");setSelected(null);setDetails(null);setDetailError("");setClassifying(null);};
   const update=(key,value)=>setDraft({...draft,[key]:value});
   const open=trip=>{setSelected(trip);setDetails(null);setDetailError("");if(trip)setClassifying(null);};
   const submit=e=>{
@@ -557,6 +579,7 @@ export function ReportWorkspace({ vehicleId, business = false } = {}) {
         type="button" aria-pressed={type===id} onClick={()=>{if(type!==id){reset();setPage(1);setType(id);}}}>{label}</button>)}
     </nav>
     {error&&<p role="alert" className="text-negative">{error}</p>}
+    {focusNotice&&<StateNotice>{focusNotice}</StateNotice>}
     {!filters&&!error&&<StateNotice>Apply filters to load {TYPES[type].toLowerCase()}.</StateNotice>}
     {filters&&!result&&!error&&<StateNotice loading>Loading report…</StateNotice>}
     {result?.type==="utilization"&&<><h2 className="text-xl font-semibold">Operational utilization</h2>
