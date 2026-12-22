@@ -156,8 +156,17 @@ function build(scope, guards) {
     if (!validId(req.params.id)) return invalid(res);
     try {
       const deleted = await writeTransaction(req, async client => {
-        // AUTODEV-02: the schema deletes group-scoped alert rules with the group. Delete them explicitly first so each
-        // removal is recorded in the alert configuration audit under the same action as any other rule deletion.
+        // D-11 (owner decision, 23 December 2026): an enabled alert rule scoped to the group blocks deletion until it is
+        // reassigned, disabled or deleted. Rules are never removed as a side effect of an active dependency.
+        const { rows: active } = await client.query(
+          "SELECT id,name FROM alert_rules WHERE tenant_id = $1 AND group_id = $2 AND enabled ORDER BY id FOR UPDATE", [tenant(req), req.params.id]);
+        if (active.length) {
+          const error = new Error("Enabled alert rules use this group. Reassign, disable or delete them first.");
+          error.status = 409; error.rules = active.map(rule => ({ id: String(rule.id), name: rule.name }));
+          throw error;
+        }
+        // AUTODEV-02: the schema deletes group-scoped alert rules with the group. Only disabled rules remain here; delete them
+        // explicitly first so each removal is recorded in the alert configuration audit like any other rule deletion.
         const { rows: rules } = await client.query(
           "DELETE FROM alert_rules WHERE tenant_id = $1 AND group_id = $2 AND EXISTS (SELECT 1 FROM vehicle_groups WHERE tenant_id = $1 AND id = $2) RETURNING id",
           [tenant(req), req.params.id]);
@@ -173,6 +182,7 @@ function build(scope, guards) {
       });
       return deleted ? res.status(204).end() : notFound(res);
     } catch (error) {
+      if (error.status === 409 && error.rules) return res.status(409).json({ message: error.message, rules: error.rules });
       return failure(res, error);
     }
   });

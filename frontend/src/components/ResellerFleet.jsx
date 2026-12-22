@@ -14,7 +14,7 @@ function groupDeletionText(group) {
     ? `${group.vehicleCount === 0 ? "No current vehicles are" : `${formatCount(group.vehicleCount, "current vehicle")} will become`} ungrouped.`
     : "Its vehicles become ungrouped.";
   const rules = group.alertRuleCount > 0
-    ? ` ${formatCount(group.alertRuleCount, "alert rule")} scoped to this group will also be deleted; review them with the customer first if they should be kept.` : "";
+    ? ` ${formatCount(group.alertRuleCount, "alert rule")} scoped to this group. Enabled rules block deletion until they are reassigned, disabled or deleted; disabled rules are deleted with the group.` : "";
   return `Delete the group ${group.name}? ${vehicles}${rules} The change is recorded under your name.`;
 }
 

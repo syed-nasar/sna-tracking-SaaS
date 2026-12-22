@@ -2190,7 +2190,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await ev(`document.querySelector('button[aria-label="Delete North and Coastal Routes"]').click()`);
       await wait("reseller group deletion confirmation",`document.querySelector('dialog[open] [data-variant="danger"]')?.textContent==='Delete Group'`);
       assert.equal(await ev("document.querySelector('dialog[open] p').textContent"),
-        "Delete the group North and Coastal Routes? 2 current vehicles will become ungrouped. 1 alert rule scoped to this group will also be deleted; review them with the customer first if they should be kept. The change is recorded under your name.");
+        "Delete the group North and Coastal Routes? 2 current vehicles will become ungrouped. 1 alert rule scoped to this group. Enabled rules block deletion until they are reassigned, disabled or deleted; disabled rules are deleted with the group. The change is recorded under your name.");
       await keyPress("Escape",27);
       await wait("reseller group confirmation closed","!document.querySelector('dialog[open]')");
       assert.equal(batchC.fleet.writes.length,4,"cancelling group deletion writes nothing");
@@ -5698,8 +5698,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("fleet group actions",has("Deliveries")+" && Boolean("+button("Delete")+")");
         await ev(button("Delete")+".click()");
         await wait("destructive group confirmation",`document.querySelector('dialog[open] [data-variant="danger"]')?.textContent==='Delete Group'`);
-        // AUTODEV-02: the confirmation states both consequences, including the alert rules removed with the group.
-        assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('3 current vehicles will become ungrouped.') && document.querySelector('dialog[open]').innerText.includes('2 alert rules scoped to this group will also be deleted.')"),true);
+        // AUTODEV-02 and D-11: the confirmation states both consequences: enabled scoped rules block deletion, disabled ones go with it.
+        assert.equal(await ev("document.querySelector('dialog[open]').innerText.includes('3 current vehicles will become ungrouped.') && document.querySelector('dialog[open]').innerText.includes('2 alert rules scoped to this group. Enabled rules block deletion until they are reassigned, disabled or deleted in Alerts; disabled rules are deleted with the group.')"),true);
         await keyPress("Escape",27);
         await wait("group confirmation closed","!document.querySelector('dialog[open]')");
         assert.equal(await ev(has("Deliveries")),true);

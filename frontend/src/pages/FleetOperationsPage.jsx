@@ -140,7 +140,7 @@ function Groups({ canManage }) {
               ? `${deleting.vehicleCount === 0 ? "No current vehicles are" : `${formatCount(deleting.vehicleCount, "current vehicle")} will become`} ungrouped.`
               : "Its vehicles will become ungrouped."}</p>
             {deleting.alertRuleCount > 0 && <p className="text-sm text-negative">
-              {formatCount(deleting.alertRuleCount, "alert rule")} scoped to this group will also be deleted. Review them in Alerts first if they should be kept.</p>}
+              {formatCount(deleting.alertRuleCount, "alert rule")} scoped to this group. Enabled rules block deletion until they are reassigned, disabled or deleted in Alerts; disabled rules are deleted with the group.</p>}
             {error && <p role="alert" className="text-negative">{error}</p>}
             <div className="flex flex-wrap gap-2">
               <button className={action} disabled={saving} onClick={() => setDeleting(null)}>Cancel</button>

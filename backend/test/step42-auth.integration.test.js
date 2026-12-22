@@ -325,12 +325,18 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal((await request(assignmentUrl+"?status=completed",tenantAuth)).assignments.length,2);
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:null},expected:204});
-      // AUTODEV-02: group counts state deletion consequences; group-scoped alert rules are deleted with the group and audited.
+      // AUTODEV-02: group counts state deletion consequences. D-11: an enabled group-scoped rule blocks deletion; once it is
+      // disabled, deletion removes it with an audit record.
       const scopedRule=await request("/alerts/rules",{...managerAuth,expected:201,body:{name:"Group scoped rule",type:"overspeed",
         severity:"warning",enabled:true,inApp:true,email:false,cooldown:10,threshold:50,groupId:group.id}});
       const counted=(await request("/fleet/groups",viewerAuth)).find(row=>String(row.id)===String(group.id));
       assert.deepEqual([counted.vehicleCount,counted.alertRuleCount],[1,1]);
       await request("/fleet/groups/"+group.id,{...viewerAuth,method:"DELETE",expected:403});
+      const blocked=await request("/fleet/groups/"+group.id,{...managerAuth,method:"DELETE",expected:409});
+      assert.deepEqual(blocked.rules,[{id:String(scopedRule.id),name:"Group scoped rule"}]);
+      assert.equal((await db("SELECT count(*)::int AS n FROM vehicle_groups WHERE id=$1",[group.id])).n,1,"nothing is deleted while a rule depends on the group");
+      await request("/alerts/rules/"+scopedRule.id,{...managerAuth,method:"PUT",body:{name:"Group scoped rule",type:"overspeed",
+        severity:"warning",enabled:false,inApp:true,email:false,cooldown:10,threshold:50,groupId:group.id}});
       await request("/fleet/groups/"+group.id,{...managerAuth,method:"DELETE",expected:204});
       assert.equal((await db("SELECT count(*)::int AS n FROM alert_rules WHERE id=$1",[scopedRule.id])).n,0);
       assert.equal((await db("SELECT count(*)::int AS n FROM alert_config_audit WHERE action='rules_deleted' AND target_id=$1 AND tenant_id=$2 AND actor_id IS NOT NULL",[scopedRule.id,business.id])).n,1);
