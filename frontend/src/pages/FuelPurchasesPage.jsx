@@ -160,6 +160,18 @@ function FuelPurchases({ canWrite }) {
     {result&&<section className={panel} aria-label="Fuel purchase results">
       <h2 className="font-semibold">Purchase Summary</h2>
       {result.totals.map(row=><p key={row.currency}>{row.litres} L purchased · {row.currency} {row.cost} · {formatCount(row.purchases,"record")}</p>)}
+      {/* AUTODEV-02: purchase totals per vehicle for the same filters. Purchases are not fuel consumed. */}
+      {result.byVehicle?.length>1&&<div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Purchases by vehicle">
+        <h3 className="mt-2 font-semibold">Purchases by Vehicle</h3>
+        <p className="text-sm text-muted">Totals of recorded purchases for the selected dates. Purchased fuel is not a measure of fuel consumed.</p>
+        <table className="ds-table w-full whitespace-nowrap">
+          <thead><tr>{["Vehicle","Purchases","Litres purchased","Purchase cost","Last fill date"].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{result.byVehicle.map(row=><tr key={row.vehicleId+":"+row.currency}>
+            <th scope="row">{row.vehicle}</th><td>{row.purchases}</td><td>{row.litres}</td><td>{row.currency} {row.cost}</td><td>{row.lastFilledOn}</td>
+          </tr>)}</tbody>
+        </table>
+        {result.byVehicleLimited&&<p className="text-sm text-caution">Showing the 100 largest vehicle totals. Select a vehicle or narrow the dates to review the rest.</p>}
+      </div>}
       {result.rows.length===0 ? <StateNotice>No fuel purchases found.</StateNotice> :
         <div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Fuel purchase records">
           <table className="ds-table w-full whitespace-nowrap">

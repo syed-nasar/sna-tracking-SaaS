@@ -336,9 +336,15 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal(list.totalRows,2);
       assert.deepEqual(list.totals.map(r=>[r.currency,r.litres,r.cost]),[["PKR","40.125","10000.2500"],["USD","40.125","15.2500"]]);
       assert.equal(list.rows.find(r=>r.id===saved.id).unitPrice,"249.2274");
+      // AUTODEV-02: per-vehicle purchase totals use the same filters, one group per currency, with the last fill date.
+      assert.deepEqual(list.byVehicle.map(r=>[r.vehicleId,r.currency,r.purchases,r.litres,r.cost,r.lastFilledOn]),
+        [[String(customerVehicle.id),"PKR",1,"40.125","10000.2500","2025-01-01"],[String(customerVehicle.id),"USD",1,"40.125","15.2500","2025-01-01"]]);
+      assert.equal(list.byVehicleLimited,false);
       const csv=await request("/fuel/export.csv"+range,viewerAuth);
       assert.match(csv.toString(),/"'=1[+]1"/);
-      assert.equal((await request("/fuel"+range,personalAuth)).totalRows,0);
+      const foreign=await request("/fuel"+range,personalAuth);
+      assert.equal(foreign.totalRows,0);
+      assert.deepEqual(foreign.byVehicle,[],"another tenant sees no vehicle totals");
       await request("/fuel/"+saved.id+"/history",{...personalAuth,expected:404});
       const corrected=await request("/fuel/"+saved.id,{...tenantAuth,method:"PATCH",
         body:{...payload,litres:"41.000",revision:1}});

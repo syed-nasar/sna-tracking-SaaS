@@ -83,7 +83,15 @@ router.get("/",run(async(req,res)=>{
     const {rows}=await db.query(listing,[...params,50,(page-1)*50]);
     const {rows:totals}=await db.query(`SELECT p.currency,count(*)::integer AS purchases,sum(p.litres)::text AS litres,
       sum(p.cost)::text AS cost FROM fuel_purchases p WHERE ${criteria} GROUP BY p.currency ORDER BY p.currency`,params);
-    return {rows,totals,page,limit:50,totalRows:totals.reduce((n,row)=>n+row.purchases,0)};
+    // AUTODEV-02: purchases per vehicle and currency under the same filters. These are purchase totals only; under the
+    // approved FLT-03 rule they are never presented as consumption or efficiency. Bounded to 100 groups.
+    const {rows:byVehicle}=await db.query(`SELECT p.vehicle_id::text AS "vehicleId",v.name AS vehicle,p.currency,
+      count(*)::integer AS purchases,sum(p.litres)::text AS litres,sum(p.cost)::text AS cost,
+      max(p.filled_on)::text AS "lastFilledOn"
+      FROM fuel_purchases p JOIN vehicles v ON (v.id,v.tenant_id)=(p.vehicle_id,p.tenant_id) WHERE ${criteria}
+      GROUP BY p.vehicle_id,v.name,p.currency ORDER BY sum(p.litres) DESC,v.name,p.vehicle_id,p.currency LIMIT 101`,params);
+    return {rows,totals,byVehicle:byVehicle.slice(0,100),byVehicleLimited:byVehicle.length>100,
+      page,limit:50,totalRows:totals.reduce((n,row)=>n+row.purchases,0)};
   });
   res.json(data);
 }));

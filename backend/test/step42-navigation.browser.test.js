@@ -756,7 +756,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     let purchases=[];
     app.get("/api/fuel/vehicles",(_req,res)=>res.json({vehicles:[{id:"1",name:"Courier Van",archived:false}]}));
     app.get("/api/fuel",(_req,res)=>res.json({rows:purchases,page:1,limit:50,totalRows:purchases.length,
-      totals:purchases.map(r=>({currency:r.currency,litres:r.litres,cost:r.cost,purchases:1}))}));
+      totals:purchases.map(r=>({currency:r.currency,litres:r.litres,cost:r.cost,purchases:1})),
+      byVehicle:purchases.length?[{vehicleId:"1",vehicle:"Courier Van",currency:"PKR",purchases:1,litres:purchases[0].litres,cost:purchases[0].cost,lastFilledOn:"2025-01-01"},
+        {vehicleId:"2",vehicle:"Pool Vehicle",currency:"PKR",purchases:2,litres:"12.500",cost:"3100.0000",lastFilledOn:"2024-12-30"}]:[],byVehicleLimited:false}));
     app.post("/api/fuel",(req,res)=>{
       purchases=[{...req.body,id:"1",revision:1,vehicle:"Courier Van",unitPrice:"250.0000"}];
       res.status(201).json({id:"1",revision:1});
@@ -1266,6 +1268,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await fill("Litres purchased","41");
       await ev(button("Save Purchase")+".click()");
       await wait("corrected purchase",has("41 L purchased"));
+      // AUTODEV-02: per-vehicle purchase totals, labelled as purchases and never as consumption.
+      await wait("purchases by vehicle","!!document.querySelector('[aria-label=\"Purchases by vehicle\"] table') && "+has("Purchased fuel is not a measure of fuel consumed."));
+      assert.deepEqual(await ev("[...document.querySelectorAll('[aria-label=\"Purchases by vehicle\"] tbody th')].map(th=>th.textContent)"),["Courier Van","Pool Vehicle"]);
       await ev(button("History")+".click()");
       await wait("correction history",has("40.000 L"));
       for(const [theme,width,height] of [["light",1440,900],["dark",390,844],["light",768,1024]]) {
