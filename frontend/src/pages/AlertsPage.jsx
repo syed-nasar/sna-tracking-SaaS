@@ -11,6 +11,7 @@ import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import { INCIDENT_TYPES, RESOLUTIONS, incidentState } from "../components/alert-incidents";
 import DateInput from "../components/DateInput";
+import { useConfirm } from "../components/use-confirm";
 
 const labels = { entry:"Geofence entry", exit:"Geofence exit", overspeed:"Overspeed", offline:"Offline",
   online:"Reconnected", ignition_on:"Ignition on", ignition_off:"Ignition off", low_battery:"Low battery",
@@ -26,6 +27,7 @@ function Field({title,children}) {
 }
 function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/alerts"}) {
   const [draft,setDraft] = useState(null);
+  const [ask,confirmation] = useConfirm();
   const [query,setQuery] = useState("");
   const [status,setStatus] = useState("");
   if(tab==="preferences") return <section className={panel}>
@@ -58,7 +60,7 @@ function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/ale
         {items.map(row=><li key={row.id} className="flex flex-wrap items-center gap-2 py-2">
           <span className="grow"><strong>{row.name}</strong> <span className="text-sm text-muted"><StatusBadge domain="rule" status={row.enabled?"enabled":"disabled"} /> {labels[row.type]}</span></span>
           {canWrite&&<><button className="control" type="button" disabled={busy} onClick={()=>setDraft({...row,inApp:row.in_app,vehicleId:row.vehicle_id,groupId:row.group_id})}>Edit</button>
-            <Button variant="danger" disabled={busy} onClick={()=>{if(window.confirm(`Delete ${row.name}?`))void run(
+            <Button variant="danger" disabled={busy} onClick={async()=>{if(await ask({title:"Delete Alert Rule",confirmLabel:"Delete Rule",destructive:true,description:`Delete ${row.name}?`}))void run(
               ()=>client.delete(`${base}/${tab}/${row.id}`),"Alert rule deleted.",async()=>{setDraft(null);await reload();});}}>Delete</Button></>}
         </li>)}
       </ul>
@@ -79,6 +81,7 @@ function Settings({data,reload,canWrite,tab,run,busy,client=tenantApi,base="/ale
       <div className="flex gap-2"><Button variant="primary" type="submit">Save</Button><button className="control" type="button" onClick={()=>setDraft(null)}>Cancel</button></div>
       </fieldset>
     </form>}
+    {confirmation}
   </div>;
 }
 

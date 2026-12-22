@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Button, StateNotice } from "./WorkspaceUi";
 import { formatTimestamp } from "./design-system-format";
+import { useConfirm } from "./use-confirm";
 
 // PO Decision 4 / WC-D05: a Reseller or SNA Platform administrator installs, replaces or removes the GPS tracker of an assigned customer's vehicle.
 // Only verified trackers already allocated to that customer are offered; every change keeps full history.
 export default function OperatorVehicleGps({ client, base, vehicleId }) {
+  const [ask, confirmation] = useConfirm();
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState(null);
   const [choice, setChoice] = useState("");
@@ -50,14 +52,16 @@ export default function OperatorVehicleGps({ client, base, vehicleId }) {
             {available.map(row => <option key={row.traccarDeviceId} value={row.traccarDeviceId}>{row.name} ({row.identifier})</option>)}
           </select></label>
         <Button type="submit" variant="primary" disabled={busy || !choice}>{installed ? "Replace Tracker" : "Install Tracker"}</Button>
-        {installed && <Button variant="danger" disabled={busy} onClick={() => {
-          if (window.confirm("Remove the tracker from this vehicle? It returns to the customer's allocated stock.")) void change(null, "Tracker removed.");
+        {installed && <Button variant="danger" disabled={busy} onClick={async () => {
+          if (await ask({ title: "Remove Tracker", confirmLabel: "Remove Tracker", destructive: true,
+            description: "Remove the tracker from this vehicle? It returns to the customer's allocated stock." })) void change(null, "Tracker removed.");
         }}>Remove Tracker</Button>}
       </form>
-      {elsewhere.length > 0 && <form className="ds-field-row" aria-label="Transfer tracker" onSubmit={event => {
+      {elsewhere.length > 0 && <form className="ds-field-row" aria-label="Transfer tracker" onSubmit={async event => {
         event.preventDefault();
         const row = elsewhere.find(item => item.vehicleId === transfer);
-        if (row && window.confirm(`Move tracker ${row.identifier} from ${row.vehicleName} to this vehicle? ${row.vehicleName} will no longer be tracked.`)) {
+        if (row && await ask({ title: "Transfer Tracker", confirmLabel: "Transfer Tracker", destructive: true,
+          description: `Move tracker ${row.identifier} from ${row.vehicleName} to this vehicle? ${row.vehicleName} will no longer be tracked.` })) {
           void change(row.traccarDeviceId, "Tracker transferred.", row.vehicleId);
         }
       }}>
@@ -69,5 +73,6 @@ export default function OperatorVehicleGps({ client, base, vehicleId }) {
         <Button type="submit" disabled={busy || !transfer}>Transfer Tracker</Button>
       </form>}
     </>}
+    {confirmation}
   </section>;
 }

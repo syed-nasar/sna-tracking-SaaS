@@ -1,4 +1,5 @@
 import { lazy,Suspense,useEffect,useId,useRef,useState } from "react";
+import { useConfirm } from "../components/use-confirm";
 import { Activity, Cpu, FolderOpen, Globe, Palette, ShieldCheck, Users } from "lucide-react";
 import { Link,useLocation,useParams,useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
@@ -373,8 +374,11 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const history=useResource(client,historyDevice?`${base}/inventory/${historyDevice.id}/history?offset=${historyOffset}`:null,version);
   const operation = useRef(false);
   const [lifecycleError,setLifecycleError]=useState("");
+  const [ask,confirmation]=useConfirm();
   const operate=async(work,confirm,success,onError=setError)=>{
-    if(operation.current||(confirm&&!window.confirm(confirm)))return false;
+    if(operation.current)return false;
+    // UI-IMP-09a: the themed confirmation; another action may have started while it was open.
+    if(confirm&&(!(await ask({title:"Confirm Action",description:confirm}))||operation.current))return false;
     operation.current=true;
     setBusy(true);setError("");setNotice("");
     try {const result=await work();if(result?.invitation)setManual({path:pathname,invitation:result.invitation});setNotice(success??"");setVersion(n=>n+1);return true;}
@@ -621,6 +625,7 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
           {history.data.pagination&&<Paging pagination={history.data.pagination} change={setHistoryOffset}/>}</>}
       </div>
     </Modal>}
+    {confirmation}
   </main>;
   if(platform)return content;
   return <AppShell reseller title="Reseller Workspace" workspaceLabel="Reseller"

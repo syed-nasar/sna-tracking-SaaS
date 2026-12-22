@@ -2219,14 +2219,14 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       assert.match(batchC.gpsChanges[0].auth??"",/^Bearer /);
       // Transfer a tracker from another vehicle of the same customer, after an explicit confirmation.
       await wait("transfer offered",has("Transfer from another vehicle")+" && "+button("Transfer Tracker")+"?.disabled===true");
-      await ev("window.__gpsConfirm=[];window.__originalConfirm=window.confirm;window.confirm=message=>{window.__gpsConfirm.push(message);return true;}");
       await ev(`(()=>{const s=document.querySelector('form[aria-label="Transfer tracker"] select');s.value="2";s.dispatchEvent(new Event("change",{bubbles:true}));})()`);
       await wait("transfer enabled",button("Transfer Tracker")+"?.disabled===false");
       await ev(button("Transfer Tracker")+".click()");
-      await wait("tracker transferred",has("Tracker transferred.")+" && "+has("Installed: Spare Truck GPS"));
-      const transferConfirm=await ev("window.__gpsConfirm");
-      assert.equal(transferConfirm.length,1); assert.match(transferConfirm[0],/Spare Truck will no longer be tracked/);
-      await ev("window.confirm=window.__originalConfirm;delete window.__originalConfirm;delete window.__gpsConfirm");
+      // UI-IMP-09a: the transfer asks in the themed confirmation dialog, which names the vehicle that loses tracking.
+      await wait("transfer confirmation",`[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes('Spare Truck will no longer be tracked'))`);
+      assert.equal(batchC.gpsChanges.length,1,"nothing is transferred before confirmation");
+      await ev(`[...[...document.querySelectorAll('dialog[open]')].at(-1).querySelectorAll('button')].find(b=>b.textContent.trim()==='Transfer Tracker').click()`);
+      await wait("tracker transferred",has("Tracker transferred.")+" && "+has("Installed: Spare Truck GPS")+" && !document.querySelector('dialog[open]')");
       assert.deepEqual(batchC.gpsChanges[1].body,{traccarDeviceId:"502",expectedDeviceId:"501",fromVehicleId:"2"});
       for (const [width,height,theme] of [[1440,900,"light"],[390,844,"dark"]]) {
         await viewport(width,height); await setTheme(theme); await wait("reseller vehicle fits "+width,fits(width));
@@ -4145,17 +4145,21 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
           await ev(button("Save Geofence")+".click()");
           await wait(type+" "+editorTheme+" circle edit saved","!document.querySelector('.geofence-editor')");
-          await ev("window.__geofenceConfirmMessages=[];window.__originalConfirm=window.confirm;window.confirm=message=>{window.__geofenceConfirmMessages.push(message);return true;}");
+          const confirmIn=async(text,action)=>{
+            await wait(`${type} ${editorTheme} confirmation: ${text}`,`[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes(${JSON.stringify(text)}))`);
+            await ev(`[...[...document.querySelectorAll('dialog[open]')].at(-1).querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(action)}).click()`);
+          };
           await ev(`(()=>{const row=${circleRow};row.querySelector('button[aria-label^="Delete"]').click();})()`);
-          await wait(type+" "+editorTheme+" circle deletion",`![...document.querySelectorAll('.geofence-list-item')].some(item=>item.innerText.includes(${JSON.stringify(circleName)}))`);
-          assert.equal(await ev("window.__geofenceConfirmMessages.length"),1,`${type} ${editorTheme} deletion requests confirmation`);
+          // UI-IMP-09a: deletion asks in the themed confirmation dialog first.
+          await confirmIn(`Delete ${circleName}?`,"Delete Geofence");
+          await wait(type+" "+editorTheme+" circle deletion",`![...document.querySelectorAll('.geofence-list-item')].some(item=>item.innerText.includes(${JSON.stringify(circleName)})) && !document.querySelector('dialog[open]')`);
           await ev(button("Create Geofence")+".click()");
           await ev(`(()=>{const input=document.querySelector('.geofence-editor input[required]');
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Discard this draft');
             input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
           await ev(button("Cancel")+".click()");
+          await confirmIn("Discard unsaved geofence changes?","Discard Changes");
           await wait(type+" "+editorTheme+" unsaved draft cancellation","!document.querySelector('.geofence-editor')");
-          assert.match(await ev("window.__geofenceConfirmMessages.at(-1)"),/Discard unsaved geofence changes/);
 
           await ev(button("Create Geofence")+".click()");
           await wait(type+" "+editorTheme+" polygon editor","!!document.querySelector('.geofence-editor')");
@@ -4228,7 +4232,6 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
           await ev(button("Save Geofence")+".click()");
           await wait(type+" "+editorTheme+" polygon saved",has(polygonName)+" && !document.querySelector('.geofence-editor')");
           await screenshot(`${type}-${editorTheme}-polygon-saved-1366x641`);
-          await ev("window.confirm=window.__originalConfirm;delete window.__originalConfirm;delete window.__geofenceConfirmMessages");
         }
 
         for(const role of ["tenant_admin","manager","viewer"]){
@@ -5244,8 +5247,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
             assert.equal(resellerAssets.has(kind),true);
             const remove=`[...${row}.querySelectorAll('button')].find(button=>button.textContent==='Remove')`;
             await wait("remove brand asset control","!!"+remove);
-            await ev("window.confirm=()=>true");
             await hit(remove);
+            // UI-IMP-09a: removal asks in the themed confirmation dialog.
+            await wait("brand removal confirmation",`[...document.querySelectorAll('dialog[open]')].some(d=>d.innerText.includes('Remove this image?'))`);
+            await ev(`[...[...document.querySelectorAll('dialog[open]')].at(-1).querySelectorAll('button')].find(b=>b.textContent.trim()==='Confirm').click()`);
             await wait("brand removal feedback",has("Brand asset removed successfully."));
             assert.equal(resellerAssets.has(kind),false);
             assert.equal(fileChoosers.length,afterSelection,kind+" filename, Upload and Remove");

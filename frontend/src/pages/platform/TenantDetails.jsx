@@ -20,6 +20,7 @@ import {
 
 import { platformApi } from "../../services/api";
 import VehicleImport from "../../components/VehicleImport";
+import { useConfirm } from "../../components/use-confirm";
 
 const inputClass =
   "field-control";
@@ -61,6 +62,7 @@ function profileFields(item) {
 
 function CustomerDetails({ id, origin }) {
   const [tenant, setTenant] = useState(null);
+  const [ask, confirmation] = useConfirm();
   const lifecycleRequest = useRef(null);
   const detailRequest = useRef(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -240,13 +242,15 @@ function CustomerDetails({ id, origin }) {
   const handleReissueInvitation = async () => {
     if (reissuing || saving || updatingStatus) return;
 
-    const confirmed = window.confirm(
-      "Reissue the initial administrator invitation? " +
+    const confirmed = await ask({
+      title: "Reissue Invitation",
+      confirmLabel: "Reissue Invitation",
+      description: "Reissue the initial administrator invitation? " +
         "All previous unused invitations for this " +
-        "administrator will be invalidated."
-    );
+        "administrator will be invalidated.",
+    });
 
-    if (!confirmed) return;
+    if (!confirmed || reissuing || saving || updatingStatus) return;
 
     setReissuing(true);
     setReissuedInvitation(null);
@@ -687,6 +691,7 @@ function CustomerDetails({ id, origin }) {
           </>
         )}
       </div>
+      {confirmation}
     </main>
   );
 }

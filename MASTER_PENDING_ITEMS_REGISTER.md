@@ -467,3 +467,13 @@ Local commits on `main`, not pushed. **No row changed status in AUTODEV-03.** Th
 | 2 | 011332a | Workspace search opens the driver, group, user or geofence record itself; Reseller driver and group parity; fuel 100-group notice; operator vehicle-position map layer browser check; deterministic regression tests for batch 1 | FLT-02 and FLT-03 evidence appended; statuses unchanged |
 
 Partially implemented items reassessed in AUTODEV-03 (33): none has a decision-independent completion path in the current code. Most await recovered acceptance criteria or owner input (UI-IMP-*, UX02–UX19, the Finance item, AUTH-R12, IMG-CATALOG-01). The rest need hardware, a provider or a later step (UX10, AUTH-V02-12, FLT-20, FLT-22, GPS-TRACE-01, VEH-IMMOB-01, AWS-DEP-14, Step 33.9.8), or an owner decision (FLT-01, FLT-03, FLT-06, FLT-13). The Missing item, FLT-12, still needs a language and translation-ownership decision.
+
+## Step 43.6 implementation log
+
+Under the owner's Step 43.6 execution authorization (22 December 2026). Baseline: `Development-Workspace/STEP_43_6_EXECUTION_BASELINE.md`. Local commits on `main`, not pushed. **No row changed status.** The counts in the status table are unchanged (171 rows; the eight unfinished categories total 89).
+
+| Batch | Commit | Change | Register effect |
+|---|---|---|---|
+| 1 | 72152a6 | The GPS provisioning integration suite could not start: it applied migrations 021 to 040 before 017. It now replays the production upgrade order. `backend/test/run-disposable-integration.ps1` runs all four PostgreSQL suites on fresh clusters (step42 16/16, step43 21/21, wc09 5/5, gps 7/7) | Verification only; no row |
+| 2 | 125ec6a | Workspace search: tenant GPS and SIM results open the device's card on `/devices`; reseller GPS and SIM results open GPS Inventory and SIM Cards filtered by the tracker identifier (new `lookup` field, no new disclosure). HTTP isolation and Chrome SNA_BATCH_C coverage | FLT-11 evidence (this log); status unchanged |
+| 3 | The commit that adds this log | UI-IMP-09a: the 8 native `window.confirm` dialogs (geofences ×3, operator tracker remove and transfer, alert rule delete, invitation reissue, the reseller workspace's shared action helper) now use the themed `ConfirmDialog` through `useConfirm`. Browser scenarios confirm through the dialog and assert nothing happens before confirmation. Full Chrome regression 25/25 on the first run | UI-IMP-09 evidence (this log); status unchanged (original repro and criteria still unrecovered) |

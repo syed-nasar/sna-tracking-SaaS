@@ -8,6 +8,7 @@ import { Pagination } from "./EnterpriseUi";
 import { formatCount } from "./design-system-format";
 import { geometryProblem, isCoordinate } from "../pages/geofence-geometry";
 import { tenantApi } from "../services/api";
+import { useConfirm } from "./use-confirm";
 import "./geofence-workspace.css";
 
 const DEFAULT_CENTER = [24.8607, 67.0011];
@@ -189,6 +190,7 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
   const [draft, setDraft] = useState(() => ({ ...initial, vehicles: initial.vehicles.map(String) }));
   const [completed, setCompleted] = useState(initial.geometry.type === "circle" || Boolean(initial.id));
   const [undoStack, setUndoStack] = useState([]);
+  const [ask, confirmation] = useConfirm();
   const problem = geometryProblem(draft.geometry);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const ready = Boolean(draft.name.trim()) && draft.description.length <= 500 && !problem &&
@@ -208,22 +210,24 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
     setCompleted(previous.completed);
   }
 
-  function changeShape(type) {
+  async function changeShape(type) {
     if (type === draft.geometry.type) return;
     const hasSavedGeometry = Boolean(initial.id);
-    if (hasSavedGeometry && !window.confirm("Switching shapes replaces the current draft geometry. Continue?")) return;
+    if (hasSavedGeometry && !(await ask({ title: "Switch Geofence Shape", confirmLabel: "Switch Shape",
+      description: "Switching shapes replaces the current draft geometry. Continue?" }))) return;
     const geometry = type === "circle" ? blankFence().geometry : { type: "polygon", vertices: [] };
     setUndoStack([]);
     setCompleted(type === "circle");
     setDraft(value => ({ ...value, geometry }));
   }
 
-  function cancel() {
-    if (dirty && !window.confirm("Discard unsaved geofence changes?")) return;
+  async function cancel() {
+    if (dirty && !(await ask({ title: "Discard Changes", confirmLabel: "Discard Changes", destructive: true,
+      description: "Discard unsaved geofence changes?" }))) return;
     onCancel();
   }
 
-  return <form className="geofence-editor ds-panel" aria-label={initial.id ? "Edit geofence" : "Create geofence"}
+  return <><form className="geofence-editor ds-panel" aria-label={initial.id ? "Edit geofence" : "Create geofence"}
     onSubmit={event => { event.preventDefault(); if (ready) void onSave(draft); }}>
     <div className="geofence-editor-heading">
       <div><p className="text-xs font-semibold uppercase tracking-wide text-accent">{initial.id ? "Geofence settings" : "New geofence"}</p>
@@ -243,7 +247,7 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.enabled}
           onChange={event => setDraft(value => ({ ...value, enabled: event.target.checked }))} />Enable geofence alerts</label>
         <label className="ds-field">Shape
-          <select className={fieldClass} value={draft.geometry.type} onChange={event => changeShape(event.target.value)}>
+          <select className={fieldClass} value={draft.geometry.type} onChange={event => void changeShape(event.target.value)}>
             <option value="circle">Circle</option><option value="polygon">Polygon</option>
           </select>
         </label>
@@ -267,10 +271,10 @@ function GeofenceEditor({ initial, data, onCancel, onSave }) {
       <Button type="submit" variant="primary" disabled={!ready}>
         <Check size={15} aria-hidden="true" />Save Geofence
       </Button>
-      <Button type="button" onClick={cancel}>Cancel</Button>
+      <Button type="button" onClick={() => void cancel()}>Cancel</Button>
       {dirty && <span className="text-sm text-caution" role="status">Unsaved changes</span>}
     </div>
-  </form>;
+  </form>{confirmation}</>;
 }
 
 function FenceMapLayer({ fence, selected }) {
@@ -297,6 +301,7 @@ function assignmentNames(fence, vehicles) {
 }
 
 export default function GeofenceWorkspace({ data, reload, run, canWrite, client = tenantApi, base = "/alerts", initialSelectedId }) {
+  const [ask, confirmation] = useConfirm();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   // AUTODEV-03: a requested geofence (from search) starts selected, on its own list page, and visible even if disabled.
@@ -353,7 +358,7 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite, client 
   }
 
   async function deleteFence(fence) {
-    if (!window.confirm(`Delete ${fence.name}?`)) return;
+    if (!(await ask({ title: "Delete Geofence", confirmLabel: "Delete Geofence", destructive: true, description: `Delete ${fence.name}?` }))) return;
     await run(async () => {
       await client.delete(`${base}/geofences/${fence.id}`);
     },"Geofence deleted.",async()=>{
@@ -452,5 +457,6 @@ export default function GeofenceWorkspace({ data, reload, run, canWrite, client 
     </section>
     {draft && <GeofenceEditor key={draft.id ?? "new"} initial={draft}
       data={data} onCancel={() => setDraft(null)} onSave={saveFence} />}
+    {confirmation}
   </div>;
 }
