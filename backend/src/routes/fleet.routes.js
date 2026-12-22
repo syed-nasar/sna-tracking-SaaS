@@ -180,7 +180,12 @@ function build(scope, guards) {
   router.get("/drivers", async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT ${driverFields} FROM drivers WHERE tenant_id = $1 ORDER BY lower(full_name), id`,
+        // AUTODEV-02: each driver's current assignment (at most one open assignment per vehicle; a driver may hold several).
+        `SELECT ${driverFields},
+           COALESCE((SELECT json_agg(json_build_object('vehicleId', v.id::text, 'vehicleName', v.name) ORDER BY lower(v.name), v.id)
+             FROM driver_assignments a JOIN vehicles v ON (v.id, v.tenant_id) = (a.vehicle_id, a.tenant_id)
+             WHERE a.tenant_id = drivers.tenant_id AND a.driver_id = drivers.id AND a.ended_at IS NULL), '[]'::json) AS "currentVehicles"
+         FROM drivers WHERE tenant_id = $1 ORDER BY lower(full_name), id`,
         [tenant(req)]
       );
       return res.json(rows);

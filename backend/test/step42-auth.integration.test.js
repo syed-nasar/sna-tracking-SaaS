@@ -288,6 +288,9 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const fleetVehicle="/fleet/vehicles/"+customerVehicle.id;
       await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:group.id},expected:204});
       await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
+      // AUTODEV-02: the driver list shows each driver's current vehicle assignment.
+      assert.deepEqual((await request("/fleet/drivers",viewerAuth)).find(row=>String(row.id)===String(driver.id)).currentVehicles,
+        [{vehicleId:String(customerVehicle.id),vehicleName:(await db("SELECT name FROM vehicles WHERE id=$1",[customerVehicle.id])).name}]);
       const currentAssignments=await request("/fleet/drivers/"+driver.id+"/assignments?status=current",managerAuth);
       assert.equal(currentAssignments.assignments.length,1);
       assert.equal(currentAssignments.assignments[0].endedAt,null);
@@ -313,6 +316,7 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       await request("/fleet/drivers/"+driver.id+"/reactivate",{...personalAuth,method:"PATCH",expected:403});
       await request("/fleet/drivers/abc/reactivate",{...managerAuth,method:"PATCH",expected:400});
       await request("/fleet/drivers/999999999/reactivate",{...managerAuth,method:"PATCH",expected:404});
+      assert.deepEqual((await request("/fleet/drivers",viewerAuth)).find(row=>String(row.id)===String(driver.id)).currentVehicles,[],"deactivation ends the listed assignment");
       const reactivated=await request("/fleet/drivers/"+driver.id+"/reactivate",{...managerAuth,method:"PATCH"});
       assert.equal(reactivated.isActive,true);
       assert.equal(reactivated.fullName,"Updated driver");

@@ -261,10 +261,13 @@ function Drivers({ canManage }) {
   const [status, setStatus] = useState("");
   const visibleDrivers = items?.filter((driver) =>
     (!status || driver.isActive === (status === "active")) &&
-    [driver.fullName, driver.licenseNumber].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
+    [driver.fullName, driver.licenseNumber, driver.phone, ...(driver.currentVehicles ?? []).map((vehicle) => vehicle.vehicleName)]
+      .some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
   ).sort((a, b) => a.fullName.localeCompare(b.fullName));
   const historyDriver = items?.find((driver) => driver.id === historyId);
-  const replaceDriver = (drivers, driver) => drivers.map((entry) => entry.id === driver.id ? driver : entry);
+  // Writes return the driver row only; keep its listed assignments unless deactivation ended them.
+  const replaceDriver = (drivers, driver) => drivers.map((entry) => entry.id === driver.id
+    ? { ...driver, currentVehicles: driver.isActive ? entry.currentVehicles ?? [] : [] } : entry);
 
   async function save(event) {
     event.preventDefault();
@@ -326,6 +329,8 @@ function Drivers({ canManage }) {
               <span className="min-w-0 break-words font-medium">{driver.fullName}</span>
               <StatusBadge domain="lifecycle" status={driver.isActive ? "active" : "inactive"} />
             </div>
+            <p className="break-words text-sm text-muted">{driver.currentVehicles?.length
+              ? `Assigned to ${driver.currentVehicles.map((vehicle) => vehicle.vehicleName).join(", ")}` : "No current vehicle assignment"}</p>
             {driver.phone && <p className="break-words text-sm text-muted">Phone {driver.phone}</p>}
             {driver.licenseNumber && <p className="break-words text-sm text-muted">License {driver.licenseNumber}</p>}
             <div className="flex flex-wrap gap-2">

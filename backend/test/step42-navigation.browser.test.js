@@ -822,7 +822,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       nextCursor:older?null:"opaque-fixture-cursor"});
   });
   // AUTODEV-02: an inactive driver appears only when the reactivation check asks for it, so other captures are unchanged.
-  app.get("/api/fleet/drivers",(_req,res)=>res.json([{id:"1",fullName:"Fixture Driver",isActive:true},
+  app.get("/api/fleet/drivers",(_req,res)=>res.json([{id:"1",fullName:"Fixture Driver",isActive:true,currentVehicles:[{vehicleId:"1",vehicleName:"Courier Van"}]},
     ...(globalThis.formerDriverFixture?[{id:"3",fullName:"Former Driver",isActive:false}]:[])]));
   app.patch("/api/fleet/drivers/3/reactivate",(_req,res)=>res.json({id:"3",fullName:"Former Driver",isActive:true}));
   app.post("/api/fleet/groups",(req,res)=>res.status(201).json({id:"2",name:req.body.name}));
@@ -5539,6 +5539,8 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("group confirmation closed","!document.querySelector('dialog[open]')");
         assert.equal(await ev(has("Deliveries")),true);
         await wait("driver action ready",has("Fixture Driver")+" && Boolean("+button("Deactivate")+")");
+        // AUTODEV-02: each driver card names the current vehicle assignment.
+        assert.equal(await ev(has("Assigned to Courier Van")),true);
         await keyPress("Tab",9);
         await ev(button("Deactivate")+".focus()");
         assert.equal(await ev(`getComputedStyle(document.activeElement).outlineStyle !== 'none'`),true);
@@ -5553,6 +5555,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await wait("inactive driver filter hides active driver", "!"+has("Fixture Driver"));
         // AUTODEV-02: an inactive driver offers Reactivate (not Deactivate); reactivation explains that assignments stay ended.
         await wait("inactive driver offers reactivation",has("Former Driver")+" && Boolean("+button("Reactivate")+") && !"+button("Deactivate"));
+        assert.equal(await ev(has("No current vehicle assignment")),true);
         await ev(button("Reactivate")+".click()");
         await wait("driver reactivated",has("Former Driver reactivated. Earlier vehicle assignments stay ended"));
         await wait("reactivated driver leaves the inactive filter","!"+has("Former Driver")+" || !"+button("Reactivate"));
