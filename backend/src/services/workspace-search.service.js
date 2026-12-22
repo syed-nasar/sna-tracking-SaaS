@@ -8,9 +8,11 @@ const masked = column => `CASE WHEN ${column} IS NULL THEN NULL ELSE '鈥⑩�⑩�⑩
 const match = fields => `(${fields.map(field => `strpos(lower(${field}), $1) > 0`).join(" OR ")})`;
 const exact = fields => `(${fields.map(field => `lower(${field}) = $1`).join(" OR ")})`;
 // kind, FROM/JOIN clause, scope condition ($2 is always the scope id), title, detail, searchable fields and an
-// optional parent id that the client needs to build a link (for example the customer of a subscription).
-const category = ([kind, from, scope, title, detail, fields, parent = "NULL"]) => `(SELECT '${kind}' AS kind, x.id::text AS id,
-  ${title} AS title, ${detail} AS detail, ${parent}::text AS parent, CASE WHEN ${exact(fields)} THEN 0 ELSE 1 END AS rank
+// optional parent id that the client needs to build a link (for example the customer of a subscription), and an
+// optional lookup: a value that the destination list page's own filter matches (Step 43.6: GPS and SIM results). A
+// lookup is drawn only from a value the same result already shows or the destination page already lists.
+const category = ([kind, from, scope, title, detail, fields, parent = "NULL", lookup = "NULL"]) => `(SELECT '${kind}' AS kind, x.id::text AS id,
+  ${title} AS title, ${detail} AS detail, ${parent}::text AS parent, ${lookup}::text AS lookup, CASE WHEN ${exact(fields)} THEN 0 ELSE 1 END AS rank
   FROM ${from} WHERE ${scope} AND ${match(fields)}
   ORDER BY rank, lower(${title}), x.id LIMIT 5)`;
 
@@ -34,7 +36,7 @@ const TENANT = {
     "concat_ws(' 路 ', x.email, CASE WHEN x.is_active THEN NULL ELSE 'Inactive' END)", ["x.full_name", "x.email"]],
   sim: ["sim", `sim_cards x JOIN sim_device_assignments a ON a.sim_id = x.id AND a.ended_at IS NULL
     JOIN gps_devices d ON d.id = a.device_id`, "d.tenant_id = $2", "COALESCE(x.customer_label, x.label, 'SIM card')",
-    masked("x.iccid"), ["x.label", "x.customer_label"]],
+    masked("x.iccid"), ["x.label", "x.customer_label"], "d.id"],
 };
 
 const RESELLER = {
@@ -50,11 +52,14 @@ const RESELLER = {
     ["d.device_name", "btrim(d.unique_identifier)", "v.name"], "t.id"],
   gps: ["gps", "gps_devices x LEFT JOIN tenants t ON t.id = x.tenant_id",
     "(x.reseller_id = $2 OR t.reseller_id = $2)", "COALESCE(x.device_name, 'GPS Device ' || x.id)",
-    "concat_ws(' 路 ', x.unique_identifier, t.name)", ["x.device_name", "btrim(x.unique_identifier)"]],
+    "concat_ws(' 路 ', x.unique_identifier, t.name)", ["x.device_name", "btrim(x.unique_identifier)"],
+    // Opens GPS Inventory filtered by the identifier. Migration 016's trigger keeps a customer's device on the
+    // customer's reseller, so every device in this scope is listed there.
+    "NULL", "btrim(x.unique_identifier)"],
   sim: ["sim", `sim_cards x JOIN sim_device_assignments a ON a.sim_id = x.id AND a.ended_at IS NULL
     JOIN gps_devices d ON d.id = a.device_id LEFT JOIN tenants t ON t.id = d.tenant_id`,
     "(d.reseller_id = $2 OR t.reseller_id = $2)", "COALESCE(x.label, x.customer_label, 'SIM card')",
-    `concat_ws(' 路 ', ${masked("x.iccid")}, t.name)`, ["x.label", "x.customer_label"]],
+    `concat_ws(' 路 ', ${masked("x.iccid")}, t.name)`, ["x.label", "x.customer_label"], "NULL", "btrim(d.unique_identifier)"],
 };
 
 // Which categories a tenant user may search, matching the pages' own server-side checks.
@@ -72,7 +77,7 @@ const statements = new Map();
 function statementFor(projections, kinds) {
   const key = `${projections === TENANT ? "tenant" : "reseller"}:${kinds.join(",")}`;
   if (!statements.has(key)) {
-    statements.set(key, `SELECT kind, id, title, detail, parent FROM (${kinds.map(kind => category(projections[kind])).join(" UNION ALL ")}) matches
+    statements.set(key, `SELECT kind, id, title, detail, parent, lookup FROM (${kinds.map(kind => category(projections[kind])).join(" UNION ALL ")}) matches
       ORDER BY kind, rank, lower(title), id::bigint`);
   }
   return statements.get(key);

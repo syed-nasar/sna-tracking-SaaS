@@ -6,6 +6,7 @@ import TenantLayout from "../components/TenantLayout";
 import { useAuth } from "../context/auth-context";
 import { tenantApi } from "../services/api";
 import SimConnectivityPanel from "../components/SimConnectivityPanel";
+import { requestedRecordClass, useRequestedRecord } from "../components/use-requested-record";
 
 export default function CustomerDevicesPage() {
   const { session } = useAuth();
@@ -21,6 +22,8 @@ export default function CustomerDevicesPage() {
   const [error, setError] = useState("");
   const [connectivity, setConnectivity] = useState(null);
   const [connectivityError, setConnectivityError] = useState(false);
+  // Step 43.6: workspace search opens /devices?device=<id> on that device's card.
+  const target = useRequestedRecord("device", devices, "gps-device");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,11 +52,14 @@ export default function CustomerDevicesPage() {
         {error && <StateNotice error onRetry={busy ? undefined : refresh}>{error}</StateNotice>}
         {!devices && !error && <StateNotice loading>Loading GPS devices…</StateNotice>}
         {!error && devices?.length === 0 && <StateNotice>There are no GPS devices allocated to this account.</StateNotice>}
+        {target.missing && devices?.length > 0 && <p role="status" className="text-sm text-muted">The requested GPS device is no longer allocated to this account.</p>}
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {devices?.map((device) => {
             const sim = connectivity?.get(device.id);
+            const requested = String(device.id) === target.requested;
             return (
-            <li className="min-w-0 space-y-3 rounded-xl border border-line bg-panel p-5" key={device.id}>
+            <li className={"min-w-0 space-y-3 rounded-xl border border-line bg-panel p-5" + requestedRecordClass(requested)} key={device.id}
+              id={`gps-device-${device.id}`} tabIndex={-1} aria-current={requested ? "true" : undefined}>
               <h2 className="break-words font-semibold">
                 {device.deviceName || [device.manufacturer, device.model].filter(Boolean).join(" ") || "GPS Device"}
               </h2>

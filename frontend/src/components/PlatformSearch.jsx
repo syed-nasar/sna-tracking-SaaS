@@ -23,8 +23,9 @@ const tenantResources = {
   driver: { label: "Drivers", icon: UserRound, path: id => `/fleet?driver=${id}` },
   group: { label: "Vehicle Groups", icon: UsersRound, path: id => `/fleet?group=${id}` },
   geofence: { label: "Geofences", icon: MapPinned, path: id => `/alerts?tab=geofences&geofence=${id}` },
-  gps: { label: "GPS Devices", icon: Cpu, path: () => "/devices" },
-  sim: { label: "SIM Cards", icon: Smartphone, path: () => "/devices" },
+  gps: { label: "GPS Devices", icon: Cpu, path: id => `/devices?device=${id}` },
+  // Step 43.6: a SIM result carries its tracker's device id as the parent and opens that device's card.
+  sim: { label: "SIM Cards", icon: Smartphone, path: (_id, row) => row.parent ? `/devices?device=${row.parent}` : "/devices" },
   user: { label: "Users", icon: Users, path: id => `/users?user=${id}` },
 };
 
@@ -37,9 +38,14 @@ const resellerResources = {
   customer: { label: "Customers", icon: Users, path: id => `/reseller/customers/${id}` },
   vehicle: { label: "Customer Vehicles", icon: Truck, path: id => `/reseller/vehicles/${id}` },
   subscription: { label: "Tracking Subscriptions", icon: Receipt, path: (_id, row) => `/reseller/customers/${row.parent}` },
-  gps: { label: "GPS Devices", icon: Cpu, path: () => "/reseller/inventory" },
-  sim: { label: "SIM Cards", icon: Smartphone, path: () => "/reseller/sims" },
+  gps: { label: "GPS Devices", icon: Cpu, path: (_id, row) => lookupPath("/reseller/inventory", row.lookup) ?? "/reseller/inventory" },
+  sim: { label: "SIM Cards", icon: Smartphone, path: (_id, row) => lookupPath("/reseller/sims", row.lookup) ?? "/reseller/sims" },
 };
+
+// Step 43.6: GPS and SIM results open their list page filtered by the tracker identifier the result carries.
+function lookupPath(base, lookup) {
+  return typeof lookup === "string" && lookup.trim() && lookup.length <= 100 ? `${base}?q=${encodeURIComponent(lookup.trim())}` : null;
+}
 
 export function ResellerSearch({ groups }) {
   return <GlobalSearch groups={groups} client={resellerApi} endpoint="/reseller/search" resources={resellerResources}

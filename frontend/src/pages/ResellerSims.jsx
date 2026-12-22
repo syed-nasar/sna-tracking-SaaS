@@ -1,6 +1,6 @@
 import { applicationDay } from "../services/application-time";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import AppShell from "../components/AppShell";
 import SimCustomerDetails from "../components/SimCustomerDetails";
 import { resellerGroups } from "../components/workspace-navigation";
@@ -12,7 +12,12 @@ import { resellerApi } from "../services/api";
 // under their own identity. Identifiers stay masked; service, plan and billing are never changed here.
 export default function ResellerSims() {
   const { session } = useAuth();
-  const [search, setSearch] = useState("");
+  // Step 43.6: workspace search opens /reseller/sims?q=<tracker identifier>; a later link replaces the term.
+  const [params] = useSearchParams();
+  const requested = params.get("q") ?? "";
+  const [search, setSearch] = useState(requested);
+  const [linked, setLinked] = useState(requested);
+  if (linked !== requested) { setLinked(requested); setSearch(requested); }
   const [state, setState] = useState(null);
   useEffect(() => {
     const controller = new AbortController();

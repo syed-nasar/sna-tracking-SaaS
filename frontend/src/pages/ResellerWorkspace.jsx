@@ -333,7 +333,11 @@ export default function ResellerWorkspace({platform=false,onboard=false}){
   const customer=!platform&&id&&!onboard;
   const inventory=!platform&&pathname==="/reseller/inventory";
   const settings=!platform&&pathname==="/reseller/settings";
-  const [search,setSearch]=useState(()=>params.get("q")??"");
+  const urlQuery=params.get("q")??"";
+  const [search,setSearch]=useState(urlQuery);
+  // Step 43.6: a workspace search link to /reseller/inventory?q=… also replaces the term shown in the search box.
+  const [linkedQuery,setLinkedQuery]=useState(urlQuery);
+  if(linkedQuery!==urlQuery){setLinkedQuery(urlQuery);setSearch(urlQuery);}
   const [query,setQuery]=useState("");
   const [filter,setFilter]=useState(()=>new URLSearchParams(window.location.search).get("status")??"");
   const [offset,setOffset]=useState(0);

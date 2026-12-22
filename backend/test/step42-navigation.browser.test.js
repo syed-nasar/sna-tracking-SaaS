@@ -613,9 +613,15 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.delete("/api/reseller/vehicles/:id",(req,res)=>fleetWrite(req,res,204));
     // Decision 7: role-scoped search results (the server decides the categories).
     batchC.searches=[];
+    // Step 43.6: a "tracker" search returns GPS and SIM results with the link data the server now supplies.
     app.post("/api/search",(req,res)=>{batchC.searches.push({scope:"tenant",query:req.body?.query,auth:req.get("Authorization")??null});
+      if(req.body?.query==="tracker") return res.json({data:[{kind:"gps",id:"12",title:"Courier GPS",detail:"000101",parent:null,lookup:null},
+        {kind:"sim",id:"31",title:"Fixture SIM",detail:"••••4567",parent:"12",lookup:null}]});
       res.json({data:[{kind:"driver",id:"1",title:"Fixture Driver",detail:"LIC-44"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Toyota Hiace"}]});});
     app.post("/api/reseller/search",(req,res)=>{batchC.searches.push({scope:"reseller",query:req.body?.query,auth:req.get("Authorization")??null});
+      if(req.body?.query==="tracker") return res.json({data:[
+        {kind:"gps",id:"40",title:"Dealer GPS",detail:"356938035640040 · Fixture Logistics",parent:null,lookup:"356938035640040"},
+        {kind:"sim",id:"32",title:"SNA stock 32",detail:"••••9876 · Fixture Logistics",parent:null,lookup:"356938035640040"}]});
       res.json({data:[{kind:"customer",id:"8",title:"Reseller customer fixture",detail:"Business"},{kind:"vehicle",id:"1",title:"Courier Van",detail:"SNA-101 · Reseller customer fixture"}]});});
     batchC.resellerVehicleWrites=[];
     app.post("/api/reseller/vehicles",(req,res)=>{batchC.resellerVehicleWrites.push({method:"POST",body:req.body});
@@ -691,7 +697,9 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
     app.patch("/api/connectivity/sims/:simId",(req,res)=>{batchC.simPatches.push({id:req.params.simId,body:req.body});Object.assign(simRow,req.body);res.json(simRow);});
     const resellerSim={simId:"32",simLabel:"SNA stock 32",customerLabel:null,customerNotes:null,lifecycle:"active",operatorName:"Fixture Mobile",
       maskedSimReference:"••••9876",deviceId:"40",deviceName:"Dealer GPS",tenantId:"3",customerName:"Fixture Logistics",expiresAt:null};
-    app.get("/api/reseller/sims",(_req,res)=>res.json({data:[resellerSim],pagination:{limit:100,offset:0,hasMore:false}}));
+    batchC.resellerSimQueries=[];
+    app.get("/api/reseller/sims",(req,res)=>{batchC.resellerSimQueries.push(req.query.q??"");
+      res.json({data:[resellerSim],pagination:{limit:100,offset:0,hasMore:false}});});
     app.patch("/api/reseller/sims/:id",(req,res)=>{batchC.resellerSimPatches.push({id:req.params.id,body:req.body,auth:req.get("Authorization")??null});
       Object.assign(resellerSim,req.body);res.json(resellerSim);});
     // Decision 2: Reseller GPS registration into its own stock.
@@ -1695,6 +1703,21 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await go("/alerts?tab=unknown");
       await wait("unknown tab falls back to history",`[...document.querySelectorAll('button[aria-pressed="true"]')].some(b=>b.textContent==='Alert History')`);
       globalThis.deepLinkFences=false;
+      // Step 43.6: GPS and SIM results open the device's own card on Fleet GPS Devices.
+      await go("/dashboard");
+      await searchIn("Workspace Search","tracker");
+      await wait("tenant result Courier GPS",`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].some(o=>o.textContent.includes('Courier GPS'))`);
+      await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].find(o=>o.textContent.includes('Courier GPS')).click()`);
+      await wait("search opens the GPS device",`location.pathname==='/devices' && location.search==='?device=12' && document.getElementById('gps-device-12')?.getAttribute('aria-current')==='true'`);
+      await wait("requested GPS device focused",`document.activeElement===document.getElementById('gps-device-12')`);
+      await go("/dashboard");
+      await searchIn("Workspace Search","tracker");
+      await wait("tenant result Fixture SIM",`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].some(o=>o.textContent.includes('Fixture SIM'))`);
+      await ev(`[...document.querySelectorAll('dialog[aria-label="Workspace Search"] [role=option]')].find(o=>o.textContent.includes('Fixture SIM')).click()`);
+      await wait("SIM result opens its tracker's card",`location.pathname==='/devices' && location.search==='?device=12' && document.getElementById('gps-device-12')?.getAttribute('aria-current')==='true'`);
+      await go("/devices?device=999");
+      await wait("missing GPS device reported",has("The requested GPS device is no longer allocated to this account."));
+      assert.equal(await ev(`document.querySelector('[aria-current="true"]')`),null);
       // FLT-24: Live Tracking offers a sharing entry point for the selected vehicle.
       await go("/tracking");
       await wait("tracking roster","!!document.querySelector('.tracking-row[data-vehicle-id=\"1\"] .tracking-row-select')");
@@ -2309,6 +2332,18 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await shot("reseller-search-dark-1440");
       await ev(`[...document.querySelectorAll('dialog[aria-label="Reseller Search"] [role=option]')].find(o=>o.textContent.includes('Reseller customer fixture')).click()`);
       await wait("reseller search navigates",at("/reseller/customers/8")+` && !document.querySelector('dialog[aria-label="Reseller Search"]')?.open`);
+      // Step 43.6: reseller GPS and SIM results open their list filtered by the tracker identifier.
+      await wait("customer page loaded before searching",has("Customer Operations"));
+      const resellerResult=async title=>{await searchIn("Reseller Search","tracker");
+        await wait("reseller result "+title,`[...document.querySelectorAll('dialog[aria-label="Reseller Search"] [role=option]')].some(o=>o.textContent.includes(${JSON.stringify(title)}))`);
+        await ev(`[...document.querySelectorAll('dialog[aria-label="Reseller Search"] [role=option]')].find(o=>o.textContent.includes(${JSON.stringify(title)})).click()`);};
+      await resellerResult("Dealer GPS");
+      await wait("GPS result filters GPS Inventory",`location.pathname==='/reseller/inventory' && new URLSearchParams(location.search).get('q')==='356938035640040'
+        && [...document.querySelectorAll('main input')].some(i=>i.value==='356938035640040')`);
+      await resellerResult("SNA stock 32");
+      await wait("SIM result filters SIM Cards",`location.pathname==='/reseller/sims' && [...document.querySelectorAll('main input')].some(i=>i.value==='356938035640040')`);
+      for (let tries=0; tries<40 && !batchC.resellerSimQueries.includes("356938035640040"); tries++) await new Promise(resolve=>setTimeout(resolve,100));
+      assert.ok(batchC.resellerSimQueries.includes("356938035640040"),"the SIM list is requested with the identifier");
       await go("/reseller/customers/8");
       await wait("customer page again",has("Customer Operations"));
 

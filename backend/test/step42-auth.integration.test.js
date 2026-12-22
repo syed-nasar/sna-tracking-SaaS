@@ -1832,6 +1832,24 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       const dealerB=await found("/reseller/search",resellerB);
       assert.deepEqual(ids(dealerB,"vehicle"),[foreignVan.id]);
       assert.equal(dealerB.some(row=>row.kind==="driver"||row.kind==="user"),false);
+      // Step 43.6: GPS and SIM results carry what their destination page needs to open the record, within scope.
+      const linkAdmin=await db("SELECT id FROM platform_admins WHERE email=$1",[platformEmail]);
+      const linkStock=await db(`INSERT INTO gps_devices(unique_identifier,device_name,tenant_id,reseller_id,status,lifecycle_status)
+        VALUES($1,$2,$3,$4,'assigned','reserved') RETURNING id::text AS id`,[`${term}-stock`,`${term} stock tracker`,business.id,a.id]);
+      const linkSim=await db("INSERT INTO sim_cards(label,lifecycle) VALUES($1,'active') RETURNING id::text AS id",[`${term} sim`]);
+      await db(`INSERT INTO sim_device_assignments(sim_id,device_id,started_at,started_by,start_reason) VALUES($1,$2,now(),$3,'Fixture') RETURNING id`,
+        [linkSim.id,linkStock.id,linkAdmin.id]);
+      const pick=(rows,kind,id)=>rows.find(row=>row.kind===kind&&row.id===id);
+      const tenantLinks=await found("/search",tenantAuth);
+      assert.deepEqual([pick(tenantLinks,"gps",linkStock.id)?.lookup,pick(tenantLinks,"gps",linkStock.id)?.parent],[null,null],
+        "a tenant GPS result links by its own id");
+      assert.equal(pick(tenantLinks,"sim",linkSim.id)?.parent,linkStock.id,"a tenant SIM result names its tracker's device");
+      const dealerLinks=await found("/reseller/search",resellerA);
+      assert.deepEqual([pick(dealerLinks,"gps",linkStock.id)?.lookup,pick(dealerLinks,"gps",linkStock.id)?.parent],[`${term}-stock`,null],
+        "reseller stock opens GPS Inventory filtered by its identifier");
+      assert.equal(pick(dealerLinks,"sim",linkSim.id)?.lookup,`${term}-stock`);
+      const otherDealerLinks=await found("/reseller/search",resellerB);
+      assert.equal(otherDealerLinks.some(row=>[linkStock.id,linkSim.id].includes(row.id)&&["gps","sim"].includes(row.kind)),false);
       await request("/search",{...tenantAuth,method:"POST",body:{query:"x"},expected:400});
       await request("/search",{...tenantAuth,method:"POST",body:{query:"ab\u0000c"},expected:400});
       await request("/search",{method:"POST",body:{query:term},expected:401});
