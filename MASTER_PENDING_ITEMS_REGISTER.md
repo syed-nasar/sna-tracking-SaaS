@@ -48,22 +48,24 @@ The register has **171 rows**: the 161 retained references, one local database u
 | Requirements registered 19 December 2026 | 7 |
 | Requirements registered 22 December 2026 | 1 |
 
-| Status | At WEB-CLOSURE-01 start | After WEB-CLOSURE-01 (WC-13 recount) | 22 December 2026 (WC-15 registered) |
-|---|---:|---:|---:|
-| Open | 24 | 24 | 24 |
-| Missing | 5 | 2 | 2 |
-| Deferred | 15 | 15 | 15 |
-| Requires investigation | 3 | 3 | 3 |
-| Requires reconciliation | 10 | 7 | 7 |
-| Approved — Pending Implementation | 3 | 3 | 4 |
-| Partially implemented | 36 | 34 | 34 |
-| Implemented — verification pending (including physical or real-tracker verification) | 2 | 6 | 6 |
-| Implemented — acceptance pending (including "engineering; PO acceptance pending" and recorded policy gaps) | 40 | 44 | 44 |
-| Implemented (other wording: "Implemented", recovered-scope rows) | 7 | 7 | 7 |
-| Blocked | 2 | 2 | 2 |
-| Closed — accepted | 21 | 21 | 21 |
-| Closed — not a defect | 2 | 2 | 2 |
-| **Total** | **170** | **170** | **171** |
+| Status | At WEB-CLOSURE-01 start | After WEB-CLOSURE-01 (WC-13 recount) | 22 December 2026 (WC-15 registered) | 22 December 2026 (AUTODEV-01) |
+|---|---:|---:|---:|---:|
+| Open | 24 | 24 | 24 | 24 |
+| Missing | 5 | 2 | 2 | 1 |
+| Deferred | 15 | 15 | 15 | 15 |
+| Requires investigation | 3 | 3 | 3 | 3 |
+| Requires reconciliation | 10 | 7 | 7 | 7 |
+| Approved — Pending Implementation | 3 | 3 | 4 | 4 |
+| Partially implemented | 36 | 34 | 34 | 33 |
+| Implemented — verification pending (including physical or real-tracker verification) | 2 | 6 | 6 | 6 |
+| Implemented — acceptance pending (including "engineering; PO acceptance pending" and recorded policy gaps) | 40 | 44 | 44 | 46 |
+| Implemented (other wording: "Implemented", recovered-scope rows) | 7 | 7 | 7 | 7 |
+| Blocked | 2 | 2 | 2 | 2 |
+| Closed — accepted | 21 | 21 | 21 | 21 |
+| Closed — not a defect | 2 | 2 | 2 | 2 |
+| **Total** | **170** | **170** | **171** | **171** |
+
+AUTODEV-01 (22 December 2026) status moves: FLT-35 Missing → Implemented – acceptance pending; FLT-17 Partially implemented → Implemented – acceptance pending. FLT-22 stays Partially implemented, with the reported odometer added.
 
 The WC-13 recount was computed from the status cell of every row on 21 December 2026, after WC-11. Status moves during WEB-CLOSURE-01:
 - FLT-18, FLT-19 and FLT-21: Missing → verification pending (WC-12, physical trackers needed).
