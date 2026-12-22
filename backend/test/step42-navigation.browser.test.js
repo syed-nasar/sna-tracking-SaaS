@@ -816,7 +816,10 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         startedAt:"2025-12-01T00:00:00Z",endedAt:"2025-12-02T00:00:00Z"})) : [])],
       nextCursor:older?null:"opaque-fixture-cursor"});
   });
-  app.get("/api/fleet/drivers",(_req,res)=>res.json([{id:"1",fullName:"Fixture Driver",isActive:true}]));
+  // AUTODEV-02: an inactive driver appears only when the reactivation check asks for it, so other captures are unchanged.
+  app.get("/api/fleet/drivers",(_req,res)=>res.json([{id:"1",fullName:"Fixture Driver",isActive:true},
+    ...(globalThis.formerDriverFixture?[{id:"3",fullName:"Former Driver",isActive:false}]:[])]));
+  app.patch("/api/fleet/drivers/3/reactivate",(_req,res)=>res.json({id:"3",fullName:"Former Driver",isActive:true}));
   app.post("/api/fleet/groups",(req,res)=>res.status(201).json({id:"2",name:req.body.name}));
   app.post("/api/fleet/drivers",(req,res)=>res.status(201).json({id:"2",...req.body,isActive:true}));
   app.get("/api/users",(_req,res)=>res.json([
@@ -5484,6 +5487,7 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await ev(button("Clear Filters")+".click()");
       await wait("vehicle filter reset",has("Courier Van")+" && "+has("Pool Vehicle"));
       if (!personal && role==="tenant_admin") {
+        globalThis.formerDriverFixture=true;
         await go("/fleet");
         await wait("fleet group actions",has("Deliveries")+" && Boolean("+button("Delete")+")");
         await ev(button("Delete")+".click()");
@@ -5504,6 +5508,13 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
         await ev(driverFilter+".focus()");
         await keyPress("End",35);
         await wait("inactive driver filter hides active driver", "!"+has("Fixture Driver"));
+        // AUTODEV-02: an inactive driver offers Reactivate (not Deactivate); reactivation explains that assignments stay ended.
+        await wait("inactive driver offers reactivation",has("Former Driver")+" && Boolean("+button("Reactivate")+") && !"+button("Deactivate"));
+        await ev(button("Reactivate")+".click()");
+        await wait("driver reactivated",has("Former Driver reactivated. Earlier vehicle assignments stay ended"));
+        await wait("reactivated driver leaves the inactive filter","!"+has("Former Driver")+" || !"+button("Reactivate"));
+        await ev(driverFilter+".focus()");
+        globalThis.formerDriverFixture=false;
         await keyPress("Home",36);
         await wait("clearing driver filter restores driver",has("Fixture Driver"));
         await ev(button("Assignment History")+".focus();"+button("Assignment History")+".click()");

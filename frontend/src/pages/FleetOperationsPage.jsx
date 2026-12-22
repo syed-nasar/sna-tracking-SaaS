@@ -272,6 +272,13 @@ function Drivers({ canManage }) {
     }
   }
 
+  async function reactivate(driver) {
+    if (await mutate("patch", `/${driver.id}/reactivate`, undefined, replaceDriver,
+      `${driver.fullName} reactivated. Earlier vehicle assignments stay ended; assign a vehicle to attribute new trips.`)) {
+      if (historyId === driver.id) setHistoryVersion((version) => version + 1);
+    }
+  }
+
   async function deactivate() {
     if (await mutate("patch", `/${deactivating.id}/deactivate`, undefined, replaceDriver, "Driver deactivated.")) {
       if (historyId === deactivating.id) setHistoryVersion((version) => version + 1);
@@ -318,6 +325,7 @@ function Drivers({ canManage }) {
               <button className={action} onClick={() => setHistoryId(driver.id)}>Assignment History</button>
               {canManage && <button className={action} disabled={saving} onClick={() => setEditing(driver)}>Edit</button>}
               {canManage && driver.isActive && <Button variant="danger" disabled={saving} onClick={() => setDeactivating(driver)}>Deactivate</Button>}
+              {canManage && !driver.isActive && <Button disabled={saving} onClick={() => reactivate(driver)}>Reactivate</Button>}
             </div>
           </li>
         ))}

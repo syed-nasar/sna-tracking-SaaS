@@ -305,6 +305,22 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
       assert.equal(String(history.assignments[0].vehicleId),String(customerVehicle.id));
       assert.ok(Date.parse(history.assignments[0].endedAt)>=Date.parse(history.assignments[0].startedAt));
       await request("/fleet/drivers/"+driver.id+"/assignments",{...personalAuth,expected:403});
+      // AUTODEV-02: deactivation ends the assignment; reactivation restores availability only, with its own audit entry.
+      await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
+      assert.equal((await request("/fleet/drivers/"+driver.id+"/deactivate",{...managerAuth,method:"PATCH"})).isActive,false);
+      await request("/fleet/drivers/"+driver.id+"/deactivate",{...viewerAuth,method:"PATCH",expected:403});
+      await request("/fleet/drivers/"+driver.id+"/reactivate",{...viewerAuth,method:"PATCH",expected:403});
+      await request("/fleet/drivers/"+driver.id+"/reactivate",{...personalAuth,method:"PATCH",expected:403});
+      await request("/fleet/drivers/abc/reactivate",{...managerAuth,method:"PATCH",expected:400});
+      await request("/fleet/drivers/999999999/reactivate",{...managerAuth,method:"PATCH",expected:404});
+      const reactivated=await request("/fleet/drivers/"+driver.id+"/reactivate",{...managerAuth,method:"PATCH"});
+      assert.equal(reactivated.isActive,true);
+      assert.equal(reactivated.fullName,"Updated driver");
+      await request("/fleet/drivers/"+driver.id+"/reactivate",{...managerAuth,method:"PATCH",expected:409});
+      assert.deepEqual((await request(assignmentUrl+"?status=current",tenantAuth)).assignments,[],"reactivation does not restore ended assignments");
+      assert.equal((await request(assignmentUrl+"?status=completed",tenantAuth)).assignments.length,2);
+      await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:driver.id},expected:204});
+      await request(fleetVehicle+"/driver",{...managerAuth,method:"PUT",body:{driverId:null},expected:204});
       await request(fleetVehicle+"/details",{...managerAuth,method:"PATCH",body:{groupId:null},expected:204});
     });
     await t.test("manual fuel purchases are scoped, exact, audited and safely exported",async()=>{
@@ -1276,9 +1292,11 @@ test("Step 42 customer login, suspension and domain isolation over HTTP", {
         await request(`${fleetBase}/vehicles/${fleetVehicle.id}/driver`,{...resellerAuth,method:"PUT",body:{driverId:foreignDriver.id},expected:404});
         await request(`${fleetBase}/drivers/${onBehalfDriver.id}/deactivate`,{...resellerAuth,method:"PATCH"});
         await request(`${fleetBase}/vehicles/${fleetVehicle.id}/driver`,{...resellerAuth,method:"PUT",body:{driverId:onBehalfDriver.id},expected:409});
+        await request(`${fleetBase}/drivers/${onBehalfDriver.id}/reactivate`,{...otherResellerAuth,method:"PATCH",expected:404});
+        assert.equal((await request(`${fleetBase}/drivers/${onBehalfDriver.id}/reactivate`,{...resellerAuth,method:"PATCH"})).isActive,true);
         await request(`${fleetBase}/groups/${onBehalfGroup.id}`,{...resellerAuth,method:"DELETE",expected:204});
         for(const [action,count] of [["group.created",1],["group.renamed",1],["group.deleted",1],["driver.created",1],["driver.updated",1],
-          ["driver.deactivated",1],["vehicle.fleet_details_updated",1],["vehicle.driver_assigned",1]]) assert.equal(await auditCount(action),count,action);
+          ["driver.deactivated",1],["driver.reactivated",1],["vehicle.fleet_details_updated",1],["vehicle.driver_assigned",1]]) assert.equal(await auditCount(action),count,action);
         assert.ok((await db("SELECT bool_and(reseller_admin_id IS NOT NULL) AS ok FROM reseller_audit WHERE action LIKE 'driver.%' OR action LIKE 'group.%'")).ok);
         // Archival on behalf: another reseller cannot; the owning reseller archives once, with audit; repeated archival is 404.
         // A second administrator of the same reseller acts here, so the first administrator's write limit is not consumed.

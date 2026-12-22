@@ -244,6 +244,31 @@ function build(scope, guards) {
     }
   });
 
+  // AUTODEV-02: reactivation is the inverse of deactivation, under the same write permission and audit trail. It
+  // restores the driver's availability only; assignments ended at deactivation stay ended and history is untouched.
+  router.patch("/drivers/:id/reactivate", write, async (req, res) => {
+    if (!validId(req.params.id)) return invalid(res);
+    const params = [tenant(req), req.params.id];
+    try {
+      const driver = await writeTransaction(req, async (client) => {
+        const { rows } = await client.query(
+          `SELECT is_active FROM drivers WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, params
+        );
+        if (!rows.length) return null;
+        if (rows[0].is_active) return 409;
+        const updated = await client.query(
+          `UPDATE drivers SET is_active = TRUE WHERE tenant_id = $1 AND id = $2 RETURNING ${driverFields}`, params
+        );
+        await scope.record(client, req, "driver.reactivated", updated.rows[0].id, { after: updated.rows[0] });
+        return updated.rows[0];
+      });
+      if (driver === 409) return res.status(409).json({ message: "This driver is already active." });
+      return driver ? res.json(driver) : notFound(res);
+    } catch (error) {
+      return failure(res, error);
+    }
+  });
+
   router.get("/drivers/:id/assignments", async (req, res) => {
     if (!validId(req.params.id)) return invalid(res);
     const { before = null, status = "all" } = req.query;
