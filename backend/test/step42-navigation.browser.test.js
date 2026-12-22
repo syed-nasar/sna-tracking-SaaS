@@ -1330,6 +1330,11 @@ test("Workspace navigation, session isolation and enterprise components in Chrom
       await theme("light",1440,900);
       await openTab();
       assert.equal(await count("Acknowledge"),0,"viewers cannot acknowledge");
+      // AUTODEV-02: each incident links to the vehicle route at the time it opened, for every role that can read incidents.
+      const routeLinks=await ev("[...document.querySelectorAll('[aria-label=\"Incidents\"] a')].filter(a=>a.textContent==='View Route When Opened').map(a=>new URL(a.href))"+
+        ".map(u=>[u.pathname,u.searchParams.get('vehicle'),u.searchParams.get('section'),u.searchParams.get('at')])");
+      assert.equal(routeLinks.length,2,"one route link per incident");
+      assert.ok(routeLinks.every(([path,vehicle,section,at])=>path==="/vehicles"&&vehicle&&section==="playback"&&Number.isFinite(Date.parse(at))),JSON.stringify(routeLinks));
       assert.equal(await count("Incident History"),2);
       profiles.tenant={...profiles.tenant,role:"manager"};
       customerVehicleMode="tracking";

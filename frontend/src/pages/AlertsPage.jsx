@@ -190,6 +190,9 @@ function Incidents({vehicles,run,busy,canWrite,client=tenantApi,base="/alerts"})
           <div className="flex flex-wrap gap-2">
             {canWrite&&row.status==="active"&&<Button disabled={busy} onClick={()=>acknowledge(row)}>Acknowledge</Button>}
             <Button aria-expanded={history?.id===row.id} onClick={()=>showHistory(row)}>Incident History</Button>
+            {/* AUTODEV-02: customer workspaces open the route when the incident opened (operator views use their own vehicle paths). */}
+            {base==="/alerts"&&row.vehicleId&&row.openedAt&&<Link className="control"
+              to={`/vehicles?${new URLSearchParams({vehicle:row.vehicleId,section:"playback",at:row.openedAt})}`}>View Route When Opened</Link>}
           </div>
           {history?.id===row.id&&<div aria-label="Incident history" role="region">
             {history.error?<StateNotice error>{history.error}</StateNotice>:!history.rows?<StateNotice loading>Loading incident history</StateNotice>:
