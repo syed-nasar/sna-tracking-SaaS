@@ -316,3 +316,40 @@ Evidence: `Development-Workspace\verification-evidence\office-rehearsal-040-2026
 | Running backend | Health 200; `GET /api/platform/imports/jobs/rollout` returns 401 without a session |
 
 Never apply this procedure to AWS.
+
+## Migration 042 (Step 43.6 D-24, DEF-436-01)
+
+**Status: prepared and tested on disposable PostgreSQL only.** It is not applied to the office database or to any other environment. Applying it to the office database needs separate owner authorization.
+
+`042_billing_karachi_day.sql` makes billing "today" the Asia/Karachi calendar day, as WC-D01 requires. Migration 013 compared two rules against the UTC date. Between 00:00 and 05:00 PKT, the UTC date is still the previous day, so:
+- a payment dated the Karachi day was rejected; the API returned 409;
+- an invoice due on the previous Karachi day was not yet shown as overdue.
+
+What it changes:
+
+| Object | Change |
+|---|---|
+| `billing_business_date(timestamptz)` | New. Returns the Karachi date of an instant, whatever the session TimeZone |
+| `billing_guard_payment_insert()` | Body replaced. The future-date check uses `billing_business_date(now())` |
+| `billing_invoice_balances` view | Replaced with the same columns. The overdue status uses `billing_business_date(now())` |
+
+It changes no tables, columns or rows and needs no backfill. Stored dates are not reinterpreted. Statuses are computed by the view, so the overdue status is correct as soon as the migration is applied. Applying it twice changes nothing.
+
+**Consequence of not applying it.** The application keeps working. The defect remains in those five hours. `npm run db:check` prints a non-fatal advisory naming migration 042.
+
+**Procedure, once authorized.**
+1. Verify the target as in step 1 above. On a consistent schema through 040 (or 041), confirm `billing_business_date(timestamptz)` is absent.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above.
+3. Apply the file as written. It has its own `BEGIN` and `COMMIT`, so do not add `-1`.
+4. Run `npm run db:check`. The 042 advisory must be gone.
+
+**Rollback.** Restoring the backup is not necessary, because no data changes. Re-run the two migration 013 definitions of `billing_guard_payment_insert()` and `billing_invoice_balances` with `CREATE OR REPLACE`. They are at lines 185–198 and 273–285 of `013_subscriptions_billing_licensing.sql`. Then optionally run `DROP FUNCTION billing_business_date(timestamptz)`; drop it only after both definitions are restored, because they depend on it. Rolling back brings DEF-436-01 back.
+
+**Disposable evidence.** Suite `billing` in `backend/test/run-disposable-integration.ps1` (`step436-billing-day.integration.test.js`). It:
+- applies migrations through 041;
+- shows the defect when the clock is inside the window;
+- applies 042 twice;
+- checks the 19:00 UTC boundary under five session time zones;
+- checks same-day payment, future-date rejection, overdue, paid and no overpayment.
+
+Run on 23 December 2026 at 03:15 PKT, inside the window: 6/6. The step43 payment tests, which had failed 18/21 in the same window, passed 21/21.

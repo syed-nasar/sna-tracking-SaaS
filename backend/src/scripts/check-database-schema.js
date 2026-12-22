@@ -51,6 +51,13 @@ const schemaCheck = `
   ORDER BY 1
 `;
 
+// Advisories name optional corrective migrations. They warn but never block startup, because the
+// application works without them; the defect they fix stays until they are applied.
+const advisoryCheck = `
+  SELECT 'Migration 042 not applied: billing payment dates and overdue status still use the UTC day (DEF-436-01).' AS advisory
+  WHERE to_regprocedure('public.billing_business_date(timestamptz)') IS NULL
+`;
+
 async function run() {
   try {
     const { rows } = await pool.query(schemaCheck);
@@ -61,6 +68,7 @@ async function run() {
       process.exitCode = 1;
     } else {
       console.log("Application database prerequisites verified.");
+      for (const { advisory } of (await pool.query(advisoryCheck)).rows) console.warn(`Advisory: ${advisory}`);
     }
   } catch (error) {
     const code = /^[0-9A-Z_]+$/.test(error.code ?? "") ? ` (${error.code})` : "";
