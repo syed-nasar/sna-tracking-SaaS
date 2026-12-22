@@ -697,3 +697,19 @@ frontend unit 61/61, backend unit 86/86, lint and production build clean. Browse
 ### 12.6 Next step
 
 Stop for the owner's review and explicit acceptance of Phase 3 as rectified and made consistent. Phase 5 follows only after that acceptance.
+
+### 12.7 Phase 3 closure handover (22 December 2026)
+
+Status: **Engineering Complete – Pending Owner Acceptance.** Under the revised roadmap, formal product acceptance is in Phase 5. Phase 4 is rollout and deployment readiness. Its assessment and the owner decisions it needs are in `D:\Excluded\CRM\sna-fleet\Development-Workspace\wc15\WC15_PHASE3_CLOSURE_PHASE4_READINESS_REPORT.md`.
+
+**Evidence correction.**
+- The comparison-sheet generator for this stage wrote to `rectification-comparison.html`, overwriting the Phase 3 rectification sheet. `consistency-comparison.html` (referenced in 12.3) was not created.
+- Corrected in the handover:
+  - the consistency sheet is now at its correct name (76 rows, 152 images, all resolve);
+  - the rectification sheet was regenerated with its original script from the unchanged source folders (118 rows, 238 images, all resolve);
+  - the generator was fixed.
+- No screenshot was affected. The regenerated sheet cannot be proven byte-identical to the lost original; only its "Generated" timestamp is expected to differ.
+
+**Browser record, stated precisely.**
+- In the combined run, 23 of 24 scenarios passed.
+- SNA_RESPONSIVE_A11Y failed once on a test-timing race. Its wait was fixed and the assertion is unchanged. It then passed on a solo re-run.
