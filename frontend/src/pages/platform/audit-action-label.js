@@ -1,4 +1,10 @@
 const labels = {
+  // Step 43.6 MIG-03/05/06/07.
+  "gps_device.decommissioned": "GPS Device Decommissioned",
+  "gps_device.redirection_checked": "GPS Redirection Checked",
+  "migration.outbound_previewed": "Outbound Export Previewed",
+  "migration.outbound_exported": "Outbound Export Downloaded",
+  "vehicle.history_exported": "Position History Exported",
   "tenant.created": "Customer Created",
   "tenant.updated": "Customer Details Updated",
   "tenant.onboarded": "Customer Onboarded",

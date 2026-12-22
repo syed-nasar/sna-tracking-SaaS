@@ -77,6 +77,8 @@ app.use("/api/platform/image-catalog", require("./routes/image-catalog.routes"))
 app.use("/api/platform/imports/jobs", require("./routes/import-jobs.routes").platform);
 app.use("/api/platform/imports", require("./routes/vehicle-import.routes").platform);
 app.use("/api/platform/billing", billingRoutes.platform);
+// Step 43.6 MIG-03/MIG-05: redirection assistance and outbound export.
+app.use("/api/platform/migration", require("./routes/migration.routes").platform);
 
 // Vehicle image routes are mounted before
 // the existing vehicle routes.
@@ -103,6 +105,7 @@ app.use("/api/reseller/customers/:tenantId/fleet", require("./routes/fleet.route
 // Decision 6: vehicle import for the reseller's own customers.
 app.use("/api/reseller/imports/jobs", require("./routes/import-jobs.routes").reseller);
 app.use("/api/reseller/imports", require("./routes/vehicle-import.routes").reseller);
+app.use("/api/reseller/migration", require("./routes/migration.routes").reseller);
 app.use("/api/search", workspaceSearchRoutes.tenant);
 app.use("/api/reseller", resellerRoutes.reseller);
 app.use("/api/brands", resellerRoutes.publicApi);

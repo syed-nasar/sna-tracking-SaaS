@@ -22,6 +22,7 @@ const imageUpload = require("./vehicle-image.routes");
 const { installationHistory } = require("../services/vehicle-installation-history");
 const sims = require("../services/sim-inventory.service");
 const reports = require("../services/vehicle-reports");
+const historyExport = require("../services/history-export");
 
 const id = value => /^[1-9]\d{0,18}$/.test(value ?? "") && BigInt(value) <= 9223372036854775807n ? value : null;
 const KNOWN = [OperatorError, sharing.SharingError, commands.CommandError, icons.IconError, diagnostics.DiagnosticsError,
@@ -332,6 +333,17 @@ function build(kind) {
     if (!trip) reports.reject(404, "Trip not found in this vehicle and date range.");
     await historyViewed(req, actor, filters, "playback");
     res.json({ trip, route: dataset.route });
+  }));
+  // MIG-07: interoperable position history export, audited like every operator history view.
+  router.get("/:id/history/export/:format", reportLimit, vehicle(async (req, res, actor) => {
+    if (!Object.hasOwn(historyExport.FORMATS, req.params.format)) reports.reject(400, "Unsupported history format.");
+    const filters = historyFilters(req);
+    const dataset = await reports.fetchDataset(historyScope(actor), filters, undefined, { positions: true });
+    const output = historyExport.render(dataset.positions, req.params.format);
+    await reports.recheck(historyScope(actor), dataset.access);
+    await record(pool, req, actor.tenantId, "vehicle.history_exported", req.params.id,
+      { format: req.params.format, points: output.count, from: new Date(filters.from).toISOString(), to: new Date(filters.to).toISOString() });
+    res.attachment(`sna-position-history-${req.params.id}.${req.params.format}`).type(output.type).send(output.body);
   }));
   router.get("/:id/history/:type", reportLimit, vehicle(async (req, res, actor) => {
     if (!["trips", "stops"].includes(req.params.type)) reports.reject(400, "Unsupported report type.");

@@ -190,6 +190,57 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
     const rendered = renderEmail(message.template, req.query.resellerId ? previewBrand : {});
     res.json({ kind: req.params.kind, subject: message.subject, html: rendered.html, text: rendered.text, synthetic: true });
   });
+  // Step 43.6 WC05_MIGRATION: MIG-03 redirection, MIG-05 outbound export and MIG-06 decommissioning (all mocked).
+  const migrationRequests = [];
+  let decommissioned = false;
+  const spareDevice = () => ({ id: "31", uniqueId: "356938035640031", deviceName: "Spare tracker", manufacturer: "Concox", model: "GT06N",
+    lifecycleStatus: decommissioned ? "retired" : "available", provisioningStatus: "provisioned", allocationReady: true, traccarDeviceId: "931",
+    identifierVerified: true, simAssigned: false, gpsStatus: "offline", tenantId: null, tenantName: null, resellerName: null });
+  const migrationFingerprint = "f".repeat(64);
+  const plan = (kind, device) => ({ device: { id: device, identifier: "356938035640031", manufacturer: "Concox", model: "GT06N", lifecycleStatus: "available",
+    provisioningStatus: "provisioned", providerLinked: true, customer: null }, direction: "inbound",
+    destination: { kind: "sna", host: "gps.example.test", port: 5023, portSource: "sna_configuration" }, protocol: { value: "gt06", source: "observed_by_sna" },
+    profile: null, method: "manual", remote: { available: false, reason: "No verified remote method exists for this model, and real device commands are not authorized." },
+    steps: ["Confirm the tracker's manufacturer, model and identifier on the device label.", "Set the server address to gps.example.test and the port to 5023."],
+    warnings: ["SNA has no verified profile for this model. Use the manufacturer's documentation for the exact setting or SMS syntax."], hardwareVerification: "pending" });
+  app.use(["/api/platform/migration", "/api/reseller/migration", "/api/platform/devices/inventory/31"], (req, _res, next) => {
+    migrationRequests.push({ path: req.baseUrl + req.path, method: req.method, query: req.query, body: req.body, auth: req.get("Authorization") ?? null }); next();
+  });
+  app.get("/api/platform/devices/inventory", (_req, res) => res.json({ data: [spareDevice()], pagination: { limit: 25, hasMore: false, total: 1 }, traccarAvailable: true }));
+  app.get("/api/platform/devices/inventory/tenants", (_req, res) => res.json([]));
+  app.get("/api/platform/devices/inventory/31", (_req, res) => res.json(spareDevice()));
+  app.get("/api/platform/devices/inventory/31/provisioning", (_req, res) => res.json({ data: [] }));
+  app.get("/api/platform/devices/inventory/31/history", (_req, res) => res.json({ data: [], nextCursor: null }));
+  app.get("/api/platform/devices/inventory/31/immobilizer", (_req, res) => res.json({ compatibility: null }));
+  app.get("/api/platform/devices/inventory/31/decommission", (_req, res) => res.json({
+    device: { id: "31", identifier: "356938035640031", lifecycleStatus: decommissioned ? "retired" : "available" },
+    dependencies: { vehicle: null, completedInstallations: 2, events: 9, sim: null, subscription: null, provisioningActive: false, lastProviderContact: "2026-12-01T08:00:00.000Z" },
+    retained: ["Device record and identifier", "Device event history", "Completed installation intervals"], providerRecord: "The provider's device record is kept. SNA does not delete or change it.",
+    decommissioned, decommission: decommissioned ? { at: "2026-12-22T10:00:00.000Z", by: "Fixture Platform Admin", reason: "Water damaged beyond repair", fromLifecycle: "available" } : null,
+    canDecommission: !decommissioned, blockers: [], warnings: [], fingerprint: migrationFingerprint }));
+  app.post("/api/platform/devices/inventory/31/decommission", (req, res) => {
+    if (req.body?.fingerprint !== migrationFingerprint || req.body?.confirm !== true) return res.status(400).json({ message: "Preview the decommissioning first." });
+    decommissioned = true; res.status(201).json({ replayed: false, deviceId: "31", lifecycleStatus: "retired" });
+  });
+  for (const kind of ["platform", "reseller"]) {
+    app.get(`/api/${kind}/migration/devices/:id/redirection`, (req, res) => res.json(plan(kind, req.params.id)));
+    app.get(`/api/${kind}/migration/devices/:id/redirection/evidence`, (req, res) => res.json({ deviceId: req.params.id, direction: "inbound", since: req.query.since,
+      outcome: "confirmed_by_telemetry", stages: { commandAccepted: { state: "not_applicable" }, deviceAcknowledged: { state: "not_applicable" },
+        serverConnection: { state: "observed", at: "2026-12-22T10:05:00.000Z" }, validTelemetry: { state: "observed", at: "2026-12-22T10:05:10.000Z" } }, note: null }));
+  }
+  app.get("/api/reseller/imports/jobs", (_req, res) => res.json({ catalog: { order: [], limits: { rows: 500, csvBytes: 262144, xlsxBytes: 1048576 }, entities: [] }, jobs: [] }));
+  app.get("/api/reseller/customers", (_req, res) => res.json({ items: [{ id: 9, name: "Fixture Logistics", customer_type: "business", status: "active" }] }));
+  app.get("/api/reseller/migration/outbound/preview", (req, res) => res.json({ customer: { id: String(req.query.tenantId), name: "Fixture Logistics" }, selection: "all",
+    counts: { vehicles: 2, gps_devices: 1, sims: 0, sim_assignments: 0 },
+    devices: [{ id: "41", identifier: "356938035643809", manufacturer: "Concox", model: "GT06N", vehicle: "KHI-0707", lifecycleStatus: "installed", provisioningStatus: "provisioned" }],
+    excluded: [{ type: "vehicle", id: "5", label: "KHI-OLD", reason: "Archived vehicle" }, { type: "sim", id: "7", label: "Van SIM", reason: "SIM numbers stay masked for service providers (Decision 3). SNA Platform can export them." }],
+    blocked: [], excludedFields: ["Passwords, invitation tokens and sessions", "Provider credentials, provider device IDs and server configuration"], files: ["vehicles", "gps_devices", "manifest"],
+    sourceUnchanged: "Exporting changes nothing. Vehicles, trackers and SIMs stay allocated and active until a separate, authorized action.",
+    redirection: "Redirect each tracker separately (Redirection Assistance). Exporting does not redirect anything.", fingerprint: migrationFingerprint }));
+  app.get("/api/reseller/migration/outbound/export/:file", (req, res) => {
+    if (req.query.fingerprint !== migrationFingerprint) return res.status(409).json({ message: "Preview again." });
+    res.attachment(`outbound-fixture-${req.params.file}.csv`).type("text/csv").send("name,registration_number,make,model,gps_identifier\r\nCourier Van 07,KHI-0707,Toyota,Hiace,356938035643809\r\n");
+  });
   app.use("/api", (_req, res) => res.json([]));
   app.use(express.static(dist));
   app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, "index.html")));
@@ -580,6 +631,62 @@ test("WEB-CLOSURE-01 browser verification", { skip: !dist && "Requires WC_BROWSE
       await viewport(1440, 900);
       assert.deepEqual([...new Set(previewRequests.map(request => request.kind))].sort(), ["alert", "company_invitation", "reseller_invitation"]);
       assert.ok(previewRequests.every(request => /^Bearer /.test(request.auth ?? "")), "every preview request is authenticated");
+      assert.deepEqual(pageErrors, [], "no page exceptions");
+    }
+    if (runs("WC05_MIGRATION")) {
+      // Step 43.6 MIG-06: decommissioning with a reason and a themed confirmation; generic retire is gone.
+      await viewport(1440, 900);
+      await signIn("platform"); await theme("light");
+      await go("/platform/devices?deviceId=31");
+      await wait("decommissioning panel", "document.querySelector('[aria-label=\"Decommissioning\"]')?.innerText.includes('Completed installations')");
+      assert.equal(await ev("[...document.querySelectorAll('select[name=\"lifecycleStatus\"] option')].some(o=>o.value==='retired')"), false, "generic retire is not offered");
+      assert.ok(await ev("document.querySelector('[aria-label=\"Decommissioning\"] button[data-variant=\"danger\"]').disabled"), "a reason is required");
+      await ev("(()=>{const t=document.querySelector('[aria-label=\"Decommissioning\"] textarea');const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;set.call(t,'Water damaged beyond repair');t.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
+      await wait("reason accepted", "document.querySelector('[aria-label=\"Decommissioning\"] button[data-variant=\"danger\"]')?.disabled===false");
+      await ev("document.querySelector('[aria-label=\"Decommissioning\"]').scrollIntoView({block:'center'}); true"); await sleep(300);
+      await shot("wc05-decommission-preview-light-1440");
+      await click("document.querySelector('[aria-label=\"Decommissioning\"] button[data-variant=\"danger\"]')");
+      await wait("confirmation dialog", "!!document.querySelector('dialog[open]') && document.querySelector('dialog[open]').innerText.includes('Retire 356938035640031 permanently')");
+      assert.equal(migrationRequests.filter(r => r.method === "POST").length, 0, "nothing is sent before confirming");
+      await shot("wc05-decommission-confirm-light-1440");
+      await click("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Decommission')");
+      await wait("decommissioned", "document.querySelector('[aria-label=\"Decommissioning\"]')?.innerText.includes('Reason: Water damaged beyond repair')");
+      const posted = migrationRequests.find(r => r.method === "POST");
+      assert.deepEqual(posted.body, { reason: "Water damaged beyond repair", fingerprint: "f".repeat(64), confirm: true });
+      // MIG-03: manual plan and stage evidence.
+      await click(button("Show Redirection Plan"));
+      await wait("redirection plan", "document.querySelector('[aria-label=\"Redirection plan\"]')?.innerText.includes('gps.example.test') && document.body.innerText.includes('Remote configuration')");
+      await click(button("Check Connection"));
+      await wait("redirection evidence", "document.querySelector('[aria-label=\"Redirection evidence\"]')?.innerText.includes('Confirmed by telemetry') && document.querySelector('[aria-label=\"Redirection evidence\"]').innerText.includes('Not applicable')");
+      assert.ok(migrationRequests.some(r => r.path === "/api/platform/migration/devices/31/redirection/evidence" && /T/.test(r.query.since)));
+      await theme("dark"); await sleep(300);
+      await ev("document.querySelector('[aria-label=\"Redirection assistance\"]').scrollIntoView({block:'start'}); true"); await sleep(300);
+      await shot("wc05-redirection-dark-1440");
+      // MIG-05: the reseller previews, downloads with the fingerprint and opens a tracker's plan. SIM files are not offered.
+      await theme("light");
+      await signIn("reseller");
+      await go("/reseller/imports");
+      await wait("outbound panel", "document.querySelector('[aria-label=\"Outbound export\"] select option[value=\"9\"]')!==null");
+      await ev("(()=>{const s=document.querySelector('[aria-label=\"Outbound export\"] select');s.value='9';s.dispatchEvent(new Event('change',{bubbles:true}));return true;})()");
+      await click(button("Preview Export"));
+      await wait("outbound preview", "document.querySelector('[aria-label=\"Outbound preview\"]')?.innerText.includes('KHI-OLD: Archived vehicle')");
+      const files = await ev("[...document.querySelectorAll('[aria-label=\"Outbound preview\"] button')].map(b=>b.textContent.trim()).filter(t=>t.startsWith('Download'))");
+      assert.deepEqual(files, ["Download Vehicles CSV", "Download GPS Devices CSV", "Download Manifest JSON"]);
+      await click(button("Download Vehicles CSV"));
+      await wait("download feedback", "document.querySelector('[aria-label=\"Outbound export\"]')?.innerText.includes('Vehicles CSV downloaded.')");
+      assert.ok(migrationRequests.some(r => r.path === "/api/reseller/migration/outbound/export/vehicles" && r.query.fingerprint === "f".repeat(64)));
+      await click(button("Redirection Plan"));
+      await wait("reseller plan form", "!!document.querySelector('[aria-label=\"Outbound preview\"] [aria-label=\"Redirection assistance\"]')");
+      await click(button("Show Redirection Plan"));
+      await wait("reseller plan", "document.querySelector('[aria-label=\"Redirection plan\"]')?.innerText.includes('5023')");
+      await ev("document.querySelector('[aria-label=\"Outbound export\"]').scrollIntoView({block:'start'}); true"); await sleep(300);
+      await shot("wc05-outbound-reseller-light-1440", { captureBeyondViewport: true });
+      await viewport(390, 844, true); await sleep(600);
+      assert.ok(await ev("document.documentElement.scrollWidth<=innerWidth+1"), "outbound export fits 390 px");
+      await shot("wc05-outbound-reseller-mobile-390", { captureBeyondViewport: true });
+      await viewport(1440, 900);
+      assert.ok(migrationRequests.every(r => /^Bearer /.test(r.auth ?? "")), "every migration request is authenticated");
+      assert.ok(!migrationRequests.some(r => r.path.includes("/outbound/export/sim")), "a reseller never requests SIM files");
       assert.deepEqual(pageErrors, [], "no page exceptions");
     }
   } finally {

@@ -20,6 +20,7 @@ import { tenantApi } from "../services/api";
 import { reportFeedback } from "../services/report-feedback";
 import { detectStops, knownGapAt, normalizeRecordedSamples, PLAYBACK_SPEEDS, recordedHeading, recordedPointAt, routeSegments } from "./trip-playback";
 import DateInput from "../components/DateInput";
+import PositionHistoryExport from "../components/PositionHistoryExport";
 import "leaflet/dist/leaflet.css";
 import "./vehicle-reports.css";
 
@@ -591,6 +592,8 @@ export function ReportWorkspace({ vehicleId, business = false, focusTime = null 
         <h2 className="grow text-xl font-semibold">{TYPES[type]}</h2>
         {exportFormats.map(format=><Button key={format} disabled={Boolean(exporting)} aria-busy={exporting===format || undefined}
           onClick={()=>void download(format)}>{exporting===format?"Exporting…":`Export ${format.toUpperCase()}`}</Button>)}
+        {type==="trips"&&filters?.vehicles?.length===1&&<PositionHistoryExport client={tenantApi} path="/reports/exports/positions"
+          params={parameters(filters,type)} onError={setError} />}
       </div>
       {result.rows.length?<ReportTable result={result} open={open} canWrite={canWrite}
         classify={trip=>{setSelected(null);setDetails(null);setClassifying(trip);}} />:<StateNotice>{

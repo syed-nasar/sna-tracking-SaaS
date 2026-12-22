@@ -8,6 +8,7 @@ import { formatCount, formatTimestamp } from "../components/design-system-format
 import { useAuth } from "../context/auth-context";
 import { platformApi, resellerApi } from "../services/api";
 import FileInput from "../components/FileInput";
+import OutboundTransfer from "../components/OutboundTransfer";
 
 // C6: staged imports (CSV or Excel) for Platform and Reseller administrators. Preview writes nothing; Import
 // applies each row through the same rules as the manual action and keeps its outcome, so failed rows can be
@@ -206,6 +207,7 @@ export function DataImportPanel({ kind }) {
       {report.status === "completed_with_errors" && <div><Button variant="secondary" disabled={busy} onClick={() => void retry(report.id)}>Retry Failed Rows</Button></div>}
       <Rows rows={report.rows} columns={reportColumns} report />
     </section>}
+    <OutboundTransfer kind={kind} client={client} customers={customers} />
     <section className="grid min-w-0 grid-cols-1 gap-3 rounded-panel border border-line bg-panel p-4" aria-label="Import history">
       <h2 className="text-lg font-semibold">Import History</h2>
       {!jobs.length ? <p className="text-sm text-muted">No imports yet.</p> : <ul className="grid gap-2">{jobs.map(job => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-sm">

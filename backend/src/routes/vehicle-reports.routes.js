@@ -10,6 +10,7 @@ const { exportReport, types } = require("../services/report-export");
 const pool = require("../config/db");
 const { publicBrand } = require("../services/resellers");
 const historySummaries = require("../services/history-summaries");
+const historyExport = require("../services/history-export");
 
 const router=express.Router();
 router.use(requireAuth,authorize("vehicles:read"));
@@ -66,6 +67,17 @@ router.put("/trips/:id/classification",authorize("vehicles:write"),run(async(req
   const trip=dataset.trips.find(row=>row.id===req.params.id);
   if(!trip) reports.reject(404,"Trip not found in this vehicle and date range.");
   res.json(await classification.save(req.auth,trip,input));
+}));
+// MIG-07: interoperable position history (CSV or GPX 1.1) for one vehicle, inside its installation windows.
+router.get("/exports/positions/:format",run(async(req,res)=>{
+  if(!Object.hasOwn(historyExport.FORMATS,req.params.format)) reports.reject(400,"Unsupported history format.");
+  const filters=reports.parseFilters(req.query);
+  if(filters.vehicles.length!==1) reports.reject(400,"Select one vehicle.");
+  if(filters.category!=="all") reports.reject(400,"Trip categories do not apply to position history.");
+  const dataset=await reports.fetchDataset(req.auth,filters,undefined,{positions:true});
+  const output=historyExport.render(dataset.positions,req.params.format);
+  await reports.recheck(req.auth,dataset.access);
+  res.attachment(`sna-position-history.${req.params.format}`).type(output.type).send(output.body);
 }));
 router.get("/exports/:type/:format",run(async(req,res)=>{
   const reportType=type(req.params.type);

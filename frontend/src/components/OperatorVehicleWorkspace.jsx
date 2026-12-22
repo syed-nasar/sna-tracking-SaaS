@@ -4,6 +4,7 @@ import { formatCount, formatTimestamp } from "./design-system-format";
 import { vehicleIconKey } from "./vehicle-icons";
 import { APPLICATION_TIME_LABEL, APPLICATION_TIME_ZONE, applicationDay, applicationDayBoundary, shiftCalendarDay } from "../services/application-time";
 import { TripRoute, VehicleHistoryTable } from "../pages/VehicleReportsPage";
+import PositionHistoryExport from "./PositionHistoryExport";
 
 // WC-03 / WC-D05: sections of the unified Platform and Reseller vehicle workspace. Every request goes to the
 // operator's own API (`client`, `base`), which scopes the vehicle to the operator and records the operator's identity.
@@ -151,6 +152,7 @@ export function OperatorVehicleTrips({ client, base, vehicleId }) {
   const [type, setType] = useState("trips");
   const [selected, setSelected] = useState(null);
   const [route, setRoute] = useState(null);
+  const [exportError, setExportError] = useState("");
   const icon = useResource(client, `${base}/${vehicleId}/map-icon`);
   const [, , startOffset, endOffset] = PERIODS.find(([key]) => key === period);
   const today = applicationDay();
@@ -175,7 +177,10 @@ export function OperatorVehicleTrips({ client, base, vehicleId }) {
       <div className="flex gap-1" role="group" aria-label="History type">{[["trips", "Trips"], ["stops", "Stops"]].map(([key, label]) =>
         <Button key={key} variant={type === key ? "primary" : "secondary"} aria-pressed={type === key}
           onClick={() => { setType(key); setSelected(null); }}>{label}</Button>)}</div>
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Position history export">
+        <PositionHistoryExport client={client} path={`${base}/${vehicleId}/history/export`} params={params} onError={setExportError} /></div>
     </div>
+    {exportError && <StateNotice error>{exportError}</StateNotice>}
     {!history && <StateNotice loading>Loading {type}</StateNotice>}
     {history?.error && <StateNotice error>{history.error}</StateNotice>}
     {history?.data && (history.data.rows.length === 0 ? <p className="text-sm">No {type} were recorded in this period.</p>

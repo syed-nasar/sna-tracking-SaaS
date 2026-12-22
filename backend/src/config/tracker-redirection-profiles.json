@@ -1,0 +1,4 @@
+{
+  "_comment": "MIG-03 verified tracker redirection profiles. Add a profile only with manufacturer documentation and a physical test on that model. Each profile: manufacturer, model, protocol (Traccar protocol name), verifiedOn (YYYY-MM-DD), evidence (10-500 characters), manualSteps (1-20 strings; {host}, {port} and {identifier} are replaced). Remote configuration is not supported in this build.",
+  "profiles": []
+}

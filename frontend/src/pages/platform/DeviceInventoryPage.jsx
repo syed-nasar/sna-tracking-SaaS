@@ -8,6 +8,8 @@ import { auditActionLabel } from "./audit-action-label";
 import { formatCount } from "../../components/design-system-format";
 import DirectorySelector from "./DirectorySelector";
 import UnknownDeviceConnections from "./UnknownDeviceConnections";
+import DeviceDecommission from "./DeviceDecommission";
+import RedirectionAssistant from "../../components/RedirectionAssistant";
 import { Filter, Paging, ReadState } from "./PlatformOperationsUi";
 import { activeFilters, usePlatformRead, label, date } from "./platform-operations-data";
 
@@ -258,11 +260,12 @@ function DeviceDetails({ id, onClose, onChanged }) {
   const [attempts, setAttempts] = useState([]);
   const [pollPaused, setPollPaused] = useState(false);
   const url = `${endpoint}/${id}`;
+  // MIG-06: retirement goes through Decommissioning, with its preview and safeguards.
   const transitions = {
-    available: ["faulty", "retired"],
+    available: ["faulty"],
     reserved: ["faulty"],
     installed: [],
-    faulty: device?.tenantId ? ["reserved"] : ["available", "retired"],
+    faulty: device?.tenantId ? ["reserved"] : ["available"],
     retired: [],
   };
 
@@ -425,6 +428,8 @@ function DeviceDetails({ id, onClose, onChanged }) {
               <button className={action} disabled={busy}>Save Lifecycle</button>
             </form>
           )}
+          <RedirectionAssistant key={`redirect-${device.id}`} client={platformApi} base="/platform/migration" deviceId={device.id} />
+          <DeviceDecommission url={url} revision={revision} onDone={text => { setNotice(text); setRevision(value => value + 1); onChanged(); }} />
           <DeviceHistory key={`history-${revision}`} url={url} />
         </>
       )}

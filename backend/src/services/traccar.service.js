@@ -60,9 +60,21 @@ async function createDevice({ name, uniqueId, attributes }) {
   return response.data;
 }
 
+// MIG-03: one provider device record, read-only. Returns null when the provider has no such device.
+async function getDevice(id) {
+  const { data } = await traccarApi.get("/api/devices", { ...provisioningOptions, params: { id } });
+  return Array.isArray(data) ? data.find((device) => String(device?.id) === String(id)) ?? null : null;
+}
+
 module.exports = {
   getDevices,
+  getDevice,
   getPositions,
+  // MIG-03: the provider's latest position for one device (Traccar returns the latest when no period is given).
+  async getLatestPosition(deviceId) {
+    const { data } = await traccarApi.get("/api/positions", { ...provisioningOptions, params: { deviceId } });
+    return Array.isArray(data) ? data.filter((position) => String(position?.deviceId) === String(deviceId)) : [];
+  },
   async healthProbe() {
     if (!process.env.TRACCAR_BASE_URL) return {status:"not_configured",reachable:false,authenticated:false};
     const options={...provisioningOptions,timeout:1150,maxContentLength:1024*1024};

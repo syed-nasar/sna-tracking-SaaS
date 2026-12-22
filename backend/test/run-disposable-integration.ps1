@@ -13,12 +13,13 @@
     step43  backend/test/platform-operations.integration.test.js (the suite applies the migrations)
     wc09    backend/test/history-summaries.integration.test.js   (the suite applies the migrations)
     gps     backend/test/gps-provisioning.integration.test.js    (the suite replays the 017 upgrade)
+    mig     backend/test/step436-migration.integration.test.js   (MIG-03/05/06/07; the suite applies the migrations)
 
 .EXAMPLE
   powershell -File backend/test/run-disposable-integration.ps1 -PgBin D:/Tools/PostgreSQL/16/bin -EvidenceRoot D:/evidence/pg
 #>
 param(
-  [ValidateSet('all', 'step42', 'step43', 'wc09', 'gps')]
+  [ValidateSet('all', 'step42', 'step43', 'wc09', 'gps', 'mig')]
   [string[]]$Suite = @('all'),
   [string]$PgBin = $env:SNA_PG_BIN,
   [Parameter(Mandatory = $true)][string]$EvidenceRoot,
@@ -33,6 +34,7 @@ $suites = [ordered]@{
   step43 = @{ File = 'backend/test/platform-operations.integration.test.js'; Db = 'step43_test_runner'; Flag = 'STEP43_TEST_DB'; Migrate = $false }
   wc09   = @{ File = 'backend/test/history-summaries.integration.test.js'; Db = 'wc09_test_runner'; Flag = 'WC09_TEST_DB'; Migrate = $false }
   gps    = @{ File = 'backend/test/gps-provisioning.integration.test.js'; Db = 'step425_test_runner'; Flag = 'STEP425_TEST_DB'; Migrate = $false }
+  mig    = @{ File = 'backend/test/step436-migration.integration.test.js'; Db = 'step436_test_runner'; Flag = 'STEP436_TEST_DB'; Migrate = $false }
 }
 $selected = if ($Suite -contains 'all') { @($suites.Keys) } else { $Suite }
 

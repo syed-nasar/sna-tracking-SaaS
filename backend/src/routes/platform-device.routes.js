@@ -3,6 +3,7 @@ const pool = require("../config/db");
 const { requirePlatformAuth } = require("../middleware/platform-auth.middleware");
 const traccar = require("../services/traccar.service");
 const provisioning = require("../services/gps-provisioning.service");
+const decommission = require("../services/gps-decommission.service");
 const {
   fail, respondError, parseId, transaction, event, changeState, changeAllocation, setInstallation,
 } = require("../services/gps-inventory.service");
@@ -378,10 +379,29 @@ router.get("/provisioning/diagnostics", handle(async (_req, res) => {
   res.json({ ...provisioning.diagnostics, counts: rows });
 }));
 
+// MIG-06: controlled decommissioning. The preview lists dependencies and blockers; execution needs a reason,
+// confirmation and the preview's fingerprint, and replays idempotently.
+const decommissionRoute = operation => handle(async (req, res) => {
+  try { await operation(req, res); }
+  catch (error) {
+    if (error instanceof decommission.DecommissionError) return res.status(error.status).json({ message: error.message, ...error.extra });
+    throw error;
+  }
+});
+router.get("/inventory/:id/decommission", decommissionRoute(async (req, res) => {
+  res.json(await decommission.preview(identifier(req.params.id)));
+}));
+router.post("/inventory/:id/decommission", decommissionRoute(async (req, res) => {
+  const result = await decommission.execute(req.platformAuth.adminId, identifier(req.params.id), req.body);
+  res.status(result.replayed ? 200 : 201).json(result);
+}));
+
 router.patch("/inventory/:id/lifecycle", handle(async (req, res) => {
   const id = identifier(req.params.id);
   if (!validBody(req.body, ["lifecycleStatus"])) fail(400, "Specify a lifecycle status.");
   const next = req.body.lifecycleStatus;
+  // MIG-06: retirement goes through the decommissioning workflow and its safeguards.
+  if (next === "retired") fail(409, "Use Decommission Device to retire a GPS device.");
   await transaction(async (client) => {
     const { rows: [device] } = await client.query("SELECT * FROM gps_devices WHERE id = $1 FOR UPDATE", [id]);
     if (!device) fail(404, "GPS device not found.");

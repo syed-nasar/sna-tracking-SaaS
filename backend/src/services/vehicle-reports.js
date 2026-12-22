@@ -112,6 +112,8 @@ function normalize(v,window,raw,tripRows,stopRows,tripId) {
     .map(p=>({at:time(p.fixTime),point:point(p,window,v.device_id)}))
     .filter(p=>Number.isFinite(p.at)).sort((a,b)=>a.at-b.at);
   const output={trips:[],stops:[],omitted:0,zeroDurationIntervals:0,route:null};
+  // MIG-07: every validated fix inside this installation window, for interoperable history export.
+  if(window.positions) output.positions=observations.flatMap(p=>p.point?[p.point]:[]);
   // Utilization evidence (opt-in): validated fix instants and provider trips that could not be verified.
   // An unverified trip leaves movement unknown for the time it spans; unparseable times span the window.
   if(window.collect){
@@ -227,6 +229,7 @@ async function fetchDataset(auth,filters,tripId,options={}) {
       windows.push(...completed);
     }
     if(options.observations) result.windows=[];
+    if(options.positions) result.positions=[];
     const captured=[];
     const archived=new Map(rows.map(v=>[v.id,v.archived_ms==null?null:Number(v.archived_ms)]));
     for(const v of windows){
@@ -251,7 +254,11 @@ async function fetchDataset(auth,filters,tripId,options={}) {
         reject(502,"Historical telemetry is temporarily unavailable.");
       }
       if(!reports.every(Array.isArray)) reject(502,"Traccar returned an invalid report.");
-      const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day,collect:Boolean(evidence)},...reports,tripId);
+      const normalized=normalize(v,{from,to,now,installed,ended,day:filters.day,collect:Boolean(evidence),positions:Boolean(options.positions)},...reports,tripId);
+      if(options.positions){
+        result.positions.push({vehicleId:v.id,vehicle:v.name,registration:v.registration,from,to,points:normalized.positions});
+        if(result.positions.reduce((total,window)=>total+window.points.length,0)>MAX_POINTS*2.5) reject(413,"Too many positions. Shorten the date range.");
+      }
       if(evidence) Object.assign(evidence,{fixTimes:normalized.fixTimes,unverifiedTrips:normalized.unverifiedTrips,requested:true});
       captured.push({window:v,records:[...normalized.trips,...normalized.stops]});
       result.trips.push(...normalized.trips);result.stops.push(...normalized.stops);
