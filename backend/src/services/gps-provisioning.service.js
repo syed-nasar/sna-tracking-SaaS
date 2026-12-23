@@ -1,7 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const pool = require("../config/db");
 const provider = require("./traccar.service");
-const { fail, parseId, transaction, event, changeState, revalidateActor, lockTenant, setInstallationInTransaction } = require("./gps-inventory.service");
+const { requireIdentifierAvailable, fail, parseId, transaction, event, changeState, revalidateActor, lockTenant, setInstallationInTransaction } = require("./gps-inventory.service");
 
 const active = ["pending", "processing", "retry"];
 const maxAttempts = 5;
@@ -56,6 +56,7 @@ async function enqueue(client, device, actor, mode, action, requestedId = null) 
 }
 
 async function requestCustomerDevice(actor, { uniqueId, name, manufacturer, model }, vehicleId = null) {
+  await requireIdentifierAvailable(uniqueId);           // GPS-IMEI-UNIQUE-01, before any lock is taken
   return transaction(async client => {
     await lockTenant(client,actor.tenantId);
     await revalidateActor(client,actor.tenantId,actor);
@@ -90,6 +91,7 @@ async function requestCustomerDevice(actor, { uniqueId, name, manufacturer, mode
 // PO Decisions 2 and 4: a Reseller Administrator registers a new GPS identity into the reseller's
 // own unallocated stock. The worker creates the provider device only for this attempt's reference.
 async function requestResellerDevice(auth, { uniqueId, name, manufacturer, model, serialNumber }) {
+  await requireIdentifierAvailable(uniqueId);           // GPS-IMEI-UNIQUE-01, before any lock is taken
   return transaction(async client => {
     const org = await client.query("SELECT id FROM resellers WHERE id=$1 AND status='active' FOR SHARE",[auth.resellerId]);
     const admin = await client.query(`SELECT id FROM reseller_admins WHERE id=$1 AND reseller_id=$2 AND enabled

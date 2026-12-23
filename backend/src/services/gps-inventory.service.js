@@ -1,4 +1,5 @@
 const pool = require("../config/db");
+const traccar = require("./traccar.service");
 
 class InventoryError extends Error {
   constructor(status, message) {
@@ -11,8 +12,56 @@ function fail(status, message) {
   throw new InventoryError(status, message);
 }
 
+// GPS-IMEI-UNIQUE-01: a tracker identifier (IMEI) is unique across the whole platform, whatever tenant or reseller
+// holds the device. PostgreSQL enforces it with gps_devices_unique_identifier_idx (migration 011, one global index
+// on lower(btrim(unique_identifier))), which also settles concurrent registrations. The message never says who
+// holds the identifier.
+const IDENTIFIER_INDEX = "gps_devices_unique_identifier_idx";
+const DUPLICATE_IDENTIFIER = "This GPS identifier (IMEI) is already registered on the platform.";
+const foldIdentifier = (value) => value.trim().toLowerCase();
+const isDuplicateIdentifier = (error) => error?.code === "23505" && error.constraint === IDENTIFIER_INDEX;
+
+// Identifiers (folded) among `identifiers` that are already registered. Devices linked before migration 011 may have
+// no local identifier; theirs exists only in Traccar. While any such device exists, Traccar is consulted, and an
+// unavailable Traccar refuses the registration (fail closed) instead of risking a duplicate. A Traccar device not
+// linked to any local record is not a registration and does not block (provisioning may adopt it).
+async function registeredIdentifiers(identifiers, { exceptDeviceId = null, db = pool } = {}) {
+  const keys = [...new Set(identifiers.filter((value) => typeof value === "string" && value.trim()).map(foldIdentifier))];
+  if (!keys.length) return new Set();
+  const { rows: [found] } = await db.query(
+    `SELECT ARRAY(SELECT lower(btrim(unique_identifier)) FROM gps_devices
+                   WHERE lower(btrim(unique_identifier)) = ANY($1::text[]) AND ($2::bigint IS NULL OR id <> $2)) AS taken,
+            ARRAY(SELECT traccar_device_id::text FROM gps_devices
+                   WHERE unique_identifier IS NULL AND traccar_device_id IS NOT NULL AND ($2::bigint IS NULL OR id <> $2)) AS unlabelled`,
+    [keys, exceptDeviceId]
+  );
+  const taken = new Set(found.taken);
+  if (!found.unlabelled.length) return taken;
+  const unlabelled = new Set(found.unlabelled);
+  let devices;
+  try {
+    devices = await traccar.provisioningDevices();
+  } catch {
+    devices = null;
+  }
+  if (!Array.isArray(devices)) {
+    fail(502, "Traccar is unavailable, so the identifier cannot be checked against existing trackers. Try again later.");
+  }
+  for (const device of devices) {
+    if (unlabelled.has(String(device?.id)) && typeof device.uniqueId === "string" && keys.includes(foldIdentifier(device.uniqueId))) {
+      taken.add(foldIdentifier(device.uniqueId));
+    }
+  }
+  return taken;
+}
+
+async function requireIdentifierAvailable(identifier, options) {
+  if ((await registeredIdentifiers([identifier], options)).size) fail(409, DUPLICATE_IDENTIFIER);
+}
+
 function respondError(res, error) {
   if (error instanceof InventoryError) return res.status(error.status).json({ message: error.message });
+  if (isDuplicateIdentifier(error)) return res.status(409).json({ message: DUPLICATE_IDENTIFIER });
   if (error.code === "23505") return res.status(409).json({ message: "The identifier, registration, or device is already in use." });
   if (error.code === "23503" || error.code === "23514" || error.code === "40P01") {
     return res.status(409).json({ message: "A related record changed. Refresh and try again." });
@@ -270,4 +319,5 @@ module.exports = {
   InventoryError, fail, respondError, parseId, transaction, event, changeState, changeAllocation,
   recordVehicleCreation, setInstallation, requireProvisioned, trackingCapacity, setInstallationInTransaction, archiveVehicle, revalidateActor, lockTenant,
   lockTrackingCapacity, requireAvailableSlot, reservedDevice,
+  DUPLICATE_IDENTIFIER, isDuplicateIdentifier, registeredIdentifiers, requireIdentifierAvailable,
 };

@@ -273,10 +273,17 @@ const CHECKS = {
     }
   },
   async gps_devices(db, rows) {
-    const { rows: taken } = await db.query("SELECT lower(btrim(unique_identifier)) AS identifier FROM gps_devices WHERE lower(btrim(unique_identifier))=ANY($1::text[])",
-      [any(rows.map(row => row.values.unique_identifier))]);
-    const set = new Set(taken.map(row => row.identifier));
-    for (const row of rows) if (row.values.unique_identifier && set.has(fold(row.values.unique_identifier))) row.errors.push("A GPS device with this identifier already exists.");
+    // GPS-IMEI-UNIQUE-01: the same platform-wide check as single registrations, including devices whose identifier
+    // exists only in Traccar (one Traccar lookup per file; an unavailable Traccar stops the preview).
+    const inventory = require("./gps-inventory.service");
+    let set;
+    try {
+      set = await inventory.registeredIdentifiers(rows.map(row => row.values.unique_identifier), { db });
+    } catch (error) {
+      if (error instanceof inventory.InventoryError) fail(error.status, error.message);
+      throw error;
+    }
+    for (const row of rows) if (row.values.unique_identifier && set.has(fold(row.values.unique_identifier))) row.errors.push(inventory.DUPLICATE_IDENTIFIER);
   },
   async sim_assignments(db, rows) {
     const { rows: simRows } = await db.query(`SELECT s.id,s.iccid,EXISTS(SELECT 1 FROM sim_device_assignments a WHERE a.sim_id=s.id AND a.ended_at IS NULL) AS assigned

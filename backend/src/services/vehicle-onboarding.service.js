@@ -98,6 +98,9 @@ async function onboard(scope, body) {
   // Attribution for inventory events, icons and SIM audit.
   const deviceActor = reseller ? { resellerAdminId: reseller.id } : scope.auth;
   const iconActor = reseller ? { actor: "reseller", adminId: reseller.id, resellerId: reseller.resellerId, tenantId } : scope.auth;
+  // GPS-IMEI-UNIQUE-01: a new tracker identifier must not be registered anywhere on the platform (checked before
+  // any lock is taken; the global unique index remains the final authority).
+  if (request.gps.mode === "register") await inventory.requireIdentifierAvailable(request.gps.uniqueId);
   try {
     return await inventory.transaction(async (client) => {
       if (reseller) {
@@ -185,7 +188,7 @@ async function onboard(scope, body) {
   } catch (error) {
     if (error.code === "23505") {
       const constraint = String(error.constraint ?? "");
-      fail(409, constraint.includes("unique_identifier") ? "This GPS identifier is already registered."
+      fail(409, inventory.isDuplicateIdentifier(error) ? inventory.DUPLICATE_IDENTIFIER
         : constraint.includes("install") ? "This vehicle already has a pending tracker installation."
           : "This registration number is already used by an active vehicle.");
     }

@@ -5,7 +5,7 @@ const traccar = require("../services/traccar.service");
 const provisioning = require("../services/gps-provisioning.service");
 const decommission = require("../services/gps-decommission.service");
 const {
-  fail, respondError, parseId, transaction, event, changeState, changeAllocation, setInstallation,
+  fail, respondError, parseId, transaction, event, changeState, changeAllocation, setInstallation, requireIdentifierAvailable,
 } = require("../services/gps-inventory.service");
 
 const router = express.Router();
@@ -130,6 +130,10 @@ router.get("/", handle(async (_req, res) => {
 }));
 
 async function register(fields, actor, mode = "provision", requestedId = null) {
+  // GPS-IMEI-UNIQUE-01: checked before the transaction (no lock is held during the Traccar lookup); the global
+  // unique index stays the final authority for concurrent registrations.
+  const unique = fields.find(([column]) => column === "unique_identifier")?.[1];
+  if (unique) await requireIdentifierAvailable(unique);
   return transaction(async (client) => {
     const { rows: [record] } = await client.query(
       `INSERT INTO gps_devices (${fields.map(([field]) => field).join(", ")})
@@ -236,6 +240,8 @@ router.get("/inventory/:id", handle(async (req, res) => {
 router.patch("/inventory/:id", handle(async (req, res) => {
   const id = identifier(req.params.id);
   const fields = details(req.body);
+  const changed = fields.find(([column]) => column === "unique_identifier")?.[1];
+  if (changed) await requireIdentifierAvailable(changed, { exceptDeviceId: id });
   const device = await transaction(async (client) => {
     const { rows: [current] } = await client.query(
       "SELECT * FROM gps_devices WHERE id = $1 FOR UPDATE", [id]
