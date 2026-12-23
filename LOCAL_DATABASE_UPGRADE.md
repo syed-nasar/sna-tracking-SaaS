@@ -369,6 +369,8 @@ This is deliberate: the office backend must keep starting until the owner author
 
 **Status: prepared and tested on disposable PostgreSQL only.** It is not applied to the office database or to any other environment. Applying it to the office database needs separate owner authorization.
 
+**Apply migration 043 with it.** 042's helper function fails for an application role that cannot execute it (DEF-436-02); see migration 043 below.
+
 `042_billing_karachi_day.sql` makes billing "today" the Asia/Karachi calendar day, as WC-D01 requires. Migration 013 compared two rules against the UTC date. Between 00:00 and 05:00 PKT, the UTC date is still the previous day, so:
 - a payment dated the Karachi day was rejected; the API returned 409;
 - an invoice due on the previous Karachi day was not yet shown as overdue.
@@ -401,3 +403,41 @@ It changes no tables, columns or rows and needs no backfill. Stored dates are no
 - checks same-day payment, future-date rejection, overdue, paid and no overpayment.
 
 Run on 23 December 2026 at 03:15 PKT, inside the window: 6/6. The step43 payment tests, which had failed 18/21 in the same window, passed 21/21.
+
+## Migration 043 (Step 43.6 D-24 correction, DEF-436-02)
+
+**Status: prepared and tested on disposable PostgreSQL only.** It is not applied to the office database, AWS or any other environment. Applying it anywhere other than a disposable database needs separate owner authorization.
+
+**Defect DEF-436-02.** Migration 042 added `billing_business_date()` and called it from the payment guard trigger and the `billing_invoice_balances` view. PostgreSQL checks EXECUTE on a function called from a view, or from inside a trigger function, against the user running the query. If the application role cannot execute that function, invoice listing, billing reports and payment recording fail with `permission denied for function billing_business_date` (SQLSTATE 42501). The AWS demo database is set up exactly that way: `database-bootstrap.sql` revokes EXECUTE on new functions from PUBLIC, and `database-verify.sql` rejects any grant on a routine. A database whose functions keep the PostgreSQL default EXECUTE grant to PUBLIC is not affected. A `SELECT count(*)` probe does not show the defect, because it never evaluates the status column.
+
+042 is already in the pushed history, and this guide tells developers to apply it, so 042 is left unchanged. 043 corrects it.
+
+What 043 changes:
+
+| Object | Change |
+|---|---|
+| `billing_guard_payment_insert()` | Body replaced. The future-date check uses `(now() AT TIME ZONE 'Asia/Karachi')::date` inline |
+| `billing_invoice_balances` view | Replaced with the same columns and grants. The overdue status uses the same inline expression |
+| `billing_business_date(timestamptz)` | Dropped (`IF EXISTS`), after the view stops depending on it |
+
+The behaviour is identical to 042, and it uses built-in functions only. It changes no tables, columns or rows. It applies after 042, and also directly on a schema without 042, with the same result. Applying it twice changes nothing.
+
+**Consequence of not applying it.** On a database where the application role can execute `billing_business_date()`, nothing changes. Where it cannot, billing is unusable while 042 is applied. `npm run db:check` prints a non-fatal advisory naming migration 043 whenever `billing_business_date()` exists. A separate advisory names 042 and 043 when billing still uses the UTC day.
+
+**Procedure, once authorized.**
+1. Verify the target as in step 1 above.
+2. Take and verify a fresh `pg_dump -Fc` backup as in step 3 above.
+3. Apply the file as written. It has its own `BEGIN` and `COMMIT`, so do not add `-1`.
+4. Run `npm run db:check`. Neither billing advisory may remain.
+
+**Rollback.** No data changes, so restoring the backup is not necessary. To return to the 042 state, re-run 042 (it recreates the function first). To return to the UTC behaviour of 013, use the migration 042 rollback above; there is then no function to drop.
+
+**Disposable evidence.** Suite `billing` (`step436-billing-day.integration.test.js`). It now also:
+- creates an application role like AWS's `sna_demo_app` (table privileges, SELECT only on the view, no EXECUTE on public functions);
+- shows that after 042 alone, that role gets 42501 both reading invoice status and recording a payment;
+- applies 043 twice, and checks that the helper is gone, the inline expression is in both definitions, the view has the same columns and only built-in function dependencies, and the role can read but not write it;
+- checks the inline expression at the 19:00 UTC boundary under five session time zones;
+- runs same-day payment, future-date rejection, overdue, paid, overpayment and before-issue checks as that role;
+- checks that billing records written before 042 and 043 (invoices, lines, payments and a reversal) are byte-identical afterwards.
+
+Run on 23 December 2026 at 05:59 PKT, outside the window: 9 subtests passed; the inside-window check was skipped. The earlier inside-window run of 042 is described above.

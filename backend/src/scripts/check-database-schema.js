@@ -57,8 +57,11 @@ const advisoryCheck = `
   SELECT 'Migration 041 not applied: tracked GPS redirection operations are unavailable (plans and connection checks still work).' AS advisory
   WHERE to_regclass('public.gps_redirection_operations') IS NULL OR to_regclass('public.gps_redirection_events') IS NULL
   UNION ALL
-  SELECT 'Migration 042 not applied: billing payment dates and overdue status still use the UTC day (DEF-436-01).' AS advisory
-  WHERE to_regprocedure('public.billing_business_date(timestamptz)') IS NULL
+  SELECT 'Migrations 042 and 043 not applied: billing payment dates and overdue status still use the UTC day (DEF-436-01).' AS advisory
+  WHERE pg_get_viewdef(to_regclass('public.billing_invoice_balances')) NOT LIKE '%Asia/Karachi%'
+  UNION ALL
+  SELECT 'Migration 043 not applied: billing still calls billing_business_date() from 042, which fails for an application role without EXECUTE on it (DEF-436-02).' AS advisory
+  WHERE to_regprocedure('public.billing_business_date(timestamptz)') IS NOT NULL
 `;
 
 async function run() {
